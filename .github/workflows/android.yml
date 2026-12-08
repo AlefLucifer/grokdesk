@@ -10,6 +10,9 @@ on:
       - "android/**"
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     runs-on: ubuntu-latest
@@ -71,3 +74,20 @@ jobs:
           name: marvarid-advisors-debug-apk
           path: android/app/build/outputs/apk/debug/app-debug.apk
           if-no-files-found: error
+
+      - name: Publish APK to the android-latest release
+        if: github.event_name == 'push' || github.event_name == 'workflow_dispatch'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/marvarid-advisors.apk"
+          if ! gh release view android-latest >/dev/null 2>&1; then
+            gh release create android-latest \
+              --title "مشاوران مروارید — آخرین نسخه APK" \
+              --notes "آخرین خروجی خودکار بیلد اندروید از شاخه فعال. فایل marvarid-advisors.apk را دانلود و نصب کنید (نیاز به فعال‌سازی نصب از منابع ناشناس)." \
+              --prerelease --target "$GITHUB_SHA"
+          fi
+          gh release upload android-latest "$RUNNER_TEMP/marvarid-advisors.apk" --clobber
+          gh release edit android-latest --target "$GITHUB_SHA" --notes "آخرین خروجی خودکار بیلد اندروید (commit ${GITHUB_SHA:0:7}). فایل marvarid-advisors.apk را دانلود و نصب کنید." || true
