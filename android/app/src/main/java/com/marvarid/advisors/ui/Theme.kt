@@ -3,6 +3,7 @@ package com.marvarid.advisors.ui
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxWidth
@@ -95,7 +96,7 @@ fun MarvaridTheme(content: @Composable () -> Unit) {
 
 /** Standard card used across lists and detail panels. Meets 48dp touch targets via its content. */
 @Composable
-fun SectionCard(modifier: Modifier = Modifier, content: @Composable Column.() -> Unit) {
+fun SectionCard(modifier: Modifier = Modifier, content: @Composable ColumnScope.() -> Unit) {
     Card(
         modifier = modifier.fillMaxWidth(),
         shape = RoundedCornerShape(16.dp),
