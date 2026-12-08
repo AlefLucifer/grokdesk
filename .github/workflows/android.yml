@@ -35,6 +35,19 @@ jobs:
           set -o pipefail
           gradle :app:testDebugUnitTest --stacktrace --continue 2>&1 | tee gradle-test.log
 
+      - name: Surface compiler and test errors as annotations
+        if: failure()
+        shell: bash
+        run: |
+          grep -E "^e: |What went wrong|FAILED|Exception|error:|Caused by" gradle-test.log 2>/dev/null | head -60 | while IFS= read -r line; do
+            safe=$(printf '%s' "$line" | tr -d '\r' | sed -e 's/%/%25/g')
+            echo "::error title=gradle::$safe"
+          done
+          tail -40 gradle-test.log 2>/dev/null | while IFS= read -r line; do
+            safe=$(printf '%s' "$line" | tr -d '\r' | sed -e 's/%/%25/g')
+            echo "::warning title=tail::$safe"
+          done
+
       - name: Build debug APK
         shell: bash
         run: |
