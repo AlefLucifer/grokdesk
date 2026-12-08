@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">مشاوران مروارید</string>
+    <string name="alert_channel_name">آگهی‌های شخصی و یادآورها</string>
+    <string name="alert_channel_desc">هشدار فوری برای آگهی شخصی جدید و یادآور تماس</string>
+    <string name="monitor_channel_name">پایش آگهی‌ها</string>
+</resources>

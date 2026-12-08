@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Residential towers on a pearl-white tile: the "مروارید" brand mark. -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <path android:fillColor="#F7F4EE" android:pathData="M30,84 L30,40 L46,30 L46,84 Z" />
+    <path android:fillColor="#F7F4EE" android:pathData="M50,84 L50,22 L66,14 L66,84 Z" />
+    <path android:fillColor="#C9A96E" android:pathData="M70,84 L70,36 L80,30 L80,84 Z" />
+    <path android:fillColor="#C9A96E" android:pathData="M34,48 L42,48 L42,52 L34,52 Z" />
+    <path android:fillColor="#C9A96E" android:pathData="M34,60 L42,60 L42,64 L34,64 Z" />
+    <path android:fillColor="#C9A96E" android:pathData="M54,32 L62,32 L62,36 L54,36 Z" />
+    <path android:fillColor="#C9A96E" android:pathData="M54,46 L62,46 L62,50 L54,50 Z" />
+    <path android:fillColor="#C9A96E" android:pathData="M54,60 L62,60 L62,64 L54,64 Z" />
+    <circle android:fillColor="#F7F4EE" android:cx="58" android:cy="8" android:r="2" />
+</vector>

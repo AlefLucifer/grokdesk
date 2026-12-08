@@ -14,3 +14,10 @@ env/
 .idea/
 .vscode/
 *.log
+
+# Android app build outputs
+android/.gradle/
+android/build/
+android/app/build/
+android/local.properties
+android/.idea/
