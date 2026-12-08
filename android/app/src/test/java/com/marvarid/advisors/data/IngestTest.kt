@@ -11,7 +11,7 @@ class IngestTest {
     private val personal = RawListing(
         externalId = "a1",
         title = "فروش ۱۲۰ متری",
-        text = "مالک هستم، بدون واسطه. ۱۲۰ متر، دو خوابه، قیمت ۱۲ میلیارد تومان، ۰۹۱۲۱۲۳۴۵۶۷۸",
+        text = "مالک هستم، بدون واسطه. ۱۲۰ متر، دو خوابه، قیمت ۱۲ میلیارد تومان، ۰۹۱۲۱۲۳۴۵۶۷",
     )
     private val agency = RawListing(
         externalId = "a2",

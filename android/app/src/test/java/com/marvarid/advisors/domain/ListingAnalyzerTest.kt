@@ -8,7 +8,7 @@ import org.junit.Test
 class ListingAnalyzerTest {
 
     private val personalAd = "فروش آپارتمان ۱۲۰ متری در رونیکا پالاس ایرانیان، تهرانسر. " +
-        "دو خوابه، طبقه ۴. قیمت ۱۲ میلیارد تومان. مالک هستم بدون واسطه. ۰۹۱۲۱۲۳۴۵۶۷۸"
+        "دو خوابه، طبقه ۴. قیمت ۱۲ میلیارد تومان. مالک هستم بدون واسطه. ۰۹۱۲۱۲۳۴۵۶۷"
 
     @Test
     fun extractsCoreFactsFromPersonalAd() {

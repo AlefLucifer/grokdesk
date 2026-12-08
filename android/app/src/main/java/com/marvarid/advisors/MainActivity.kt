@@ -18,6 +18,7 @@ import com.marvarid.advisors.notify.OpenKind
 import com.marvarid.advisors.notify.OpenTarget
 import com.marvarid.advisors.ui.MarvaridTheme
 import com.marvarid.advisors.ui.Root
+import com.marvarid.advisors.work.MonitorWorker
 
 class MainActivity : ComponentActivity() {
 
@@ -33,6 +34,7 @@ class MainActivity : ComponentActivity() {
         ) {
             notificationPermission.launch(Manifest.permission.POST_NOTIFICATIONS)
         }
+        MonitorWorker.schedule(this)
         handleIntent(intent)
         setContent {
             CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Rtl) {

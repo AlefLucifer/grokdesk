@@ -159,14 +159,25 @@ object ListingAnalyzer {
         return (value * multiplier).toLong()
     }
 
-    /** Finds an amount that appears within 25 characters after one of the labels. */
+    /**
+     * Finds an amount in the same clause right after a label (e.g. "ودیعه ۳ میلیارد").
+     * Every occurrence of each label is tried; the clause ends at the next punctuation mark.
+     */
     private fun labelledAmount(text: String, labels: List<String>): Long? {
         for (label in labels) {
-            val idx = text.indexOf(label)
-            if (idx < 0) continue
-            val window = text.substring(idx, minOf(text.length, idx + label.length + 25))
-            amountRegex.find(window)?.let { m -> return toToman(m.groupValues[1], m.groupValues[2]) }
+            var idx = text.indexOf(label)
+            while (idx >= 0) {
+                val start = idx + label.length
+                var end = start
+                while (end < text.length && end - start < 30 && text[end] !in clauseBreaks) end++
+                amountRegex.find(text.substring(start, end))?.let { m ->
+                    return toToman(m.groupValues[1], m.groupValues[2])
+                }
+                idx = text.indexOf(label, start)
+            }
         }
         return null
     }
+
+    private val clauseBreaks = charArrayOf('،', ',', '.', ';', '\u061B', '\n', '؛')
 }
