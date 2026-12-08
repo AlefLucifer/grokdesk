@@ -30,18 +30,27 @@ jobs:
           gradle-version: "8.9"
 
       - name: Unit + Robolectric tests
-        run: gradle :app:testDebugUnitTest --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:testDebugUnitTest --stacktrace --continue 2>&1 | tee gradle-test.log
 
       - name: Build debug APK
-        run: gradle :app:assembleDebug --stacktrace
+        shell: bash
+        run: |
+          set -o pipefail
+          gradle :app:assembleDebug --stacktrace 2>&1 | tee gradle-build.log
 
-      - name: Upload test reports
+      - name: Upload logs and reports
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: test-reports
-          path: android/app/build/reports/tests/
-          if-no-files-found: ignore
+          name: build-logs-and-reports
+          path: |
+            android/gradle-*.log
+            android/app/build/reports/
+            android/app/build/test-results/
+          if-no-files-found: warn
 
       - name: Upload APK
         uses: actions/upload-artifact@v4
