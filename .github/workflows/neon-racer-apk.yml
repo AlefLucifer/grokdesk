@@ -35,14 +35,41 @@ jobs:
           gradle-version: '8.7'
 
       - name: Build release APK
-        run: gradle assembleRelease --no-daemon --stacktrace
+        run: |
+          set +e
+          gradle assembleRelease --no-daemon --stacktrace > build.log 2>&1
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            echo "::error::Gradle build failed (exit $RC)"
+            BLOCK=$(awk '/What went wrong/{f=1} f{print; n++} n>10{exit}' build.log)
+            if [ -z "$BLOCK" ]; then
+              BLOCK=$(grep -E "error:|Execution failed|Could not|Keystore|command not found|Exception" build.log | head -10)
+            fi
+            echo "$BLOCK" | while IFS= read -r line; do
+              if [ -n "$line" ]; then echo "::error::$line"; fi
+            done
+            {
+              echo "### Gradle build failure"
+              echo '```'
+              echo "$BLOCK"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "--- last 40 lines ---"
+            tail -40 build.log
+          fi
+          exit $RC
 
       - name: Verify APK (signature + manifest)
         run: |
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           echo "Built: $APK ($(du -h "$APK" | cut -f1))"
-          jarsigner -verify "$APK" | tee /tmp/sigcheck.txt
-          grep -q "jar verified" /tmp/sigcheck.txt
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort | tail -1)
+          if [ -n "$APKSIGNER" ]; then
+            "$APKSIGNER" verify --print-certs "$APK" | head -6
+          else
+            jarsigner -verify "$APK" | tee /tmp/sigcheck.txt
+            grep -q "jar verified" /tmp/sigcheck.txt
+          fi
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort | tail -1)
           if [ -n "$AAPT" ]; then
             "$AAPT" dump badging "$APK" | grep -E "^package:|^application-label" || true

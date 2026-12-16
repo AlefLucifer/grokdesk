@@ -19,10 +19,13 @@ android {
             // Prefer CI-provided keystore, fall back to the committed demo
             // keystore so release builds are always signed and updatable.
             def ksPath = System.getenv("RELEASE_KEYSTORE_FILE")
-            if (ksPath == null || ksPath.isEmpty()) {
-                ksPath = "signing/release.p12"
+            def ksFile
+            if (ksPath != null && !ksPath.isEmpty()) {
+                ksFile = file(ksPath)
+            } else {
+                // default: <repo>/neon-racer/signing/release.p12 (project root, not module)
+                ksFile = rootProject.file("signing/release.p12")
             }
-            def ksFile = file(ksPath)
             if (ksFile.exists()) {
                 storeFile ksFile
                 storeType "PKCS12"
