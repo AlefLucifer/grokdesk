@@ -61,21 +61,30 @@ jobs:
 
       - name: Verify APK (signature + manifest)
         run: |
+          set -e
           APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
           echo "Built: $APK ($(du -h "$APK" | cut -f1))"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort | tail -1)
-          if [ -n "$APKSIGNER" ]; then
-            "$APKSIGNER" verify --print-certs "$APK" | head -6
-          else
-            jarsigner -verify "$APK" | tee /tmp/sigcheck.txt
-            grep -q "jar verified" /tmp/sigcheck.txt
-          fi
+          if [ -z "$APKSIGNER" ]; then echo "::error::apksigner not found"; exit 1; fi
+          "$APKSIGNER" verify --print-certs "$APK" | head -6
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort | tail -1)
-          if [ -n "$AAPT" ]; then
-            "$AAPT" dump badging "$APK" | grep -E "^package:|^application-label" || true
-          fi
+          if [ -z "$AAPT" ]; then echo "::error::aapt2 not found"; exit 1; fi
+          BADGE=$("$AAPT" dump badging "$APK" | grep -E "^package:|^application-label|^sdkVersion" | tr '\n' ' ')
+          echo "Badging: $BADGE"
+          echo "$BADGE" | grep -q "name='ai.arena.neonracer'"
+          echo "$BADGE" | grep -q "versionName='1.0.0'"
+          echo "$BADGE" | grep -q "Neon Racer"
+          echo "$BADGE" | grep -q "sdkVersion:'24'"
           unzip -l "$APK" | grep -q "classes.dex"
-          echo "APK_PATH=$APK" >> "$GITHUB_ENV"
+          DEXSIZE=$(unzip -l "$APK" | awk '/classes\.dex/{print $1; exit}')
+          APKSIZE=$(stat -c%s "$APK")
+          echo "APK bytes: $APKSIZE | classes.dex bytes: $DEXSIZE"
+          {
+            echo "APK_SIZE=$APKSIZE"
+            echo "DEX_SIZE=$DEXSIZE"
+            echo "BADGE=$BADGE"
+            echo "APK_PATH=$APK"
+          } >> "$GITHUB_ENV"
 
       - name: Name artifact
         run: |
@@ -100,12 +109,20 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          NOTES="Native Android racing game (APK) — install on any Android 7+ device (landscape, offline-ready).
+
+**Build verification**
+- \`$BADGE\`
+- APK: $APK_SIZE bytes · classes.dex: $DEX_SIZE bytes · signed (apksigner verify ✓)
+
+**Install:** download the asset below → open on your phone → allow 'install from unknown sources' if asked."
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$OUT_APK" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
           else
             gh release create "$GITHUB_REF_NAME" "$OUT_APK" \
               --repo "$GITHUB_REPOSITORY" \
               --title "Neon Racer $GITHUB_REF_NAME" \
-              --notes "Native Android racing game (APK). Install the asset below on any Android 7+ device."
+              --notes "$NOTES"
           fi
           echo "Release published for $GITHUB_REF_NAME"
