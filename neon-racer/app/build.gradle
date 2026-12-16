@@ -1,0 +1,48 @@
+plugins {
+    id 'com.android.application'
+}
+
+android {
+    namespace 'ai.arena.neonracer'
+    compileSdk 34
+
+    defaultConfig {
+        applicationId "ai.arena.neonracer"
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.0.0"
+    }
+
+    signingConfigs {
+        release {
+            // Prefer CI-provided keystore, fall back to the committed demo
+            // keystore so release builds are always signed and updatable.
+            def ksPath = System.getenv("RELEASE_KEYSTORE_FILE")
+            if (ksPath == null || ksPath.isEmpty()) {
+                ksPath = "signing/release.p12"
+            }
+            def ksFile = file(ksPath)
+            if (ksFile.exists()) {
+                storeFile ksFile
+                storeType "PKCS12"
+                storePassword (System.getenv("RELEASE_KEYSTORE_PASSWORD") ?: "neonracer-2026")
+                keyAlias (System.getenv("RELEASE_KEY_ALIAS") ?: "neonracer")
+                keyPassword (System.getenv("RELEASE_KEY_PASSWORD") ?: "neonracer-2026")
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_1_8
+        targetCompatibility JavaVersion.VERSION_1_8
+    }
+}

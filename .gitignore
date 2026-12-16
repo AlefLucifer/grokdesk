@@ -14,3 +14,11 @@ env/
 .idea/
 .vscode/
 *.log
+.gradle/
+local.properties
+*.p12
+*.jks
+.java_home
+neon-racer/dist/
+
+!neon-racer/signing/release.p12
