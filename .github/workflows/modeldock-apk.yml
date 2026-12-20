@@ -45,8 +45,16 @@ jobs:
       - name: Build installable APK
         run: |
           set +e
-          gradle assembleDebug --no-daemon --console=plain > "$RUNNER_TEMP/modeldock-gradle.log" 2>&1
-          BUILD_STATUS=$?
+          BUILD_STATUS=1
+          for attempt in 1 2 3; do
+            gradle assembleDebug --no-daemon --console=plain --max-workers=2 > "$RUNNER_TEMP/modeldock-gradle.log" 2>&1
+            BUILD_STATUS=$?
+            if [ "$BUILD_STATUS" -eq 0 ]; then break; fi
+            if [ "$attempt" -lt 3 ]; then
+              echo "::warning::Gradle build attempt $attempt failed; retrying after a short delay."
+              sleep "$((attempt * 20))"
+            fi
+          done
           if [ "$BUILD_STATUS" -ne 0 ]; then
             python3 - <<'PY'
           import os
