@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#080b18">
+  <meta name="description" content="کتابخانهٔ مدل‌های هوش مصنوعی متن‌باز برای گوشی؛ کشف، مقایسه و دانلود مستقیم از Hugging Face.">
+  <title>مدل‌یار | MODELDOCK</title>
+  <link rel="stylesheet" href="styles.css">
+  <script defer src="app.js"></script>
+</head>
+<body>
+  <div class="ambient ambient-one" aria-hidden="true"></div>
+  <div class="ambient ambient-two" aria-hidden="true"></div>
+  <div class="ambient ambient-grid" aria-hidden="true"></div>
+
+  <header class="topbar">
+    <a class="brand" href="#home" data-page-link="home" aria-label="مدل‌یار، خانه">
+      <span class="brand-mark" aria-hidden="true">
+        <svg viewBox="0 0 40 40" fill="none">
+          <path d="M20 3.5 35.3 12v16L20 36.5 4.7 28V12L20 3.5Z" stroke="url(#brandStroke)" stroke-width="1.7"/>
+          <path d="m20 10 9 5.1v9.8L20 30l-9-5.1v-9.8L20 10Z" fill="url(#brandFill)" fill-opacity=".22" stroke="url(#brandStroke)" stroke-width="1.4"/>
+          <path d="M20 10v9.9m0 0 9-4.8m-9 4.8-9-4.8m9 4.8V30" stroke="#e6e9ff" stroke-opacity=".8" stroke-width="1.25"/>
+          <defs>
+            <linearGradient id="brandStroke" x1="5" y1="8" x2="34" y2="34" gradientUnits="userSpaceOnUse"><stop stop-color="#b0a7ff"/><stop offset="1" stop-color="#43e5d2"/></linearGradient>
+            <linearGradient id="brandFill" x1="11" y1="11" x2="29" y2="29" gradientUnits="userSpaceOnUse"><stop stop-color="#9a81ff"/><stop offset="1" stop-color="#43e5d2"/></linearGradient>
+          </defs>
+        </svg>
+      </span>
+      <span class="brand-copy"><b>MODELDOCK</b><small>مدل‌یارِ هوش مصنوعی</small></span>
+    </a>
+
+    <div class="topbar-actions">
+      <button class="device-chip" id="deviceChip" type="button" aria-label="اطلاعات دستگاه">
+        <span class="status-dot"></span><span id="deviceChipText">آمادهٔ بررسی دستگاه</span><span class="chip-chevron">⌄</span>
+      </button>
+      <button class="icon-button" id="refreshButton" type="button" aria-label="تازه‌سازی کاتالوگ" title="تازه‌سازی">
+        <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 9a6.5 6.5 0 0 1 10.8-2L20 12M4 12l3.1 5a6.5 6.5 0 0 0 10.8-2"/></svg>
+      </button>
+    </div>
+  </header>
+
+  <main class="app-shell">
+    <section class="page is-active" id="page-home" data-page="home" aria-labelledby="heroTitle">
+      <section class="hero glass-panel">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-pulse"></span> کاتالوگ بازِ هوش مصنوعی</div>
+          <h1 id="heroTitle">هوش مصنوعیِ خودت،<br><span>روی گوشیِ خودت.</span></h1>
+          <p>مدل‌های متن‌باز را برای گفت‌وگو، تصویر، ویدیو و پژوهش پیدا کن؛ اندازه و سازگاری‌شان را بسنج و فایل را مستقیم از منبع اصلی بگیر.</p>
+          <div class="hero-actions">
+            <button class="button button-primary" id="heroExplore" type="button"><span>مدل‌ها را کشف کن</span><span class="button-arrow">←</span></button>
+            <button class="button button-quiet" data-page-link="guide" type="button">راهنمای اجرا <span>↗</span></button>
+          </div>
+          <div class="hero-trust"><span class="tiny-check">✓</span> فایل‌ها از Hugging Face · بدون حساب کاربری · بدون مدلِ ازپیش‌نصب‌شده</div>
+        </div>
+        <div class="hero-art" aria-label="تصویر انتزاعی مدل هوش مصنوعی">
+          <div class="art-halo halo-a"></div><div class="art-halo halo-b"></div>
+          <div class="orbit orbit-one"><i></i><b>CHAT</b></div>
+          <div class="orbit orbit-two"><i></i><b>VISION</b></div>
+          <div class="orbit orbit-three"><i></i><b>LOCAL</b></div>
+          <div class="core-wrap"><div class="core-shell"><div class="core-face face-front">AI<span>✦</span></div><div class="core-face face-back">MD</div><div class="core-glow"></div></div></div>
+          <div class="art-caption"><span class="caption-dot"></span> یک کتابخانه، چهار مسیر</div>
+        </div>
+      </section>
+
+      <section class="quick-stats" aria-label="ویژگی‌ها">
+        <div class="stat-card"><span class="stat-icon violet">✳</span><div><b>۴ مسیر کاربردی</b><small>از چت تا پژوهش</small></div></div>
+        <div class="stat-card"><span class="stat-icon mint">↯</span><div><b>دانلود مستقیم</b><small>از مخزن سازنده</small></div></div>
+        <div class="stat-card"><span class="stat-icon blue">◌</span><div><b>مناسب دستگاهت</b><small>برآورد با RAM گوشی</small></div></div>
+      </section>
+
+      <section class="content-section">
+        <div class="section-heading">
+          <div><div class="section-kicker">شروع از نیازت</div><h2>برای چه کاری مدل می‌خواهی؟</h2><p>هر دسته، مدل‌ها و فرمت‌های مناسب خودش را دارد.</p></div>
+          <button class="text-button" id="allCategoriesButton" type="button">دیدن همه <span>←</span></button>
+        </div>
+        <div class="category-grid" id="categoryGrid">
+          <button class="category-card category-chat" data-category="chat" type="button">
+            <span class="category-icon"><svg viewBox="0 0 24 24"><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6.5A7.5 7.5 0 1 1 20 11.5Z"/><path d="M8 11h.01M12 11h.01M16 11h.01"/></svg></span>
+            <span class="category-copy"><b>گفت‌وگو</b><small>دستیار، کدنویسی، زبان</small><em>متن و GGUF</em></span><span class="category-arrow">↙</span>
+          </button>
+          <button class="category-card category-image" data-category="image" type="button">
+            <span class="category-icon"><svg viewBox="0 0 24 24"><rect x="3" y="3" width="18" height="18" rx="5"/><circle cx="8.5" cy="8.5" r="1.5"/><path d="m21 15-5-5L5 21"/></svg></span>
+            <span class="category-copy"><b>تصویر</b><small>تولید و ویرایش تصویر</small><em>Diffusion و vision</em></span><span class="category-arrow">↙</span>
+          </button>
+          <button class="category-card category-video" data-category="video" type="button">
+            <span class="category-icon"><svg viewBox="0 0 24 24"><rect x="3" y="5" width="13" height="14" rx="3"/><path d="m16 10 5-3v10l-5-3zM8 9l4 3-4 3z"/></svg></span>
+            <span class="category-copy"><b>ویدیو</b><small>متن/تصویر به ویدیو</small><em>مدل‌های سنگین</em></span><span class="category-arrow">↙</span>
+          </button>
+          <button class="category-card category-research" data-category="research" type="button">
+            <span class="category-icon"><svg viewBox="0 0 24 24"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5M8 11h5M10.5 8.5v5"/></svg></span>
+            <span class="category-copy"><b>پژوهش</b><small>جست‌وجو، خلاصه، بازیابی</small><em>Embedding و RAG</em></span><span class="category-arrow">↙</span>
+          </button>
+        </div>
+      </section>
+
+      <section class="content-section featured-section">
+        <div class="section-heading">
+          <div><div class="section-kicker">برای شروع</div><h2>مدل‌های سبک‌تر</h2><p>پیشنهادهای کوچک‌تر برای آزمایش روی دستگاه شخصی؛ حجم واقعی را پیش از دریافت ببین.</p></div>
+          <button class="text-button" id="seeModelsButton" type="button">کاتالوگ کامل <span>←</span></button>
+        </div>
+        <div class="model-grid" id="featuredModels"></div>
+      </section>
+
+      <section class="honesty-banner glass-panel">
+        <span class="honesty-icon">ⓘ</span><p><b>دانلود با اجرا فرق دارد.</b> مدل‌یار کاتالوگ و دانلودر است؛ برای اجرای فایل روی گوشی باید موتورِ سازگار نصب باشد. حجم و تناسب دستگاه تخمینی‌اند و سرعت اجرا به گوشی و مدل وابسته است.</p>
+        <button class="text-button" data-page-link="guide" type="button">جزئیات <span>←</span></button>
+      </section>
+    </section>
+
+    <section class="page" id="page-discover" data-page="discover" aria-labelledby="discoverTitle" hidden>
+      <div class="page-intro">
+        <div class="section-kicker">فهرست مدل‌ها</div><h1 id="discoverTitle">کاتالوگ را بگرد</h1><p>مدل‌های عمومی را از Hugging Face می‌خوانیم؛ اگر اینترنت نبود، فهرست پایه همچنان در دسترس است.</p>
+      </div>
+      <div class="catalog-toolbar glass-panel">
+        <label class="search-box" for="modelSearch"><svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="10.8" cy="10.8" r="6.8"/><path d="m16 16 5 5"/></svg><input id="modelSearch" type="search" placeholder="نام مدل یا کاربرد را جست‌وجو کن…" autocomplete="off"><kbd>⌕</kbd></label>
+        <button class="filter-chip" id="sortButton" type="button" title="مرتب‌سازی">⌁ <span>محبوب‌ترین</span></button>
+      </div>
+      <div class="filter-row" id="categoryFilters" role="tablist" aria-label="دسته‌بندی مدل‌ها">
+        <button class="filter-pill is-selected" data-filter="all" type="button">همه</button>
+        <button class="filter-pill" data-filter="chat" type="button">✳ گفت‌وگو</button>
+        <button class="filter-pill" data-filter="image" type="button">▧ تصویر</button>
+        <button class="filter-pill" data-filter="video" type="button">▷ ویدیو</button>
+        <button class="filter-pill" data-filter="research" type="button">⌕ پژوهش</button>
+      </div>
+      <div class="catalog-status"><span id="catalogStatusText">فهرست پیشنهادی</span><span class="source-status" id="sourceStatus"><i></i> کاتالوگ پایه</span></div>
+      <div class="model-grid catalog-grid" id="modelList"></div>
+      <div class="empty-state glass-panel" id="emptyState" hidden><span>◌</span><b>مدلی پیدا نشد</b><p>نام دیگری امتحان کن یا دسته‌بندی را عوض کن.</p></div>
+      <div class="more-row"><button class="button button-secondary" id="loadMoreButton" type="button">تازه‌سازی کاتالوگ <span>↻</span></button></div>
+      <p class="catalog-footnote">منبع داده: API عمومی Hugging Face. فایل‌های gated یا نیازمند پذیرش مجوز، از اینجا دور زده نمی‌شوند.</p>
+    </section>
+
+    <section class="page" id="page-downloads" data-page="downloads" aria-labelledby="downloadsTitle" hidden>
+      <div class="page-intro">
+        <div class="section-kicker">روی دستگاه تو</div><h1 id="downloadsTitle">دانلودها</h1><p>دانلودها در پوشهٔ عمومی <bdi dir="ltr">Download/ModelDock</bdi> ذخیره می‌شوند و با Download Manager اندروید ادامه پیدا می‌کنند.</p>
+      </div>
+      <div class="download-summary glass-panel"><div class="download-summary-icon">↓</div><div><b id="downloadCount">۰ فایل</b><small id="downloadSummaryText">مدلی هنوز دریافت نشده است</small></div><button class="icon-button" id="reloadDownloads" type="button" aria-label="به‌روزرسانی دانلودها"><svg viewBox="0 0 24 24"><path d="M20 7v5h-5M4 17v-5h5"/><path d="M6.1 9a6.5 6.5 0 0 1 10.8-2L20 12M4 12l3.1 5a6.5 6.5 0 0 0 10.8-2"/></svg></button></div>
+      <div class="downloads-list" id="downloadsList"></div>
+      <div class="empty-downloads glass-panel" id="emptyDownloads"><div class="empty-download-art">▤</div><h2>هنوز چیزی اینجا نیست</h2><p>یک مدل انتخاب کن؛ اندازهٔ فایل و نسخه را بررسی کن و بعد دانلود را آغاز کن.</p><button class="button button-primary" data-page-link="discover" type="button">رفتن به کاتالوگ <span>←</span></button></div>
+      <div class="download-note glass-panel"><span>◈</span><p>دانلود مدل‌های بزرگ ممکن است چند گیگابایت باشد. پیش از شروع، فضای آزاد و اتصال Wi-Fi را بررسی کن. مدل‌یار برای حفظ داده، دانلود با اینترنت سیم‌کارت را به‌صورت پیش‌فرض خاموش می‌گذارد.</p></div>
+    </section>
+
+    <section class="page" id="page-guide" data-page="guide" aria-labelledby="guideTitle" hidden>
+      <div class="page-intro">
+        <div class="section-kicker">قبل از دانلود</div><h1 id="guideTitle">راهنمای انتخاب و اجرا</h1><p>مدل‌یار مسیر پیدا کردن فایل را ساده می‌کند؛ اما اجرای مدل به فرمت، رم، تراشه و یک موتور سازگار نیاز دارد.</p>
+      </div>
+      <div class="guide-hero glass-panel"><div class="guide-hero-mark">MD<span>↗</span></div><div><b>یک فایل خوب، با فرمت درست شروع می‌شود.</b><p>از مدل‌های کوچک و نسخهٔ کم‌حجم شروع کن؛ بعد کیفیت را با سرعت و مصرف حافظه بسنج.</p></div></div>
+      <div class="guide-grid">
+        <article class="guide-card glass-panel"><span class="guide-number">01</span><div class="guide-icon violet">◫</div><h2>کاربری را انتخاب کن</h2><p>چت، تصویر، ویدیو یا پژوهش. «پژوهش» معمولاً embedding و بازیابی اطلاعات است، نه یک مدل جادوییِ همه‌کاره.</p></article>
+        <article class="guide-card glass-panel"><span class="guide-number">02</span><div class="guide-icon mint">⌁</div><h2>حجم و مجوز را ببین</h2><p>در مدل‌های GGUF، فایل Q4 معمولاً کم‌حجم‌تر از Q8 است. مجوز هر مخزن متفاوت است؛ برچسب «باز» به‌معنای مجوز یکسان نیست.</p></article>
+        <article class="guide-card glass-panel"><span class="guide-number">03</span><div class="guide-icon blue">▣</div><h2>موتور اجرا لازم است</h2><p>برای چت، فایل GGUF را به موتور محلی وارد کن. PocketPal AI یکی از گزینه‌های اندرویدیِ متن‌باز است؛ خودِ مدل‌یار موتور استنتاج داخلی ندارد.</p></article>
+        <article class="guide-card glass-panel"><span class="guide-number">04</span><div class="guide-icon orange">⚡</div><h2>واقع‌بینانه انتخاب کن</h2><p>گوشی‌های معمولی بیشتر با مدل‌های چت کم‌حجم کنار می‌آیند. تولید ویدیو یا تصویرِ سنگین اغلب به GPU، رم و فضای بسیار بیشتری نیاز دارد.</p></article>
+      </div>
+      <section class="runtime-card glass-panel">
+        <div class="runtime-mark">GGUF</div>
+        <div class="runtime-copy"><div class="section-kicker">استفادهٔ واقعی روی گوشی</div><h2>چت آفلاین با PocketPal AI</h2><p>مدل‌یار فایل را پیدا و دانلود می‌کند؛ برای اجرای محلیِ GGUF می‌توانی از PocketPal AI استفاده کنی. در PocketPal مدل را از Hugging Face یا پوشهٔ <bdi dir="ltr">Download/ModelDock</bdi> وارد و Load کن.</p></div>
+        <div class="runtime-actions"><a class="button button-primary" href="https://play.google.com/store/apps/details?id=com.pocketpalai">نصب از Google Play ↗</a><a class="runtime-source" href="https://github.com/a-ghorbani/pocketpal-ai/releases">GitHub · نسخه‌ها و کد منبع ↗</a></div>
+      </section>
+      <section class="compatibility-panel glass-panel"><div class="compatibility-heading"><span class="guide-icon mint">◉</span><div><h2>چطور سازگاری برآورد می‌شود؟</h2><p>یک راهنمای اولیه، نه بنچمارک یا تضمین اجرا.</p></div></div><div class="compatibility-rows"><div><span class="fit-dot fit-good"></span><b>سبک‌تر</b><p>حجم فایل تا حدود یک‌چهارم RAM دستگاه؛ نقطهٔ شروع محتاطانه برای بررسی.</p></div><div><span class="fit-dot fit-warn"></span><b>مرزی</b><p>حجم فایل نزدیک به بخشی بزرگ از RAM؛ ممکن است کند شود یا اصلاً بارگذاری نشود.</p></div><div><span class="fit-dot fit-bad"></span><b>سنگین</b><p>فایل‌های چندگیگابایتیِ diffusion/video معمولاً به‌تنهایی برای اجرا روی گوشی مناسب نیستند.</p></div></div></section>
+      <div class="license-note"><span>⚖</span><p><b>مجوز و ایمنی:</b> فایل‌ها از مخزن ناشر دریافت می‌شوند. مدل‌یار مدل gated را دور نمی‌زند، کلید دسترسی نمی‌خواهد و هیچ وزن مدلی را داخل APK قرار نمی‌دهد. پیش از استفادهٔ تجاری، متن مجوز همان مدل را بخوان.</p></div>
+    </section>
+  </main>
+
+  <nav class="bottom-nav" aria-label="ناوبری اصلی">
+    <button class="nav-item is-active" data-page="home" type="button"><span class="nav-icon">⌂</span><small>خانه</small></button>
+    <button class="nav-item" data-page="discover" type="button"><span class="nav-icon">⌕</span><small>کشف مدل</small></button>
+    <button class="nav-item" data-page="downloads" type="button"><span class="nav-icon nav-download-icon">↓</span><small>دانلودها</small><i class="nav-count" id="navDownloadCount" hidden></i></button>
+    <button class="nav-item" data-page="guide" type="button"><span class="nav-icon">ⓘ</span><small>راهنما</small></button>
+  </nav>
+
+  <div class="modal-backdrop" id="modalBackdrop" hidden>
+    <section class="model-modal glass-panel" id="modelModal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <button class="modal-close" id="closeModal" type="button" aria-label="بستن">×</button>
+      <div id="modalContent"></div>
+    </section>
+  </div>
+  <div class="toast" id="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

@@ -20,5 +20,6 @@ local.properties
 *.jks
 .java_home
 neon-racer/dist/
+modeldock/artifacts/
 
 !neon-racer/signing/release.p12

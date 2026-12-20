@@ -124,6 +124,10 @@ Paper trading and a simulation. Not financial advice, not a live trading bot,
 and nothing here signs a transaction. Build the chain side yourself and you own
 the outcome.
 
+## ModelDock for Android
+
+This repository also contains **ModelDock (مدل‌یار)**, a Persian-first Android app for discovering open-weight AI models by task, checking approximate device fit and license, and downloading public files from Hugging Face. It is a catalog/downloader MVP; in-app inference is not bundled, and GGUF files are handed off to a compatible installed runtime. See [`modeldock/README.md`](modeldock/README.md) and [`MODELDOCK_PLAN.md`](MODELDOCK_PLAN.md).
+
 ## License
 
 MIT

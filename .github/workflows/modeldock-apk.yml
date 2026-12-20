@@ -1,0 +1,75 @@
+name: ModelDock Android APK
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+    paths:
+      - 'modeldock/**'
+      - '.github/workflows/modeldock-apk.yml'
+  push:
+    branches:
+      - 'arena/4fb0eb94-grokdesk'
+    paths:
+      - 'modeldock/**'
+      - '.github/workflows/modeldock-apk.yml'
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: modeldock
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Validate bundled app sources
+        run: python3 tools/check_sources.py
+
+      - name: Build installable APK
+        run: gradle assembleDebug --no-daemon --stacktrace
+
+      - name: Verify APK signature and package metadata
+        run: |
+          set -euo pipefail
+          APK='app/build/outputs/apk/debug/app-debug.apk'
+          test -s "$APK"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort | tail -1)
+          test -n "$APKSIGNER"
+          test -n "$AAPT"
+          "$APKSIGNER" verify --print-certs "$APK" | sed -n '1,8p'
+          BADGING=$("$AAPT" dump badging "$APK")
+          echo "$BADGING" | grep -q "name='ai.arena.modeldock'"
+          echo "$BADGING" | grep -q "versionName='0.1.0-preview'"
+          echo "$BADGING" | grep -q "مدل‌یار"
+          echo "$BADGING" | grep -q "sdkVersion:'24'"
+          unzip -l "$APK" | grep 'classes.dex'
+          sha256sum "$APK" | tee app/build/outputs/apk/debug/SHA256SUMS.txt
+          echo "APK size: $(du -h "$APK" | cut -f1)"
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: ModelDock-Android-APK
+          path: |
+            modeldock/app/build/outputs/apk/debug/app-debug.apk
+            modeldock/app/build/outputs/apk/debug/SHA256SUMS.txt
+          if-no-files-found: error
+          retention-days: 30
