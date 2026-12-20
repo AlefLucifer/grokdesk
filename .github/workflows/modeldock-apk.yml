@@ -45,14 +45,16 @@ jobs:
       - name: Build installable APK
         run: |
           set +e
-          gradle assembleDebug --no-daemon --stacktrace --console=plain > "$RUNNER_TEMP/modeldock-gradle.log" 2>&1
+          gradle assembleDebug --no-daemon --console=plain > "$RUNNER_TEMP/modeldock-gradle.log" 2>&1
           BUILD_STATUS=$?
           if [ "$BUILD_STATUS" -ne 0 ]; then
             python3 - <<'PY'
           import os
           from pathlib import Path
-          lines = (Path(os.environ["RUNNER_TEMP"]) / "modeldock-gradle.log").read_text(errors="replace").splitlines()[-35:]
-          message = "\n".join(lines)
+          all_lines = (Path(os.environ["RUNNER_TEMP"]) / "modeldock-gradle.log").read_text(errors="replace").splitlines()
+          start = next((i for i, line in enumerate(all_lines) if "What went wrong" in line), None)
+          details = all_lines[start:start + 18] if start is not None else all_lines[-35:]
+          message = "\n".join(details + ["--- end of failure details ---"] + all_lines[-10:])
           for old, new in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
               message = message.replace(old, new)
           print(f"::error title=Gradle build diagnostics::{message}")
