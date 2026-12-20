@@ -2,6 +2,12 @@
 
 اپ اندرویدی فارسی برای کشف مدل‌های متن‌باز/وزن‌باز، دیدن کاربرد و مجوز، سنجیدن حدودیِ اندازه و دانلود فایل از مخزن اصلی Hugging Face.
 
+## دانلود APK آزمایشی
+
+[دانلود مستقیم ModelDock 0.1.0-preview برای Android](https://github.com/AlefLucifer/grokdesk/releases/download/modeldock-v0.1.0-preview/modeldock-0.1.0-preview.apk) · [صفحهٔ انتشار و SHA-256](https://github.com/AlefLucifer/grokdesk/releases/tag/modeldock-v0.1.0-preview)
+
+این APK برای آزمایش و با کلید debug امضا شده؛ برای انتشار پایدار Play Store ساخته نشده است.
+
 ## امکانات نسخهٔ MVP
 
 - چهار کاتالوگ جدا: **گفت‌وگو، تصویر، ویدیو و پژوهش**.

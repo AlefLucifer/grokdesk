@@ -92,15 +92,61 @@ jobs:
           done
           CONTENTS=$(unzip -l "$APK")
           if ! printf '%s\n' "$CONTENTS" | grep -Fq 'classes.dex'; then echo "::error title=APK contents::classes.dex is missing"; exit 1; fi
-          sha256sum "$APK" | tee app/build/outputs/apk/debug/SHA256SUMS.txt
-          echo "APK size: $(du -h "$APK" | cut -f1)"
+          RELEASE_APK='app/build/outputs/apk/debug/modeldock-0.1.0-preview.apk'
+          cp "$APK" "$RELEASE_APK"
+          (cd "$(dirname "$RELEASE_APK")" && sha256sum "$(basename "$RELEASE_APK")" > SHA256SUMS.txt)
+          echo "APK size: $(du -h "$RELEASE_APK" | cut -f1)"
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v4
         with:
           name: ModelDock-Android-APK
           path: |
-            modeldock/app/build/outputs/apk/debug/app-debug.apk
+            modeldock/app/build/outputs/apk/debug/modeldock-0.1.0-preview.apk
             modeldock/app/build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
+
+  publish:
+    if: github.event_name == 'push' && github.ref == 'refs/heads/arena/4fb0eb94-grokdesk'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      actions: read
+      contents: write
+    steps:
+      - name: Download the verified APK artifact
+        uses: actions/download-artifact@v4
+        with:
+          name: ModelDock-Android-APK
+          path: release-files
+
+      - name: Publish direct GitHub Release download
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RELEASE_TAG: modeldock-v0.1.0-preview
+          APK_PATH: release-files/modeldock-0.1.0-preview.apk
+          CHECKSUMS_PATH: release-files/SHA256SUMS.txt
+        run: |
+          set -euo pipefail
+          NOTES=$(cat <<EOF
+          ModelDock (مدل‌یار) 0.1.0-preview for Android 7+ (API 24+).
+
+          Debug-signed preview build; install only if you trust this test build.
+
+          This app discovers public models and downloads files; it does not bundle model weights or an inference runtime.
+
+          Built from commit $GITHUB_SHA. Verify the APK with SHA256SUMS.txt.
+          EOF
+          )
+          if gh release view "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "$APK_PATH" "$CHECKSUMS_PATH" --repo "$GITHUB_REPOSITORY" --clobber
+            gh release edit "$RELEASE_TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
+          else
+            gh release create "$RELEASE_TAG" "$APK_PATH" "$CHECKSUMS_PATH" \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$GITHUB_SHA" \
+              --title "ModelDock 0.1.0-preview · Android APK" \
+              --notes "$NOTES" \
+              --prerelease
+          fi
