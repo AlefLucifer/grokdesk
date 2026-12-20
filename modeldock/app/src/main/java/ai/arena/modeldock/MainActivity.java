@@ -126,6 +126,7 @@ public final class MainActivity extends Activity {
             webView.destroy();
             webView = null;
         }
+        if (bridge != null) bridge.destroy();
         bridge = null;
         super.onDestroy();
     }

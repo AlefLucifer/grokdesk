@@ -32,6 +32,10 @@ def main() -> int:
     manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
     app_gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
     bridge = (ROOT / "app/src/main/java/ai/arena/modeldock/ModelDockBridge.java").read_text(encoding="utf-8")
+    runtime_java = (ROOT / "app/src/main/java/ai/arena/modeldock/runtime/LocalLlamaRuntime.java").read_text(encoding="utf-8")
+    native_runtime = (ROOT / "app/src/main/cpp/local_llama.cpp").read_text(encoding="utf-8")
+    cmake = (ROOT / "app/src/main/cpp/CMakeLists.txt").read_text(encoding="utf-8")
+    runtime_license = ROOT / "third_party/LLAMA_CPP_LICENSE"
 
     parser = IdParser()
     parser.feed(html)
@@ -46,6 +50,12 @@ def main() -> int:
     if missing:
         raise SystemExit(f"JavaScript selects ids missing from HTML: {missing}")
 
+    runtime_ids = {"page-studio", "localModelSelect", "loadLocalModel", "chatMessages", "chatForm", "chatPrompt", "sendMessage"}
+    if not runtime_ids.issubset(static_ids):
+        raise SystemExit(f"Local chat workspace is incomplete: {sorted(runtime_ids - static_ids)}")
+    if 'data-page="studio"' not in html or "function submitLocalPrompt" not in js:
+        raise SystemExit("The in-app GGUF chat workspace is missing")
+
     for category in ("chat", "image", "video", "research"):
         if f'data-category="{category}"' not in html or f"{category}: {{ label:" not in js:
             raise SystemExit(f"Missing model category: {category}")
@@ -56,6 +66,14 @@ def main() -> int:
         raise SystemExit("Android package id must remain ai.arena.modeldock")
     if not re.search(r"\bminSdk\s+24\b", app_gradle):
         raise SystemExit("Android minimum supported API must remain 24")
+    if "abiFilters 'arm64-v8a'" not in app_gradle or "version '3.31.6'" not in app_gradle:
+        raise SystemExit("Android native build must target the pinned arm64 toolchain")
+    if "7b923e60af99239b876f33c192b736623ab573cf" not in cmake or "f9de435f3b356d0be32198a3db551c100dcf2f6a4c85afb9c0f69a986a422fc0" not in cmake:
+        raise SystemExit("llama.cpp source must remain pinned and hash-verified")
+    if not runtime_license.is_file() or "LocalLlamaRuntime_load" not in native_runtime or "loadModelFromFd" not in runtime_java:
+        raise SystemExit("Pinned native inference runtime or its license is missing")
+    if "estimateRequiredRam" not in bridge or "hasDownloadStorage" not in bridge:
+        raise SystemExit("Run-time RAM and free-storage checks are missing")
     if '"huggingface.co".equalsIgnoreCase(uri.getHost())' not in bridge:
         raise SystemExit("Download URL allowlist is missing")
     if "fetchHuggingFaceJson" not in bridge or 'path.startsWith("/api/models/")' not in bridge:

@@ -112,7 +112,11 @@
     allowMobileData: false,
     toastTimer: 0,
     searchTimer: 0,
-    apiRequestId: 0
+    apiRequestId: 0,
+    localRuntime: { supported: false, loaded: false, downloadId: 0, fileName: '' },
+    selectedModelId: '',
+    isLoadingModel: false,
+    isGenerating: false
   };
 
   const $ = (selector, root = document) => root.querySelector(selector);
@@ -164,18 +168,28 @@
   }
 
   function getModelFit(model) {
-    const ram = state.device && Number(state.device.totalRamGB);
-    const required = Number(model.recommendedRamGB || (model.sizeGB ? Math.max(2, model.sizeGB * 1.7) : 0));
-    if (model.weight === 'heavy' || (model.sizeGB && model.sizeGB >= 6)) {
+    const totalRam = state.device && Number(state.device.totalRamGB);
+    const availableRam = state.device && Number(state.device.availableRamGB);
+    const freeStorage = state.device && Number(state.device.freeStorageGB);
+    const required = Number(model.recommendedRamGB || (model.sizeGB ? Math.max(1, model.sizeGB * 1.7) : 0));
+    const fileSize = Number(model.sizeGB) || 0;
+    if (freeStorage > 0 && fileSize > 0 && fileSize + .125 > freeStorage) {
+      return { key: 'fit-bad', label: 'فضای آزاد ناکافی', short: 'فضا کم' };
+    }
+    if (model.weight === 'heavy' || (fileSize && fileSize >= 6)) {
       return { key: 'fit-bad', label: 'سنگین برای گوشی', short: 'سنگین' };
     }
-    if (!ram || !required) {
+    if (!totalRam || !required) {
       return { key: model.weight === 'light' ? 'fit-good' : 'fit-warn', label: model.weight === 'light' ? 'سبک‌تر' : 'سازگاری نامشخص', short: model.weight === 'light' ? 'سبک‌تر' : 'نامشخص' };
     }
-    if (required <= ram * .34 && model.weight !== 'medium') {
-      return { key: 'fit-good', label: 'سبک‌تر برای این دستگاه', short: 'سبک‌تر' };
+    if (required > totalRam * .9) return { key: 'fit-bad', label: 'RAM کل احتمالاً ناکافی است', short: 'RAM کم' };
+    if (availableRam > 0 && required > availableRam * 1.2) {
+      return { key: 'fit-bad', label: 'RAM آزاد فعلی کم است', short: 'RAM آزاد کم' };
     }
-    if (required <= ram * .75) return { key: 'fit-warn', label: 'ممکن است مرزی باشد', short: 'مرزی' };
+    if (availableRam > 0 && required <= availableRam * .65 && model.weight !== 'medium') {
+      return { key: 'fit-good', label: 'سبک‌تر با RAM آزاد فعلی', short: 'سبک‌تر' };
+    }
+    if (required <= totalRam * .75) return { key: 'fit-warn', label: 'ممکن است مرزی باشد', short: 'مرزی' };
     return { key: 'fit-bad', label: 'احتمالاً سنگین', short: 'سنگین' };
   }
 
@@ -283,11 +297,16 @@
     try { localStorage.setItem(STORAGE_KEYS.favorites, JSON.stringify(Array.from(state.favorites))); } catch (_) { /* ignore quota/private mode */ }
   }
 
+  function nextRequestId() {
+    state.apiRequestId = state.apiRequestId >= 999999 ? 1 : state.apiRequestId + 1;
+    return state.apiRequestId;
+  }
+
   function fetchJson(url, timeoutMs = 9000) {
     const bridge = getBridge();
     if (bridge && typeof bridge.fetchHuggingFaceJson === 'function') {
       return new Promise((resolve, reject) => {
-        const requestId = ++state.apiRequestId;
+        const requestId = nextRequestId();
         let settled = false;
         const cleanup = () => {
           settled = true;
@@ -451,7 +470,7 @@
   }
 
   function setPage(page, autoRefresh = true) {
-    if (!['home', 'discover', 'downloads', 'guide'].includes(page)) return;
+    if (!['home', 'discover', 'studio', 'downloads', 'guide'].includes(page)) return;
     state.page = page;
     $$('.page').forEach((node) => {
       const active = node.dataset.page === page;
@@ -459,8 +478,17 @@
       node.hidden = !active;
     });
     $$('.nav-item').forEach((button) => button.classList.toggle('is-active', button.dataset.page === page));
-    if (autoRefresh && page === 'discover' && !state.live && !state.loading) refreshCatalog();
-    if (page === 'downloads') refreshDownloads();
+    if (page === 'discover') {
+      readDeviceInfo();
+      renderCatalog();
+      if (autoRefresh && !state.live && !state.loading) refreshCatalog();
+    }
+    if (page === 'downloads' || page === 'studio') {
+      readDeviceInfo();
+      refreshDownloads();
+      refreshLocalRuntimeState();
+      if (page === 'studio') renderStudio();
+    }
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -583,6 +611,7 @@
 
   function downloadFile(model, path, bytes) {
     if (!model || !path) return;
+    readDeviceInfo();
     if (model.gated && model.gated !== 'false') {
       showToast('این مخزن نیازمند دسترسی ناشر است؛ صفحهٔ منبع را باز کن.');
       return;
@@ -590,11 +619,11 @@
     const sizeGB = Number(bytes) / 1024 / 1024 / 1024;
     const friendlySize = bytes ? formatBytes(bytes) : 'نامشخص';
     const freeStorageGB = state.device ? Number(state.device.freeStorageGB) : 0;
-    if (bytes && freeStorageGB > 0 && sizeGB >= freeStorageGB) {
-      showToast(`این فایل از فضای آزاد تخمینی (${freeStorageGB.toFixed(1)} GB) بزرگ‌تر است؛ ابتدا فضا خالی کن.`);
+    if (bytes && freeStorageGB > 0 && sizeGB + .125 > freeStorageGB) {
+      showToast(`فایل و حاشیهٔ 128 MB از فضای آزاد فعلی (${freeStorageGB.toFixed(1)} GB) بیشتر است؛ ابتدا فضا خالی کن.`);
       return;
     }
-    const tightSpace = bytes && freeStorageGB > 0 && sizeGB > freeStorageGB * .8;
+    const tightSpace = bytes && freeStorageGB > 0 && sizeGB + .125 > freeStorageGB * .8;
     if (sizeGB > 1 || tightSpace) {
       const warnings = [`این فایل حدود ${friendlySize} است.`];
       if (tightSpace) warnings.push(`فضای آزاد تخمینی فقط ${freeStorageGB.toFixed(1)} GB است.`);
@@ -608,7 +637,7 @@
     const bridge = getBridge();
     if (bridge && typeof bridge.downloadModel === 'function') {
       try {
-        const downloadId = Number(bridge.downloadModel(url, filename, model.id, state.allowMobileData));
+        const downloadId = Number(bridge.downloadModel(url, filename, model.id, state.allowMobileData, Number(bytes) || 0));
         if (downloadId > 0) {
           showToast(`دانلود ${friendlySize} به Download/ModelDock فرستاده شد.`);
           closeModal();
@@ -640,7 +669,7 @@
     const status = Number(item.status);
     const reason = Number(item.reason);
     const reasonText = ({ 1006: 'فضای ذخیره‌سازی کافی نیست', 1008: 'اتصال ناپایدار بود', 1009: 'فایل از قبل وجود دارد', 1002: 'مخزن فایل را پیدا نکرد', 1004: 'خطای انتقال فایل' })[reason] || (reason ? `کد ${reason}` : '');
-    if (status === 8 || item.statusLabel === 'complete') return { label: 'آمادهٔ انتقال به موتور اجرا', percent: 100, complete: true };
+    if (status === 8 || item.statusLabel === 'complete') return { label: 'دانلود کامل', percent: 100, complete: true };
     if (status === 16 || item.statusLabel === 'failed') return { label: reasonText ? `خطا · ${reasonText}` : 'دانلود ناموفق', percent: 0, failed: true };
     if (status === 4 || item.statusLabel === 'paused') return { label: 'مکث‌شده · اتصال یا شبکه را بررسی کن', percent: 0, paused: true };
     if (status === 1 || item.statusLabel === 'queued') return { label: 'در صف دانلود', percent: 0 };
@@ -648,6 +677,12 @@
     const total = Number(item.totalBytes) || 0;
     const percent = total ? Math.max(0, Math.min(99, Math.floor(downloaded / total * 100))) : 0;
     return { label: total ? `${formatBytes(downloaded)} از ${formatBytes(total)}` : 'در حال دریافت…', percent };
+  }
+
+  function isGgufDownload(item) {
+    const fileName = String(item && item.fileName || '');
+    const isShard = /(?:-\d{5}-of-\d{5}|model-\d+-of-\d+)/i.test(fileName);
+    return Boolean(item && !isShard && (item.isGguf || fileName.toLowerCase().endsWith('.gguf')));
   }
 
   function renderDownloads() {
@@ -665,16 +700,285 @@
       const id = Number(item.id) || 0;
       const title = item.title || item.fileName || 'فایل مدل';
       const subtitle = item.description || item.modelId || 'Hugging Face';
+      const isGguf = isGgufDownload(item);
+      const statusLabel = status.complete && isGguf ? 'GGUF کامل · آمادهٔ بارگذاری محلی' : status.label;
       const action = status.complete
-        ? `<button class="download-action" data-action="open-download" data-download-id="${id}" type="button">بازکردن / انتقال ↗</button>`
+        ? `<div class="download-actions">${isGguf ? `<button class="download-action download-run-action" data-action="run-local" data-download-id="${id}" type="button">اجرای محلی ✳</button>` : ''}<button class="download-action" data-action="open-download" data-download-id="${id}" type="button">انتقال ↗</button></div>`
         : `<span class="download-action" style="display:inline-flex;align-items:center">${status.failed ? 'خطا' : status.paused ? 'مکث' : 'دریافت'}</span>`;
-      return `<article class="download-card"><span class="download-file-icon">${status.complete ? '✓' : status.failed ? '!' : '↓'}</span><div class="download-main"><div class="download-title">${escapeHtml(title)}</div><div class="download-subtitle">${escapeHtml(subtitle)}</div><div class="download-progress"><span style="width:${status.percent}%"></span></div><div class="download-status">${escapeHtml(status.label)}</div></div>${action}</article>`;
+      return `<article class="download-card"><span class="download-file-icon">${status.complete ? '✓' : status.failed ? '!' : '↓'}</span><div class="download-main"><div class="download-title">${escapeHtml(title)}</div><div class="download-subtitle">${escapeHtml(subtitle)}</div><div class="download-progress"><span style="width:${status.percent}%"></span></div><div class="download-status">${escapeHtml(statusLabel)}</div></div>${action}</article>`;
     }).join('');
   }
 
   function refreshDownloads() {
     state.downloads = readNativeDownloads();
     renderDownloads();
+    if (state.page === 'studio') renderStudio();
+  }
+
+  function refreshLocalRuntimeState() {
+    const bridge = getBridge();
+    if (!bridge || typeof bridge.getLocalRuntimeState !== 'function') {
+      state.localRuntime = { supported: false, loaded: false, downloadId: 0, fileName: '' };
+      if (state.page === 'studio') renderStudio();
+      return;
+    }
+    try {
+      const raw = bridge.getLocalRuntimeState();
+      const value = typeof raw === 'string' ? JSON.parse(raw) : raw;
+      state.localRuntime = {
+        supported: Boolean(value && value.supported),
+        loaded: Boolean(value && value.loaded),
+        downloadId: Number(value && value.downloadId) || 0,
+        fileName: String(value && value.fileName || ''),
+        availableRamBytes: Number(value && value.availableRamBytes) || 0,
+        freeStorageBytes: Number(value && value.freeStorageBytes) || 0
+      };
+    } catch (_) {
+      state.localRuntime = { supported: false, loaded: false, downloadId: 0, fileName: '' };
+    }
+    if (state.page === 'studio') renderStudio();
+  }
+
+  function localModelDownloads() {
+    return state.downloads.filter((item) => downloadStatus(item).complete && isGgufDownload(item));
+  }
+
+  function renderStudio() {
+    const select = $('#localModelSelect');
+    if (!select) return;
+    const models = localModelDownloads();
+    const activeId = Number(state.localRuntime.downloadId) || 0;
+    let selectedId = Number(state.selectedModelId) || activeId;
+    if (!models.some((item) => Number(item.id) === selectedId)) selectedId = models.length ? Number(models[0].id) : 0;
+    state.selectedModelId = selectedId ? String(selectedId) : '';
+    select.innerHTML = models.length
+      ? models.map((item) => {
+        const label = item.fileName || item.title || 'مدل GGUF';
+        const size = Number(item.totalBytes) > 0 ? ` · ${formatBytes(item.totalBytes)}` : '';
+        return `<option value="${Number(item.id)}">${escapeHtml(label + size)}</option>`;
+      }).join('')
+      : '<option value="">هنوز مدل GGUF آماده نیست</option>';
+    select.value = state.selectedModelId;
+
+    const loadButton = $('#loadLocalModel');
+    const unloadButton = $('#unloadLocalModel');
+    const active = state.localRuntime.loaded && activeId > 0;
+    const selectedIsActive = active && selectedId === activeId;
+    select.disabled = !models.length || state.isLoadingModel || state.isGenerating;
+    loadButton.disabled = !selectedId || !state.localRuntime.supported || state.isLoadingModel || state.isGenerating || selectedIsActive;
+    loadButton.textContent = state.isLoadingModel ? 'بارگذاری…' : (selectedIsActive ? 'بارگذاری شده' : (active ? 'تعویض مدل' : 'بارگذاری'));
+    unloadButton.hidden = !active;
+    unloadButton.disabled = state.isLoadingModel || state.isGenerating;
+
+    const textarea = $('#chatPrompt');
+    const send = $('#sendMessage');
+    const clear = $('#clearChat');
+    const loaded = active && state.localRuntime.supported;
+    textarea.disabled = !loaded || state.isGenerating || state.isLoadingModel;
+    send.disabled = !loaded || state.isGenerating || state.isLoadingModel || !textarea.value.trim();
+    clear.disabled = !loaded || state.isGenerating || state.isLoadingModel;
+    $('#cancelGeneration').hidden = !state.isGenerating;
+    $('#chatModelLabel').textContent = loaded ? state.localRuntime.fileName : 'مدلی بارگذاری نشده';
+
+    const title = $('#runtimeStatusTitle');
+    const text = $('#runtimeStatusText');
+    const indicator = $('#runtimeIndicator');
+    if (!state.localRuntime.supported) {
+      title.textContent = 'موتور محلی در این دستگاه در دسترس نیست';
+      text.textContent = getBridge() ? 'این نسخهٔ آزمایشی فقط کتابخانهٔ بومی arm64 را بسته‌بندی می‌کند؛ روی x86 یا محیط وب، گفتگو اجرا نمی‌شود.' : 'برای اجرای مدل، APK را روی گوشی Android arm64 نصب کن. پیش‌نمایش مرورگر به موتور بومی دسترسی ندارد.';
+      indicator.textContent = 'arm64';
+    } else if (state.isLoadingModel) {
+      title.textContent = 'در حال بارگذاری مدل در حافظه';
+      text.textContent = 'فایل چندگیگابایتی کپی نمی‌شود؛ مدل از دانلود کامل خوانده می‌شود. زمان بارگذاری به حافظه و سرعت ذخیره‌ساز بستگی دارد.';
+      indicator.textContent = 'بارگذاری';
+    } else if (active) {
+      const available = Number(state.device && state.device.availableRamGB) || 0;
+      title.textContent = `مدل آمادهٔ گفتگو · ${state.localRuntime.fileName}`;
+      text.textContent = available ? `RAM آزاد فعلی حدود ${available.toFixed(1)} GB است. پیام‌ها محلی می‌مانند؛ تخمین حافظه تضمین اجرا نیست.` : 'پیام‌ها محلی می‌مانند و روی CPU اجرا می‌شوند؛ Android همچنان می‌تواند به‌دلیل کمبود حافظه برنامه را متوقف کند.';
+      indicator.textContent = 'CPU · محلی';
+    } else if (!models.length) {
+      title.textContent = 'ابتدا یک فایل GGUF دانلود کن';
+      text.textContent = 'در کاتالوگ بخش گفت‌وگو، یک فایل تک‌فایلی با پسوند GGUF بگیر. فایل‌های Safetensors یا shardها در این موتور پشتیبانی نمی‌شوند.';
+      indicator.textContent = 'منتظر مدل';
+    } else {
+      title.textContent = 'مدل دانلودشده آمادهٔ بارگذاری است';
+      text.textContent = 'پیش از بارگذاری، RAM آزاد و فضای واقعی دستگاه بررسی می‌شود. تخمین، تضمین اجرا یا سرعت نیست.';
+      indicator.textContent = 'محلی';
+    }
+    $('#localModelMeta').textContent = models.length
+      ? `${models.length} فایل GGUF کامل در دسترس است. فایل‌های تصویر، ویدیو و embedding با این موتور اجرا نمی‌شوند.`
+      : 'فقط فایل‌های کامل با پسوند GGUF در این نسخه قابل انتخاب‌اند.';
+  }
+
+  function callLocalNative(method, args = [], onChunk = null, timeoutMs = 0) {
+    const bridge = getBridge();
+    if (!bridge || typeof bridge[method] !== 'function') return Promise.reject(new Error('موتور محلی در APK Android در دسترس است.'));
+    const requestId = nextRequestId();
+    return new Promise((resolve, reject) => {
+      let settled = false;
+      let timer = 0;
+      const cleanup = () => {
+        settled = true;
+        if (timer) window.clearTimeout(timer);
+        delete window.__modelDockApiCallbacks[requestId];
+      };
+      if (timeoutMs > 0) {
+        timer = window.setTimeout(() => {
+          cleanup();
+          reject(new Error('بارگذاری طول کشید؛ RAM آزاد و سازگاری فایل را بررسی کن.'));
+        }, timeoutMs);
+      }
+      window.__modelDockApiCallbacks[requestId] = (payload) => {
+        if (settled) return;
+        let event;
+        try { event = typeof payload === 'string' ? JSON.parse(payload) : payload; }
+        catch (_) { cleanup(); reject(new Error('پاسخ موتور محلی قابل خواندن نبود.')); return; }
+        if (event && event.type === 'chunk') {
+          if (typeof onChunk === 'function') onChunk(String(event.text || ''));
+          return;
+        }
+        if (event && (event.type === 'error' || event.ok === false)) {
+          cleanup();
+          reject(new Error(event.error || 'اجرای مدل ناموفق بود.'));
+          return;
+        }
+        if (event && (event.type === 'done' || event.ok === true)) {
+          cleanup();
+          resolve(event);
+        }
+      };
+      try { bridge[method](...args, requestId); }
+      catch (error) { cleanup(); reject(error); }
+    });
+  }
+
+  function clearChatUi() {
+    const container = $('#chatMessages');
+    while (container.firstChild) container.removeChild(container.firstChild);
+    const welcome = document.createElement('div');
+    welcome.className = 'chat-welcome';
+    const icon = document.createElement('span');
+    icon.textContent = '✳';
+    const heading = document.createElement('b');
+    heading.textContent = 'گفت‌وگو روی گوشی می‌ماند';
+    const description = document.createElement('p');
+    description.textContent = 'مدل GGUF بارگذاری شده است. پیام بفرست؛ پاسخ روی CPU دستگاه ساخته می‌شود.';
+    welcome.appendChild(icon);
+    welcome.appendChild(heading);
+    welcome.appendChild(description);
+    container.appendChild(welcome);
+  }
+
+  function appendChatMessage(role, text, isError = false) {
+    const container = $('#chatMessages');
+    const message = document.createElement('article');
+    message.className = `chat-message ${role === 'user' ? 'is-user' : 'is-assistant'}${isError ? ' is-error' : ''}`;
+    const label = document.createElement('div');
+    label.className = 'chat-message-label';
+    label.textContent = isError ? 'وضعیت اجرا' : (role === 'user' ? 'تو' : 'مدل محلی');
+    const body = document.createElement('div');
+    body.className = 'chat-message-body';
+    body.textContent = text || '';
+    message.appendChild(label);
+    message.appendChild(body);
+    container.appendChild(message);
+    container.scrollTop = container.scrollHeight;
+    return body;
+  }
+
+  async function loadLocalModel(downloadId) {
+    const id = Number(downloadId) || Number($('#localModelSelect').value) || 0;
+    if (!id || state.isLoadingModel || state.isGenerating) return;
+    if (state.localRuntime.loaded && Number(state.localRuntime.downloadId) === id) {
+      setPage('studio');
+      return;
+    }
+    if (state.page !== 'studio') setPage('studio');
+    state.selectedModelId = String(id);
+    state.isLoadingModel = true;
+    renderStudio();
+    try {
+      const result = await callLocalNative('loadDownloadedModel', [id], null, 600000);
+      state.localRuntime.loaded = true;
+      state.localRuntime.downloadId = id;
+      state.localRuntime.fileName = String(result.fileName || 'مدل GGUF');
+      clearChatUi();
+      readDeviceInfo();
+      showToast('مدل بارگذاری شد؛ گفتگو اکنون روی خود گوشی اجرا می‌شود.');
+    } catch (error) {
+      showToast(error && error.message ? error.message : 'بارگذاری مدل ناموفق بود.');
+    } finally {
+      state.isLoadingModel = false;
+      refreshLocalRuntimeState();
+      renderStudio();
+    }
+  }
+
+  async function unloadLocalModel() {
+    if (!state.localRuntime.loaded || state.isGenerating || state.isLoadingModel) return;
+    try {
+      await callLocalNative('unloadLocalModel', [], null, 30000);
+      state.localRuntime.loaded = false;
+      state.localRuntime.downloadId = 0;
+      state.localRuntime.fileName = '';
+      clearChatUi();
+      showToast('مدل از RAM آزاد شد.');
+    } catch (error) {
+      showToast(error && error.message ? error.message : 'آزادکردن حافظه ممکن نشد.');
+    } finally {
+      refreshLocalRuntimeState();
+      renderStudio();
+    }
+  }
+
+  async function resetLocalConversation() {
+    if (!state.localRuntime.loaded || state.isGenerating) return;
+    try {
+      await callLocalNative('resetLocalConversation', [], null, 30000);
+      clearChatUi();
+    } catch (error) {
+      showToast(error && error.message ? error.message : 'پاک‌کردن حافظهٔ گفتگو ناموفق بود.');
+    }
+  }
+
+  async function submitLocalPrompt(event) {
+    event.preventDefault();
+    const input = $('#chatPrompt');
+    const prompt = input.value.trim();
+    if (!prompt || !state.localRuntime.loaded || state.isGenerating || state.isLoadingModel) return;
+    appendChatMessage('user', prompt);
+    input.value = '';
+    state.isGenerating = true;
+    const responseBody = appendChatMessage('assistant', 'در حال تولید پاسخ…');
+    let receivedText = false;
+    renderStudio();
+    try {
+      const result = await callLocalNative('generateLocalReply', [prompt, 256], (chunk) => {
+        if (!receivedText) {
+          responseBody.textContent = '';
+          receivedText = true;
+        }
+        responseBody.textContent += chunk;
+        const container = $('#chatMessages');
+        container.scrollTop = container.scrollHeight;
+      });
+      if (!receivedText) responseBody.textContent = result.cancelled ? 'تولید پاسخ متوقف شد.' : 'مدل پاسخی تولید نکرد.';
+      if (result.cancelled) showToast('تولید پاسخ متوقف شد.');
+    } catch (error) {
+      appendChatMessage('assistant', error && error.message ? error.message : 'مدل نتوانست پاسخ بسازد.', true);
+    } finally {
+      state.isGenerating = false;
+      readDeviceInfo();
+      renderStudio();
+      input.focus();
+    }
+  }
+
+  function cancelLocalGeneration() {
+    const bridge = getBridge();
+    if (bridge && typeof bridge.cancelLocalGeneration === 'function') {
+      try { bridge.cancelLocalGeneration(); } catch (_) { }
+    }
   }
 
   function handleAction(event) {
@@ -698,6 +1002,8 @@
     } else if (action === 'source') {
       const model = state.modalModel;
       if (model) openExternal(modelUrl(model));
+    } else if (action === 'run-local') {
+      loadLocalModel(Number(button.dataset.downloadId) || 0);
     } else if (action === 'open-download') {
       const bridge = getBridge();
       const id = Number(button.dataset.downloadId);
@@ -742,6 +1048,18 @@
       else showToast(navigator.onLine ? 'برای تازه‌کردن فهرست، وارد بخش «کشف مدل» شو.' : 'بدون اینترنت، فهرست پایه در دسترس است.');
     });
     $('#reloadDownloads').addEventListener('click', refreshDownloads);
+    $('#localModelSelect').addEventListener('change', (event) => {
+      state.selectedModelId = event.target.value;
+      renderStudio();
+    });
+    $('#loadLocalModel').addEventListener('click', () => loadLocalModel($('#localModelSelect').value));
+    $('#unloadLocalModel').addEventListener('click', unloadLocalModel);
+    $('#chatForm').addEventListener('submit', submitLocalPrompt);
+    $('#chatPrompt').addEventListener('input', () => {
+      $('#sendMessage').disabled = !state.localRuntime.loaded || state.isGenerating || state.isLoadingModel || !$('#chatPrompt').value.trim();
+    });
+    $('#cancelGeneration').addEventListener('click', cancelLocalGeneration);
+    $('#clearChat').addEventListener('click', resetLocalConversation);
     $('#deviceChip').addEventListener('click', () => {
       if (state.device && state.device.totalRamGB) {
         const free = state.device.freeStorageGB ? ` · فضای آزاد ${Number(state.device.freeStorageGB).toFixed(1)} GB` : '';
@@ -760,7 +1078,11 @@
     });
     window.addEventListener('offline', updateDeviceSummary);
     document.addEventListener('visibilitychange', () => {
-      if (!document.hidden && state.page === 'downloads') refreshDownloads();
+      if (!document.hidden && (state.page === 'downloads' || state.page === 'studio')) {
+        readDeviceInfo();
+        refreshDownloads();
+        refreshLocalRuntimeState();
+      }
     });
   }
 
@@ -770,12 +1092,17 @@
     readDeviceInfo();
     renderFeatured();
     renderCatalog();
+    refreshLocalRuntimeState();
     renderDownloads();
+    renderStudio();
     bindEvents();
     renderSourceStatus('stale', navigator.onLine ? 'فهرست پایه · آمادهٔ به‌روزرسانی' : 'آفلاین · فهرست پایه');
     window.setInterval(() => {
-      if (state.page === 'downloads' && getBridge()) refreshDownloads();
-    }, 2200);
+      if ((state.page === 'downloads' || state.page === 'studio') && getBridge()) {
+        refreshDownloads();
+        if (state.page === 'studio') refreshLocalRuntimeState();
+      }
+    }, 3500);
   }
 
   if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', init);

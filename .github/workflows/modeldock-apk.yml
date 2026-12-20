@@ -34,10 +34,10 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      - name: Set up Gradle 8.7
+      - name: Set up Gradle 8.13
         uses: gradle/actions/setup-gradle@v4
         with:
-          gradle-version: '8.7'
+          gradle-version: '8.13'
 
       - name: Validate bundled app sources
         run: python3 tools/check_sources.py
@@ -84,7 +84,7 @@ jobs:
           if ! "$APKSIGNER" verify --print-certs "$APK"; then echo "::error title=APK signature::apksigner rejected the generated APK"; exit 1; fi
           BADGING=$("$AAPT" dump badging "$APK")
           echo "APK metadata: $BADGING"
-          for expected in "name='ai.arena.modeldock'" "versionName='0.1.0-preview'" "مدل‌یار"; do
+          for expected in "name='ai.arena.modeldock'" "versionName='0.2.0-preview'" "مدل‌یار"; do
             if ! printf '%s\n' "$BADGING" | grep -Fq -- "$expected"; then
               echo "::error title=APK metadata mismatch::Expected '$expected'. Actual metadata: $BADGING"
               exit 1
@@ -92,9 +92,14 @@ jobs:
           done
           CONTENTS=$(unzip -l "$APK")
           if ! printf '%s\n' "$CONTENTS" | grep -Fq 'classes.dex'; then echo "::error title=APK contents::classes.dex is missing"; exit 1; fi
-          RELEASE_APK='app/build/outputs/apk/debug/modeldock-0.1.0-preview.apk'
+          RELEASE_APK='app/build/outputs/apk/debug/modeldock-0.2.0-preview.apk'
           cp "$APK" "$RELEASE_APK"
           (cd "$(dirname "$RELEASE_APK")" && sha256sum "$(basename "$RELEASE_APK")" > SHA256SUMS.txt)
+          CONTENTS=$(unzip -l "$RELEASE_APK")
+          if ! printf '%s\n' "$CONTENTS" | grep -Fq 'lib/arm64-v8a/libmodeldock_runtime.so'; then
+            echo "::error title=Native runtime missing::libmodeldock_runtime.so is missing from the APK"
+            exit 1
+          fi
           echo "APK size: $(du -h "$RELEASE_APK" | cut -f1)"
 
       - name: Upload APK artifact
@@ -102,7 +107,7 @@ jobs:
         with:
           name: ModelDock-Android-APK
           path: |
-            modeldock/app/build/outputs/apk/debug/modeldock-0.1.0-preview.apk
+            modeldock/app/build/outputs/apk/debug/modeldock-0.2.0-preview.apk
             modeldock/app/build/outputs/apk/debug/SHA256SUMS.txt
           if-no-files-found: error
           retention-days: 30
@@ -124,17 +129,17 @@ jobs:
       - name: Publish direct GitHub Release download
         env:
           GH_TOKEN: ${{ github.token }}
-          RELEASE_TAG: modeldock-v0.1.0-preview
-          APK_PATH: release-files/modeldock-0.1.0-preview.apk
+          RELEASE_TAG: modeldock-v0.2.0-preview
+          APK_PATH: release-files/modeldock-0.2.0-preview.apk
           CHECKSUMS_PATH: release-files/SHA256SUMS.txt
         run: |
           set -euo pipefail
           NOTES=$(cat <<EOF
-          ModelDock (مدل‌یار) 0.1.0-preview for Android 7+ (API 24+).
+          ModelDock (مدل‌یار) 0.2.0-preview for Android 7+ (API 24+), arm64-v8a.
 
           Debug-signed preview build; install only if you trust this test build.
 
-          This app discovers public models and downloads files; it does not bundle model weights or an inference runtime.
+          Includes on-device CPU inference with the pinned llama.cpp runtime for downloaded GGUF chat models. Model weights are never bundled in the APK. Image, video, and embedding inference are not supported by this preview.
 
           Built from commit $GITHUB_SHA. Verify the APK with SHA256SUMS.txt.
           EOF
@@ -146,7 +151,7 @@ jobs:
             gh release create "$RELEASE_TAG" "$APK_PATH" "$CHECKSUMS_PATH" \
               --repo "$GITHUB_REPOSITORY" \
               --target "$GITHUB_SHA" \
-              --title "ModelDock 0.1.0-preview · Android APK" \
+              --title "ModelDock 0.2.0-preview · Android APK" \
               --notes "$NOTES" \
               --prerelease
           fi
