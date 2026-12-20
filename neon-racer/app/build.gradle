@@ -16,22 +16,14 @@ android {
 
     signingConfigs {
         release {
-            // Prefer CI-provided keystore, fall back to the committed demo
-            // keystore so release builds are always signed and updatable.
+            // Never ship a publicly committed demo keystore. Configure these in CI secrets.
             def ksPath = System.getenv("RELEASE_KEYSTORE_FILE")
-            def ksFile
             if (ksPath != null && !ksPath.isEmpty()) {
-                ksFile = file(ksPath)
-            } else {
-                // default: <repo>/neon-racer/signing/release.p12 (project root, not module)
-                ksFile = rootProject.file("signing/release.p12")
-            }
-            if (ksFile.exists()) {
-                storeFile ksFile
+                storeFile file(ksPath)
                 storeType "PKCS12"
-                storePassword (System.getenv("RELEASE_KEYSTORE_PASSWORD") ?: "neonracer-2026")
-                keyAlias (System.getenv("RELEASE_KEY_ALIAS") ?: "neonracer")
-                keyPassword (System.getenv("RELEASE_KEY_PASSWORD") ?: "neonracer-2026")
+                storePassword System.getenv("RELEASE_KEYSTORE_PASSWORD")
+                keyAlias System.getenv("RELEASE_KEY_ALIAS")
+                keyPassword System.getenv("RELEASE_KEY_PASSWORD")
             }
         }
     }

@@ -1,78 +1,23 @@
-# 🏎️ Neon Racer — بازی مسابقه‌ای اندروید
+# Aegis Device Care (Android)
 
-بازی مسابقه‌ای حرفه‌ای سبک **Need for Speed** برای موبایل — کاملاً بومی اندروید (Java + SurfaceView)،
-**بدون وب‌اپ**، خروجی: یک فایل APK قابل نصب.
+A privacy-first Android device-care dashboard, implemented as a native Java app. The launcher currently offers a live connectivity-state check and safe links into Android's own storage and security settings. It requests only `ACCESS_NETWORK_STATE`; there is no broad storage, contacts, SMS, call-log, microphone, accessibility, or background-monitoring permission.
 
-## ⬇️ دانلود و نصب
+## Honest platform boundaries
 
-1. فایل APK را از **GitHub Releases** دانلود کنید:
-   **[NeonRacer-v1.0.0.apk](https://github.com/AlefLucifer/grokdesk/releases/download/v1.0.0/NeonRacer-v1.0.0.apk)**
-2. روی گوشی Android 7 (API 24) به بالا فایل را باز کنید.
-3. اگر پیام «نصب از منبع ناشناس» را دید، گزینهٔ مجاز بودن نصب برای مرورگور/فایل‌منیجر را روشن کنید.
-4. نصب → بازی کنید. نیازی به اینترنت ندارد (به‌جز رتبه‌بندی آنلاین).
+A normal third-party Android app cannot silently clear another app's private cache, arbitrarily free RAM, scan/remove other apps, inspect or encrypt carrier calls/SMS, or prevent a compromised carrier/network from eavesdropping. Those actions are controlled by Android, the app owner, or the carrier. This app therefore provides settings shortcuts and plain-language guidance rather than presenting fake scans, claiming to find malware, or requesting sweeping access. For private conversations, use reputable end-to-end encrypted calling/messaging; for suspected malware use Android/Play Protect and uninstall only apps you recognize and choose to remove.
 
-## 🎮 امکانات بازی
+## Build
 
-| بخش | جزئیات |
-|---|---|
-| گرافیک | جادهٔ پرسپکتیو سه‌بعدی (pseudo-3D)، شهر شب نئونی، تابلوهای تبلیغاتی، چراغ خیابانی، مه، خطوط سرعت، لرزش دوربین |
-| حالت‌ها | **QUICK RACE** (چک‌پوینت + تایمر) و **WANTED** (فرار از پلیس، گرید ۱ تا ۵، ۳ ضربه زره = دستگیری) |
-| ماشین‌ها | ۳ ماشین با آمار متفاوت (SPEED / ACCEL / GRIP) که با امتیاز باز می‌شوند — گاراژ |
-| گیم‌پلی | نیترو (N2O)، نزدیک‌شدن خطرناک (NEAR MISS)، سبقت، دیوارهای کنار جاده، ترافیک زنده |
-| کنترل | دکمه‌های لمسی چندلمسی (چپ/راست/گاز/ترمز/نیترو/مکث) + پشتیبانی کیبورد |
-| صدا | ۱۰ افکت صوتی سنتزشده در کد (موتور با دور موتور متغیر، آژیر پلیس، نیترو، تصادف…) + لرزش گوشی |
-| آنلاین | رتبه‌بندی جهانی روی **Supabase** — امتیاز بعد از هر مسابقه خودکار ارسال می‌شود |
-| ذخیره | بهترین امتیاز، امتیاز بانک، ماشین‌های بازشده، نام بازیکن (SharedPreferences) |
+Requires JDK 17, Android SDK platform 34, and Gradle 8.x. From this directory:
 
-## 🛠️ ساخت محلی APK
-
-نیاز: JDK 17 + Android SDK (platform 34) + Gradle 8.7
-
-```bash
-cd neon-racer
-gradle assembleRelease
-# خروجی: app/build/outputs/apk/release/app-release.apk
+```sh
+gradle assembleDebug
 ```
 
-ساخت امضای انتشار (یک بار):
+Debug APK: `app/build/outputs/apk/debug/app-debug.apk`.
 
-```bash
-keytool -genkeypair -keystore release.p12 -storetype PKCS12 -alias neonracer \
-  -keyalg RSA -keysize 2048 -validity 36500 \
-  -storepass <PASSWORD> -keypass <PASSWORD> \
-  -dname "CN=Neon Racer, O=AlefLucifer, C=FI"
-```
+Release builds must use a privately managed signing key injected via `RELEASE_KEYSTORE_FILE`, `RELEASE_KEYSTORE_PASSWORD`, `RELEASE_KEY_ALIAS`, and `RELEASE_KEY_PASSWORD`; never commit a keystore or signing passwords. No release APK or GitHub release has been published from this workspace. The previous demo signing file has been removed from the build configuration; rotate it before any distribution if it was ever used.
 
-## 🧩 معماری کد (صفر تا صد، بدون کتابخانهٔ ثالث)
+## Project note
 
-```
-neon-racer/
-├── app/src/main/java/ai/arena/neonracer/
-│   ├── MainActivity.java          # اکتیویتی تمام‌صفحه، افقی، immersive
-│   ├── GameView.java              # حلقهٔ رندر ۶۰fps، ورودی لمسی، منوها، ذخیره‌سازی
-│   ├── core/                      # ✅ خالص جاوا (قابل تست بدون اندروید)
-│   │   ├── Track.java             # مدل جاده: segment، منحنی، تپه، پروجکشن
-│   │   ├── GameCore.java          # فیزیک، ترافیک، پلیس، امتیاز، ذرات، چک‌پوینت
-│   │   ├── CarSpec.java           # آمار ۳ ماشین
-│   │   ├── Leaderboard.java       # کلاینت Supabase REST (async، fail-soft)
-│   │   ├── Input.java / Config.java
-│   ├── render/Renderer.java       # رندر Canvas: آسمان، اسکای‌لاین، جاده، ماشین‌ها، HUD، منوها
-│   ├── audio/SoundManager.java    # سنتز WAV در حافظه + SoundPool (لوپ موتور/آژیر)
-│   └── ui/Controls.java           # چیدمان دکمه‌ها و hit-test
-├── tools/SimTest.java             # تست شبیه‌سازی بدون گرافیک (سراسر منطق)
-└── .github/workflows/neon-racer-apk.yml  # ساخت و انتشار خودکار APK
-```
-
-**نکتهٔ معماری:** `core/` هیچ وابستگی به اندروید ندارد و با `javac/ecj` خالص کامپایل و تست می‌شود؛
-لایهٔ گرافیک/صدا/ورودی فقط در `render`، `audio` و `GameView` است.
-
-## 🔗 ابزارهای پروژه (کانکتورها)
-
-- **GitHub Actions** — ساخت و انتشار خودکار APK روی هر تگ `v*`
-- **Supabase** — پروژهٔ `neon-racer` (eu-west-1) با جدول `leaderboard` و RLS عمومی (insert+select)
-- **Linear** — پروژهٔ «Neon Racer — NFS-style Android Game» و تسک‌های پیشرفت
-- **Notion** — صفحهٔ داکیومنت دیزاین و پیشرفت بازی
-
-## 📜 لایسنس
-
-MIT —见 [LICENSE](../LICENSE).
+This module replaces the former Neon Racer launcher with Aegis Device Care. The unused game implementation remains in the tree but is no longer launched.
