@@ -76,18 +76,22 @@ jobs:
         run: |
           set -euo pipefail
           APK='app/build/outputs/apk/debug/app-debug.apk'
-          test -s "$APK"
+          if [ ! -s "$APK" ]; then echo "::error title=APK missing::Gradle did not produce $APK"; exit 1; fi
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner | sort | tail -1)
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 | sort | tail -1)
-          test -n "$APKSIGNER"
-          test -n "$AAPT"
-          "$APKSIGNER" verify --print-certs "$APK" | sed -n '1,8p'
+          if [ -z "$APKSIGNER" ]; then echo "::error title=Android SDK tools::apksigner was not found under $ANDROID_HOME/build-tools"; exit 1; fi
+          if [ -z "$AAPT" ]; then echo "::error title=Android SDK tools::aapt2 was not found under $ANDROID_HOME/build-tools"; exit 1; fi
+          if ! "$APKSIGNER" verify --print-certs "$APK"; then echo "::error title=APK signature::apksigner rejected the generated APK"; exit 1; fi
           BADGING=$("$AAPT" dump badging "$APK")
-          echo "$BADGING" | grep -q "name='ai.arena.modeldock'"
-          echo "$BADGING" | grep -q "versionName='0.1.0-preview'"
-          echo "$BADGING" | grep -q "مدل‌یار"
-          echo "$BADGING" | grep -q "sdkVersion:'24'"
-          unzip -l "$APK" | grep 'classes.dex'
+          echo "APK metadata: $BADGING"
+          for expected in "name='ai.arena.modeldock'" "versionName='0.1.0-preview'" "مدل‌یار" "sdkVersion:'24'"; do
+            if ! printf '%s\n' "$BADGING" | grep -Fq -- "$expected"; then
+              echo "::error title=APK metadata mismatch::Expected '$expected'. Actual metadata: $BADGING"
+              exit 1
+            fi
+          done
+          CONTENTS=$(unzip -l "$APK")
+          if ! printf '%s\n' "$CONTENTS" | grep -Fq 'classes.dex'; then echo "::error title=APK contents::classes.dex is missing"; exit 1; fi
           sha256sum "$APK" | tee app/build/outputs/apk/debug/SHA256SUMS.txt
           echo "APK size: $(du -h "$APK" | cut -f1)"
 
