@@ -26,16 +26,16 @@ jobs:
         working-directory: modeldock
     steps:
       - name: Checkout
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
 
       - name: Set up JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v5
         with:
           distribution: temurin
           java-version: '17'
 
       - name: Set up Gradle 8.7
-        uses: gradle/actions/setup-gradle@v3
+        uses: gradle/actions/setup-gradle@v4
         with:
           gradle-version: '8.7'
 
@@ -43,7 +43,24 @@ jobs:
         run: python3 tools/check_sources.py
 
       - name: Build installable APK
-        run: gradle assembleDebug --no-daemon --stacktrace
+        run: |
+          set +e
+          gradle assembleDebug --no-daemon --stacktrace --console=plain > "$RUNNER_TEMP/modeldock-gradle.log" 2>&1
+          BUILD_STATUS=$?
+          if [ "$BUILD_STATUS" -ne 0 ]; then
+            python3 - <<'PY'
+          import os
+          from pathlib import Path
+          lines = (Path(os.environ["RUNNER_TEMP"]) / "modeldock-gradle.log").read_text(errors="replace").splitlines()[-35:]
+          message = "\n".join(lines)
+          for old, new in (("%", "%25"), ("\r", "%0D"), ("\n", "%0A")):
+              message = message.replace(old, new)
+          print(f"::error title=Gradle build diagnostics::{message}")
+          PY
+            tail -n 60 "$RUNNER_TEMP/modeldock-gradle.log"
+            exit "$BUILD_STATUS"
+          fi
+          tail -n 30 "$RUNNER_TEMP/modeldock-gradle.log"
 
       - name: Verify APK signature and package metadata
         run: |
