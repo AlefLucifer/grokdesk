@@ -82,7 +82,7 @@ public final class ModelDockBridge {
     @JavascriptInterface
     public void fetchHuggingFaceJson(String url, int requestId) {
         if (requestId < 1 || requestId > 1000000 || !isAllowedApiUrl(url)) {
-            deliverApiResult(requestId, errorEnvelope("درخواست API مجاز نیست"));
+            activity.deliverApiResult(requestId, errorEnvelope("درخواست API مجاز نیست"));
             return;
         }
         new Thread(() -> {
@@ -98,7 +98,7 @@ public final class ModelDockBridge {
                 payload = errorEnvelope(error instanceof IOException
                         ? error.getMessage() : "پاسخ Hugging Face قابل خواندن نبود");
             }
-            deliverApiResult(requestId, payload);
+            activity.deliverApiResult(requestId, payload);
         }, "modeldock-hf-api").start();
     }
 
