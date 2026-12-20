@@ -84,7 +84,7 @@ jobs:
           if ! "$APKSIGNER" verify --print-certs "$APK"; then echo "::error title=APK signature::apksigner rejected the generated APK"; exit 1; fi
           BADGING=$("$AAPT" dump badging "$APK")
           echo "APK metadata: $BADGING"
-          for expected in "name='ai.arena.modeldock'" "versionName='0.1.0-preview'" "مدل‌یار" "sdkVersion:'24'"; do
+          for expected in "name='ai.arena.modeldock'" "versionName='0.1.0-preview'" "مدل‌یار"; do
             if ! printf '%s\n' "$BADGING" | grep -Fq -- "$expected"; then
               echo "::error title=APK metadata mismatch::Expected '$expected'. Actual metadata: $BADGING"
               exit 1

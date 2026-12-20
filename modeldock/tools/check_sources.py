@@ -30,6 +30,7 @@ def main() -> int:
     js_path = WEB / "app.js"
     js = js_path.read_text(encoding="utf-8")
     manifest = (ROOT / "app/src/main/AndroidManifest.xml").read_text(encoding="utf-8")
+    app_gradle = (ROOT / "app/build.gradle").read_text(encoding="utf-8")
     bridge = (ROOT / "app/src/main/java/ai/arena/modeldock/ModelDockBridge.java").read_text(encoding="utf-8")
 
     parser = IdParser()
@@ -51,6 +52,10 @@ def main() -> int:
 
     if "android.permission.INTERNET" not in manifest:
         raise SystemExit("AndroidManifest is missing INTERNET permission")
+    if not re.search(r"\bapplicationId\s+['\"]ai\.arena\.modeldock['\"]", app_gradle):
+        raise SystemExit("Android package id must remain ai.arena.modeldock")
+    if not re.search(r"\bminSdk\s+24\b", app_gradle):
+        raise SystemExit("Android minimum supported API must remain 24")
     if '"huggingface.co".equalsIgnoreCase(uri.getHost())' not in bridge:
         raise SystemExit("Download URL allowlist is missing")
     if "fetchHuggingFaceJson" not in bridge or 'path.startsWith("/api/models/")' not in bridge:
