@@ -1,6 +1,8 @@
 pluginManagement {
     repositories {
         google()
+        // Public Google-hosted mirror avoids intermittent Maven Central 429 rate limits in CI.
+        maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2') }
         mavenCentral()
         gradlePluginPortal()
     }
@@ -9,6 +11,8 @@ dependencyResolutionManagement {
     repositoriesMode.set(RepositoriesMode.FAIL_ON_PROJECT_REPOS)
     repositories {
         google()
+        // Keep Maven Central artifacts available via a less rate-limited mirror.
+        maven { url = uri('https://maven-central.storage-download.googleapis.com/maven2') }
         mavenCentral()
     }
 }
