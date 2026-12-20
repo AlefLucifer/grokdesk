@@ -48,3 +48,12 @@ static inline int ai_should_log(int priority) {
 #else
 #define LOGe(...) ((void)0)
 #endif
+
+static inline void aichat_android_log_callback(enum ggml_log_level level, const char *text, void *user) {
+    (void) text;
+    (void) user;
+    // Upstream messages can contain user/model text; keep Android logs content-free.
+    if (level == GGML_LOG_LEVEL_ERROR) {
+        __android_log_write(ANDROID_LOG_ERROR, LOG_TAG, "llama.cpp reported a native runtime error");
+    }
+}
