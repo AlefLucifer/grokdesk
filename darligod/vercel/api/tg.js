@@ -1,5 +1,6 @@
 // Darligod — serverless Telegram bot webhook.
 // URL shape: /api/tg?panel=https://xxx.workers.dev
+"use strict";
 const TOKEN = process.env.BOT_TOKEN || "";
 
 async function tg(method, payload) {
@@ -42,7 +43,7 @@ const HELP = `⚡ ربات Darligod
 /off <نام> — غیرفعال‌سازی
 /del <نام> — حذف کاربر`;
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   if (req.method !== "POST") return res.status(200).send("ok");
   if (!TOKEN) return res.status(500).json({ error: "BOT_TOKEN missing" });
 

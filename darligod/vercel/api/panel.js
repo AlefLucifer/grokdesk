@@ -1,6 +1,7 @@
 // Darligod — Vercel dashboard proxy to Cloudflare D1 REST.
 // POST { cf_token, panel, action, payload }  — token is used per-request, never stored.
-import { randomUUID } from "node:crypto";
+"use strict";
+const { randomUUID } = require("node:crypto");
 const DB_NAME = "darligod-db";
 
 async function cfFetch(cfToken, path, opts = {}) {
@@ -39,7 +40,7 @@ async function q(cfToken, db, sql, params = []) {
   return d.result?.[0]?.results || [];
 }
 
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "method not allowed" });
   let body = {};
   try { body = typeof req.body === "object" ? req.body : JSON.parse(req.body || "{}"); } catch {}

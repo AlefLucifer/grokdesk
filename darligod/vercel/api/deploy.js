@@ -1,6 +1,6 @@
 // Darligod — deploy the panel onto the user's own Cloudflare account.
 // POST /api/deploy  { cf_token, worker_name? }
-export default async function handler(req, res) {
+module.exports = async function handler(req, res) {
   if (req.method !== "POST") return res.status(405).json({ error: "method not allowed" });
   let body = {};
   try { body = typeof req.body === "object" ? req.body : JSON.parse(req.body || "{}"); } catch {}
