@@ -181,7 +181,7 @@ module.exports = async function handler(req, res) {
     const metadata = {
       main_module: "worker.js",
       compatibility_date: "2026-12-01",
-      bindings: [{ name: "DB", type: "d1_database", database_id: dbId }]
+      bindings: [{ name: "DB", type: "d1", database_id: dbId }]
     };
     const fd = new FormData();
     fd.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
