@@ -163,12 +163,12 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // 6) read the worker bundled with this Vercel function. Fetching /worker.js over
-    // the deployment URL can return Vercel's HTML access gate instead of the source.
-    log("بارگذاری سورس Worker از فایل‌های همراه استقرار...");
+    // 6) Read the Worker as a .txt asset. Vercel treats root-level .js files as
+    // functions and rewrites ESM exports to CommonJS; Workers need the raw ESM source.
+    log("بارگذاری سورس خام Worker از فایل‌های همراه استقرار...");
     let source;
-    try { source = fs.readFileSync(path.join(__dirname, "..", "worker.js"), "utf8"); }
-    catch (e) { return res.status(500).json({ error: "سورس Worker داخل بستهٔ استقرار نیست: " + e.message, step }); }
+    try { source = fs.readFileSync(path.join(__dirname, "..", "worker-source.txt"), "utf8"); }
+    catch (e) { return res.status(500).json({ error: "سورس خام Worker داخل بستهٔ استقرار نیست: " + e.message, step }); }
     if (!source.includes('const BRAND = "Darligod"') || source.length < 12000) {
       return res.status(500).json({ error: "سورس Worker همراه استقرار معتبر یا کامل نیست", step });
     }

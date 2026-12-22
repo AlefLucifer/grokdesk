@@ -1,7 +1,7 @@
 {
   "functions": {
     "api/deploy.js": {
-      "includeFiles": "worker.js"
+      "includeFiles": "worker-source.txt"
     },
     "api/pages.js": {
       "includeFiles": "index.html"
