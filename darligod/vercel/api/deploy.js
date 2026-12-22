@@ -215,7 +215,37 @@ module.exports = async function handler(req, res) {
       ? `https://${workerName}.${subdomain}.workers.dev`
       : `https://${workerName}.workers.dev`;
 
-    // 8) telegram webhook
+    // 8) Verify the uploaded Worker actually executes before reporting deployment success.
+    log("بررسی اجرای واقعی Worker و اتصال D1...");
+    let healthOk = false;
+    let healthFailure = "پاسخ دریافت نشد";
+    for (let attempt = 1; attempt <= 4; attempt++) {
+      try {
+        const healthRes = await fetch(`${panelUrl}/healthz`, { signal: AbortSignal.timeout(10000) });
+        const healthText = await healthRes.text();
+        let healthData = {};
+        try { healthData = JSON.parse(healthText); } catch {}
+        if (healthRes.ok && healthData.ok === true && healthData.database === "ok") {
+          healthOk = true;
+          break;
+        }
+        healthFailure = `HTTP ${healthRes.status}: ${healthText.slice(0, 500)}`;
+      } catch (e) {
+        healthFailure = String(e.message || e);
+      }
+      if (attempt < 4) await new Promise((resolve) => setTimeout(resolve, 1200));
+    }
+    if (!healthOk) {
+      log("❌ تست اجرای Worker ناموفق شد: " + healthFailure);
+      return res.status(502).json({
+        error: "فایل آپلود و آدرس workers.dev فعال شد، اما اجرای Worker یا اتصال D1 در تست سلامت موفق نبود. خطای گزارش‌شده: " + healthFailure,
+        panel_url: panelUrl,
+        step
+      });
+    }
+    log("✅ Worker اجرا شد و اتصال D1 سالم است");
+
+    // 9) telegram webhook
     let webhook = { ok: false, detail: "BOT_TOKEN تنظیم نشده" };
     if (botToken) {
       log("اتصال ربات تلگرام...");

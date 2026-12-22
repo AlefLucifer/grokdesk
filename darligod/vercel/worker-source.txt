@@ -1496,7 +1496,7 @@ export default {
   async fetch(request, env, ctx) {
     const url = new URL(request.url);
     const path = url.pathname;
-    const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
+    const requestId = request.headers.get("cf-ray") || `${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
     try {
       if (!env.DB) return new Response("D1 binding 'DB' is missing", { status: 503 });
       await ensureSchema(env.DB);
