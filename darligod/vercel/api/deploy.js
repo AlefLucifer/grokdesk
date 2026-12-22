@@ -199,7 +199,17 @@ module.exports = async function handler(req, res) {
       }
       return res.status(400).json({ error: "استقرار ورکر ناموفق: " + msg + hint, step });
     }
-    log("✅ ورکر مستقر شد");
+    log("✅ سورس Worker آپلود شد؛ فعال‌سازی آدرس workers.dev...");
+    // Uploading a script does not necessarily publish it on workers.dev.
+    const publish = await cf(`/accounts/${accountId}/workers/scripts/${workerName}/subdomain`, {
+      method: "POST",
+      body: JSON.stringify({ enabled: true })
+    });
+    if (!publish.data?.success || publish.data?.result?.enabled === false) {
+      const detail = (publish.data?.errors || []).map((e) => e.message).filter(Boolean).join(" · ") || "Cloudflare آدرس workers.dev را فعال نکرد";
+      return res.status(400).json({ error: "Worker آپلود شد اما آدرس workers.dev فعال نشد: " + detail, step });
+    }
+    log("✅ آدرس workers.dev فعال شد");
 
     const panelUrl = subdomain
       ? `https://${workerName}.${subdomain}.workers.dev`
