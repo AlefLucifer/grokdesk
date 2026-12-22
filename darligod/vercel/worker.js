@@ -860,6 +860,10 @@ async function handleApi(request, url, env, ctx) {
         await env.DB.prepare("UPDATE users SET is_active = CASE WHEN is_active=1 THEN 0 ELSE 1 END WHERE username = ?").bind(name).run();
         return json({ success: true });
       }
+      if (b.action === "set_active") {
+        await env.DB.prepare("UPDATE users SET is_active = ? WHERE username = ?").bind(b.is_active ? 1 : 0, name).run();
+        return json({ success: true });
+      }
       if (b.action === "reset") {
         await flushUser(env, name, true);
         if (b.what === "volume") await env.DB.prepare("UPDATE users SET used_gb = 0, is_active = 1 WHERE username = ?").bind(name).run();

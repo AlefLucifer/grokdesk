@@ -153,11 +153,12 @@ module.exports = async function handler(req, res) {
         const d = await panelCall(panel, TOKEN, "/api/users");
         const u = (d.users || []).find((x) => x.username.toLowerCase() === name.toLowerCase());
         if (!u) { await send(chatId, "کاربر پیدا نشد"); return res.status(200).json({ ok: true }); }
+        const enable = cmd === "/on";
         await panelCall(panel, TOKEN, "/api/users/" + encodeURIComponent(u.username), {
           method: "PUT",
-          body: JSON.stringify({ action: "toggle" })
+          body: JSON.stringify({ action: "set_active", is_active: enable })
         });
-        await send(chatId, `✏️ «${u.username}» ${u.is_active === 1 ? "غیرفعال" : "فعال"} شد`);
+        await send(chatId, `✏️ «${u.username}» ${enable ? "فعال" : "غیرفعال"} شد`);
       }
       return res.status(200).json({ ok: true });
     }
