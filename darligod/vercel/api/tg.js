@@ -34,6 +34,7 @@ async function panelCall(panel, token, path, opts = {}) {
 const HELP = `⚡ ربات Darligod
 
 /start — راهنما
+/id — نمایش شناسهٔ عددی خودت برای تنظیم مدیر
 /stats — آمار کل پنل
 /users — لیست کاربران
 /new <نام> <گیگ> <روز> — ساخت کاربر (گیگ و روز اختیاری)
@@ -69,7 +70,15 @@ module.exports = async function handler(req, res) {
       const cfg = await panelCall(panel, TOKEN, "/api/bot/config?token=" + encodeURIComponent(TOKEN));
       adminId = String(cfg.admin_chat_id || "");
     } catch { /* panel may not be ready */ }
-    if (adminId && adminId !== sender && cmd !== "/start") {
+    if (cmd === "/id") {
+      await send(chatId, "شناسهٔ عددی شما: " + sender + "\\nآن را فقط به‌عنوان ADMIN_CHAT_ID در تنظیمات امن Vercel وارد کنید.");
+      return res.status(200).json({ ok: true });
+    }
+    if (!adminId && !["/start", "/help"].includes(cmd)) {
+      await send(chatId, "ربات هنوز مدیر امن ندارد. ابتدا /id را بفرستید، سپس ADMIN_CHAT_ID را در Vercel تنظیم و استقرار پنل را دوباره اجرا کنید.");
+      return res.status(200).json({ ok: true });
+    }
+    if (adminId && adminId !== sender && !["/start", "/help"].includes(cmd)) {
       return res.status(200).json({ ok: true });
     }
 
