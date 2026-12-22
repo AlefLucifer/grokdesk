@@ -1,0 +1,7 @@
+{
+  "name": "darligod",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Darligod — CF panel deployer + Telegram bot (serverless)",
+  "type": "module"
+}

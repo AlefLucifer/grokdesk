@@ -1,0 +1,196 @@
+// Darligod — deploy the panel onto the user's own Cloudflare account.
+// POST /api/deploy  { cf_token, worker_name? }
+export default async function handler(req, res) {
+  if (req.method !== "POST") return res.status(405).json({ error: "method not allowed" });
+  let body = {};
+  try { body = typeof req.body === "object" ? req.body : JSON.parse(req.body || "{}"); } catch {}
+  const cfToken = String(body.cf_token || "").trim();
+  const workerName = String(body.worker_name || "darligod").replace(/[^a-z0-9-_]/g, "").slice(0, 40) || "darligod";
+  const dbName = "darligod-db";
+  if (!cfToken) return res.status(400).json({ error: "توکن کلودفلر وارد نشده" });
+
+  const H = (extra = {}) => ({
+    Authorization: "Bearer " + cfToken,
+    "Content-Type": "application/json",
+    ...extra
+  });
+  const cf = async (path, opts = {}) => {
+    const r = await fetch("https://api.cloudflare.com/client/v4" + path, {
+      ...opts,
+      headers: H(opts.headers || {}),
+      signal: AbortSignal.timeout(20000)
+    });
+    const d = await r.json().catch(() => ({}));
+    return { status: r.status, data: d };
+  };
+  const step = [];
+  const log = (s) => step.push(s);
+
+  try {
+    // 1) verify token
+    log("بررسی توکن کلودفلر...");
+    const v = await cf("/user/tokens/verify");
+    if (!v.data?.success) {
+      return res.status(400).json({ error: "توکن نامعتبر است یا منقضی شده", step });
+    }
+
+    // 2) account
+    log("دریافت اکانت...");
+    const acc = await cf("/accounts");
+    const accounts = acc.data?.result || [];
+    if (!accounts.length) {
+      return res.status(400).json({ error: "هیچ اکانت کلودفلری با این توکن پیدا نشد", step });
+    }
+    const accountId = accounts[0].id;
+    log(`اکانت: ${accounts[0].name || accountId.slice(0, 8)}…`);
+
+    // 3) workers.dev subdomain
+    let subdomain = "";
+    try {
+      const sd = await cf(`/accounts/${accountId}/workers/subdomain`);
+      subdomain = sd.data?.result?.subdomain || "";
+      if (!subdomain) {
+        subdomain = "darli" + Math.random().toString(36).slice(2, 8);
+        log(`ساخت ساب‌دامین workers.dev: ${subdomain}…`);
+        await cf(`/accounts/${accountId}/workers/subdomain`, {
+          method: "PUT",
+          body: JSON.stringify({ subdomain })
+        });
+      } else {
+        log(`ساب‌دامین: ${subdomain}`);
+      }
+    } catch (e) {
+      log("⚠️ ساب‌دامین workers.dev قابل تنظیم نشد (دسترسی Workers Subdomains لازم است)");
+    }
+
+    // 4) D1 database
+    log("ساخت دیتابیس D1...");
+    let dbId = "";
+    let create = await cf(`/accounts/${accountId}/d1/database`, {
+      method: "POST",
+      body: JSON.stringify({ name: dbName })
+    });
+    if (create.data?.success && create.data?.result?.uuid) {
+      dbId = create.data.result.uuid;
+      log(`D1 ساخته شد: ${dbName}`);
+    } else {
+      const list = await cf(`/accounts/${accountId}/d1/database`);
+      const found = (list.data?.result || []).find((d) => d.name === dbName);
+      if (found) {
+        dbId = found.uuid;
+        log(`D1 موجود استفاده شد: ${dbName}`);
+      } else {
+        const msg = create.data?.errors?.[0]?.message || "نامشخص";
+        return res.status(400).json({ error: "ساخت D1 ناموفق: " + msg, step });
+      }
+    }
+
+    // 5) init schema + bot settings
+    log("راه‌اندازی اسکیمای دیتابیس...");
+    const queries = [
+      { sql: `CREATE TABLE IF NOT EXISTS users (
+        id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, uuid TEXT NOT NULL,
+        conn TEXT NOT NULL DEFAULT 'vless', port TEXT NOT NULL DEFAULT '443', ips TEXT DEFAULT '',
+        auto_ip INTEGER NOT NULL DEFAULT 1, ip_count INTEGER NOT NULL DEFAULT 6, limit_gb REAL,
+        used_gb REAL NOT NULL DEFAULT 0, limit_days INTEGER, start_fc INTEGER NOT NULL DEFAULT 0,
+        first_conn INTEGER, created_at INTEGER NOT NULL, limit_req INTEGER, used_req INTEGER NOT NULL DEFAULT 0,
+        ip_limit INTEGER, active_ips TEXT DEFAULT '{}', is_active INTEGER NOT NULL DEFAULT 1,
+        frag TEXT DEFAULT '', fp TEXT DEFAULT 'chrome', socks5 TEXT DEFAULT '', note TEXT DEFAULT '',
+        last_active INTEGER DEFAULT 0)` },
+      { sql: "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)" }
+    ];
+    const botToken = process.env.BOT_TOKEN || "";
+    const adminChat = process.env.ADMIN_CHAT_ID || "";
+    if (botToken) {
+      queries.push({ sql: "INSERT OR REPLACE INTO settings(key,value) VALUES('bot_token',?)", params: [botToken] });
+    }
+    if (adminChat) {
+      queries.push({ sql: "INSERT OR REPLACE INTO settings(key,value) VALUES('admin_chat_id',?)", params: [adminChat] });
+    }
+    const init = await cf(`/accounts/${accountId}/d1/database/${dbId}/query`, {
+      method: "POST",
+      body: JSON.stringify({ queries })
+    });
+    if (!init.data?.success) {
+      const msg = init.data?.errors?.[0]?.message || "نامشخص";
+      return res.status(400).json({ error: "راه‌اندازی دیتابیس ناموفق: " + msg, step });
+    }
+
+    // 6) fetch worker source from this deployment
+    log("دریافت سورس پنل...");
+    const proto = (req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
+    const host = req.headers.host;
+    const srcRes = await fetch(`${proto}://${host}/worker.js`, { signal: AbortSignal.timeout(15000) });
+    if (!srcRes.ok) {
+      return res.status(500).json({ error: "سورس پنل (worker.js) پیدا نشد — استقرار ناقص است", step });
+    }
+    const source = await srcRes.text();
+    if (!source.includes("Darligod")) {
+      return res.status(500).json({ error: "سورس پنل معتبر نیست", step });
+    }
+    log(`سورس آماده شد (${(source.length / 1024).toFixed(0)} KB)`);
+
+    // 7) upload worker script with D1 binding
+    log("استقرار ورکر روی کلودفلر...");
+    const metadata = {
+      main_module: "worker.js",
+      compatibility_date: "2026-12-01",
+      bindings: [{ name: "DB", type: "d1_database", database_id: dbId }]
+    };
+    const fd = new FormData();
+    fd.append("metadata", new Blob([JSON.stringify(metadata)], { type: "application/json" }));
+    fd.append("worker.js", new Blob([source], { type: "application/javascript+module" }), "worker.js");
+    const put = await fetch(
+      `https://api.cloudflare.com/client/v4/accounts/${accountId}/workers/scripts/${workerName}`,
+      { method: "PUT", headers: { Authorization: "Bearer " + cfToken }, body: fd, signal: AbortSignal.timeout(60000) }
+    );
+    const putData = await put.json().catch(() => ({}));
+    if (!put.ok || putData.success === false) {
+      const msg = putData?.errors?.[0]?.message || `HTTP ${put.status}`;
+      let hint = "";
+      if (put.status === 403 || /permission|authorized/i.test(msg)) {
+        hint = " — توکن دسترسی Workers Scripts: Edit و D1: Edit ندارد";
+      }
+      return res.status(400).json({ error: "استقرار ورکر ناموفق: " + msg + hint, step });
+    }
+    log("✅ ورکر مستقر شد");
+
+    const panelUrl = subdomain
+      ? `https://${workerName}.${subdomain}.workers.dev`
+      : `https://${workerName}.workers.dev`;
+
+    // 8) telegram webhook
+    let webhook = { ok: false, detail: "BOT_TOKEN تنظیم نشده" };
+    if (botToken) {
+      log("اتصال ربات تلگرام...");
+      try {
+        const whUrl = `${proto}://${host}/api/tg?panel=${encodeURIComponent(panelUrl)}`;
+        const wh = await fetch(`https://api.telegram.org/bot${botToken}/setWebhook`, {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ url: whUrl, allowed_updates: ["message"] }),
+          signal: AbortSignal.timeout(15000)
+        });
+        const whData = await wh.json().catch(() => ({}));
+        webhook = whData.ok
+          ? { ok: true, detail: "وب‌هوک ربات وصل شد" }
+          : { ok: false, detail: whData.description || "خطای ناشناخته" };
+        log(webhook.ok ? "✅ ربات تلگرام وصل شد" : "⚠️ ربات: " + webhook.detail);
+      } catch (e) {
+        webhook = { ok: false, detail: String(e.message || e) };
+        log("⚠️ خطا در اتصال ربات");
+      }
+    }
+
+    return res.status(200).json({
+      ok: true,
+      panel_url: panelUrl,
+      d1: dbName,
+      worker: workerName,
+      webhook,
+      step
+    });
+  } catch (e) {
+    return res.status(500).json({ error: "خطای سرور: " + (e.message || e), step });
+  }
+}
