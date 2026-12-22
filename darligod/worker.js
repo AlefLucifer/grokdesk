@@ -97,7 +97,7 @@ function sha224hex(str) {
 function uuidv4() {
   return crypto.randomUUID();
 }
-function json(res, obj, status = 200, headers = {}) {
+function json(obj, headers = {}, status = 200) {
   return new Response(JSON.stringify(obj), {
     status,
     headers: { "Content-Type": "application/json; charset=utf-8", ...headers }
