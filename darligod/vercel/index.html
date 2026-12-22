@@ -1,260 +1,92 @@
-<!doctype html><html lang="fa" dir="rtl"><head><meta charset="utf-8">
-<meta name="viewport" content="width=device-width,initial-scale=1"><title>⚡ Darligod — استقرار پنل</title>
+<!doctype html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta name="theme-color" content="#080b12"><title>Darligod — مرکز مدیریت</title>
 <style>
-*{box-sizing:border-box;margin:0;padding:0}
-body{background:linear-gradient(180deg,#050607,#0b0c0f 40%);color:#e6edf3;min-height:100vh;font-family:Vazirmatn,"Segoe UI",Tahoma,sans-serif;padding-bottom:60px}
-.wrap{max-width:960px;margin:0 auto;padding:28px 16px}
-header{text-align:center;margin-bottom:26px}
-.logo{font-size:42px;font-weight:900;background:linear-gradient(135deg,#ffd76a,#e8a93a);-webkit-background-clip:text;background-clip:text;color:transparent}
-.sub{color:#8b949e;margin-top:6px}
-.tabs{display:flex;gap:8px;justify-content:center;margin-bottom:22px}
-.tab{padding:10px 22px;border-radius:10px;border:1px solid #2b3440;background:#111823;color:#8b949e;cursor:pointer;font-family:inherit;font-size:14px;font-weight:700}
-.tab.on{background:#1a212b;color:#ffd76a;border-color:#ffd76a55}
-.card{background:#0d1117;border:1px solid #21262d;border-radius:14px;padding:20px;margin-bottom:16px}
-.card h3{font-size:15px;margin-bottom:14px;color:#ffd76a}
-label{display:block;font-size:12px;color:#8b949e;margin:10px 0 5px}
-input,select,textarea{width:100%;background:#0a0d10;border:1px solid #2b3440;border-radius:8px;padding:11px 12px;color:#e6edf3;font-family:inherit;font-size:14px}
-input:focus,select:focus{outline:none;border-color:#ffd76a}
-.btn{display:inline-flex;align-items:center;gap:7px;background:linear-gradient(135deg,#ffd76a,#f0b429);color:#15130c;border:0;padding:12px 24px;border-radius:9px;font-weight:800;font-family:inherit;font-size:15px;cursor:pointer;margin-top:14px}
-.btn:disabled{opacity:.5;cursor:not-allowed}
-.btn.ghost{background:#21262d;color:#e6edf3}
-.btn.sm{padding:7px 14px;font-size:13px;margin-top:0}
-.row{display:flex;gap:12px}
-.row>div{flex:1}
-.log{background:#050607;border:1px solid #21262d;border-radius:10px;padding:12px 14px;font-family:ui-monospace,monospace;font-size:12.5px;direction:ltr;text-align:left;min-height:90px;max-height:260px;overflow:auto;white-space:pre-wrap;color:#9fe870;margin-top:14px;display:none}
-.err{color:#ff7b72;background:#ff7b721a;border:1px solid #ff7b7244;padding:10px 14px;border-radius:8px;font-size:13px;margin-top:12px;display:none}
-.okbox{display:none;border:1px solid #3fb95055;background:#3fb95012;border-radius:12px;padding:16px;margin-top:14px}
-.okbox a{color:#58d68d;word-break:break-all;text-decoration:none}
-.okbox a:hover{text-decoration:underline}
-.okbox .t{font-weight:800;color:#3fb950;margin-bottom:8px}
-.note{font-size:12.5px;color:#8b949e;line-height:1.9;background:#161b22;border:1px solid #21262d;border-radius:10px;padding:12px 14px;margin-top:14px}
-.note b{color:#ffd76a}
-.hidden{display:none!important}
-table{width:100%;border-collapse:collapse;font-size:13.5px;margin-top:10px}
-th{color:#8b949e;font-size:11.5px;padding:9px 8px;text-align:right;border-bottom:1px solid #21262d}
-td{padding:10px 8px;border-bottom:1px solid #161b22;vertical-align:middle}
-.pill{padding:3px 10px;border-radius:999px;font-size:11.5px;font-weight:700}
-.pill.on{background:#3fb95022;color:#3fb950}
-.pill.off{background:#f8514922;color:#f85149}
-.mono{font-family:ui-monospace,monospace;font-size:12px;color:#8b949e;direction:ltr;text-align:left}
-.stats{display:flex;gap:10px;margin-bottom:14px;flex-wrap:wrap}
-.stat{flex:1;min-width:140px;background:#111823;border:1px solid #21262d;border-radius:10px;padding:12px 14px}
-.stat .v{font-size:22px;font-weight:900;color:#ffd76a}
-.stat .l{font-size:11.5px;color:#8b949e;margin-top:2px}
-.toast{position:fixed;bottom:24px;left:50%;transform:translateX(-50%) translateY(80px);background:#ffd76a;color:#15130c;padding:11px 26px;border-radius:10px;font-weight:800;transition:.25s;opacity:0;z-index:9}
-.toast.show{transform:translateX(-50%);opacity:1}
-footer{text-align:center;color:#484f58;font-size:12px;margin-top:40px}
-details{margin-top:12px}
-summary{cursor:pointer;color:#8b949e;font-size:13px}
-pre{background:#050607;border:1px solid #21262d;border-radius:8px;padding:12px;overflow:auto;font-size:12px;direction:ltr;text-align:left;margin-top:8px}
-code{color:#ffd76a}
-</style></head><body>
-<div class="wrap">
-<header><div class="logo">⚡ Darligod</div><div class="sub">ساخت و مدیریت پنل اشتراک روی اکانت کلودفلر خودت</div></header>
-
-<div class="tabs">
-  <button class="tab on" id="tab1" onclick="switchTab(1)">🚀 ساخت پنل</button>
-  <button class="tab" id="tab2" onclick="switchTab(2)">📊 داشبورد</button>
-</div>
-
-<!-- ============ DEPLOY ============ -->
-<div id="view1">
-  <div class="card">
-    <h3>۱ · توکن کلودفلر</h3>
-    <label>Cloudflare API Token</label>
-    <input id="cfToken" type="password" placeholder="مثلاً: 3qX9…EfPz" autocomplete="off">
-    <div class="note">
-      ⚠️ توکن باید این دسترسی‌ها را داشته باشد (با <b>Edit</b>):<br>
-      Account → <b>D1</b> · Account → <b>Workers Scripts</b> · Account → <b>Workers KV</b> (اختیاری) · User → <b>Workers Tail</b> (اختیاری)<br>
-      ساخت توکن: <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" style="color:#ffd76a">dash.cloudflare.com/profile/api-tokens</a> → Create Token → Use template <b>Edit Cloudflare Workers</b>
-    </div>
-
-    <h3 style="margin-top:18px">۲ · استقرار</h3>
-    <div class="row">
-      <div><label>اسم ورکر</label><input id="wkName" value="darligod" spellcheck="false"></div>
-      <div><label>اسم دیتابیس</label><input value="darligod-db" disabled></div>
-    </div>
-    <button class="btn" id="deployBtn" onclick="deploy()">⚡ بساز و مستقر کن</button>
-
-    <div class="log" id="log"></div>
-    <div class="err" id="err"></div>
-
-    <div class="okbox" id="okbox">
-      <div class="t">✅ پنل Darligod آماده است!</div>
-      🔗 پنل مدیریت: <a id="lnkPanel" target="_blank"></a><br><br>
-      📱 لینک ربات تلگرام را در پنل تنظیم کن؛ یا این آدرس را در تنظیمات ربات (BotFather → /setwebhook یا همان صفحه استقرار) ببینید:<br>
-      <span class="mono" id="lnkHook"></span>
-      <div class="note" style="margin-top:10px">
-        🧪 تست سریع: روی لینک پنل برو → اولین بار <b>رمز ادمین</b> را خودت تعیین کن → وارد شو → از منوی <b>⚙️ تنظیمات</b> گزینه‌های ربات و اشتراک را پر کن.
-      </div>
-    </div>
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap');
+:root{--bg:#080b12;--panel:#0e1420;--panel2:#121b29;--line:#202d40;--text:#eaf1fa;--muted:#8493a8;--gold:#f3c969;--green:#59d6a1;--blue:#83a7ff;--red:#ff7883;--cyan:#77d9e8}
+*{box-sizing:border-box}.hidden{display:none!important}html{scroll-behavior:smooth}body{margin:0;background:radial-gradient(900px 460px at 84% -12%,#27354e55,transparent),var(--bg);color:var(--text);font:14px/1.75 Vazirmatn,"Segoe UI",Tahoma,sans-serif;min-height:100vh}button,input,select,textarea{font:inherit}button{cursor:pointer}a{color:var(--gold);text-decoration:none}.shell{max-width:1240px;margin:auto;padding:22px 22px 64px}.topbar{display:flex;align-items:center;justify-content:space-between;gap:16px;padding:8px 2px 22px;border-bottom:1px solid #ffffff0e}.brand{display:flex;align-items:center;gap:12px}.mark{width:43px;height:43px;border-radius:14px;background:linear-gradient(145deg,#f5d784,#b78024);color:#211a0d;display:grid;place-items:center;font-size:22px;font-weight:900;box-shadow:0 8px 30px #d5a43820}.brand h1{font-size:19px;margin:0;font-weight:900;letter-spacing:.3px}.brand small{display:block;color:var(--muted);font-size:11px;font-weight:500}.top-actions{display:flex;align-items:center;gap:10px}.status-chip,.badge{border:1px solid var(--line);border-radius:999px;padding:6px 11px;color:var(--muted);font-size:11px;display:inline-flex;align-items:center;gap:7px}.dot{width:7px;height:7px;background:var(--green);border-radius:50%;box-shadow:0 0 0 4px #59d6a118}.nav{display:flex;gap:8px;padding:18px 0}.nav button{border:1px solid transparent;background:transparent;color:var(--muted);padding:9px 15px;border-radius:10px;font-weight:700}.nav button.active{background:#151e2b;border-color:var(--line);color:var(--text)}.view{display:none}.view.active{display:block}.hero{display:grid;grid-template-columns:1.4fr .8fr;gap:18px;margin:4px 0 22px}.hero-main,.hero-side,.card{background:linear-gradient(150deg,#111a27,#0e1420 72%);border:1px solid var(--line);border-radius:18px}.hero-main{padding:28px;position:relative;overflow:hidden}.hero-main:after{content:"";position:absolute;width:230px;height:230px;border-radius:50%;left:-80px;top:-110px;background:radial-gradient(circle,#f3c96920,transparent 68%);pointer-events:none}.eyebrow{color:var(--gold);font-size:11px;font-weight:800;letter-spacing:.8px}.hero h2{font-size:27px;line-height:1.45;margin:8px 0 8px;max-width:700px}.hero p{color:var(--muted);max-width:670px;margin:0}.hero-side{padding:22px;display:flex;flex-direction:column;justify-content:center}.side-label{color:var(--muted);font-size:11px}.side-value{font-size:18px;font-weight:800;direction:ltr;text-align:right;overflow-wrap:anywhere}.side-note{font-size:11px;color:var(--muted);margin-top:8px}.grid{display:grid;gap:16px}.deploy-grid{grid-template-columns:1.2fr .8fr}.card{padding:21px;margin-bottom:16px}.card-head{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:16px}.card h3{font-size:15px;margin:0;font-weight:800}.card-sub{color:var(--muted);font-size:11px;margin-top:3px}.step-row{display:flex;align-items:center;gap:8px;margin:0 0 18px}.step{display:flex;align-items:center;gap:8px;color:var(--muted);font-size:11px;white-space:nowrap}.step i{width:24px;height:24px;border-radius:50%;display:grid;place-items:center;background:#1a2635;border:1px solid var(--line);font-style:normal;font-weight:800}.step.current{color:var(--text)}.step.current i,.step.done i{background:#f3c969;color:#211a0d;border-color:var(--gold)}.step-line{height:1px;flex:1;background:var(--line)}.field{margin-bottom:13px}.field label{display:flex;align-items:center;justify-content:space-between;color:#b4c0cf;font-size:11px;font-weight:700;margin-bottom:6px}.field label small{color:var(--muted);font-weight:400}.input,.select,.textarea{width:100%;border:1px solid #2a384b;background:#090f18;color:var(--text);border-radius:10px;padding:11px 12px;outline:none;transition:.18s}.input:focus,.select:focus,.textarea:focus{border-color:#f3c96988;box-shadow:0 0 0 3px #f3c96912}.input[dir=ltr],.textarea[dir=ltr]{text-align:left}.row{display:grid;grid-template-columns:1fr 1fr;gap:12px}.row.three{grid-template-columns:repeat(3,1fr)}.btn{border:0;border-radius:10px;padding:11px 16px;background:linear-gradient(135deg,#f3d57f,#d5a541);color:#211a0d;font-weight:900;display:inline-flex;align-items:center;justify-content:center;gap:8px;transition:transform .18s,filter .18s}.btn:hover{filter:brightness(1.07);transform:translateY(-1px)}.btn:disabled{opacity:.55;cursor:wait;transform:none}.btn.secondary{background:#1a2635;color:var(--text);border:1px solid var(--line)}.btn.ghost{background:transparent;color:var(--muted);border:1px solid var(--line)}.btn.danger{background:#351a22;color:#ff9ca3;border:1px solid #5e2b39}.btn.small{padding:7px 10px;font-size:11px;border-radius:8px}.actions{display:flex;flex-wrap:wrap;gap:9px;margin-top:14px}.help{padding:12px 14px;background:#f3c9690b;border:1px solid #f3c96925;border-radius:11px;color:#c4b991;font-size:11px;line-height:1.9}.help strong{color:var(--gold)}.callout{border:1px solid var(--line);border-radius:12px;padding:13px 14px;color:var(--muted);font-size:11px}.callout b{color:var(--text)}.log{display:none;margin-top:16px;background:#070b11;border:1px solid var(--line);border-radius:12px;padding:12px 14px;max-height:210px;overflow:auto}.log-line{display:flex;gap:10px;color:#aebdce;font-size:11px;padding:4px 0}.log-line.ok{color:var(--green)}.log-line.bad{color:var(--red)}.log-line i{font-style:normal;color:var(--gold)}.error{display:none;margin-top:12px;padding:11px 13px;border-radius:10px;background:#ff788312;border:1px solid #ff788340;color:#ff9da5;font-size:12px}.success{display:none;margin-top:16px;padding:18px;border-radius:14px;border:1px solid #59d6a144;background:#59d6a10c}.success h4{margin:0 0 8px;color:var(--green);font-size:14px}.success-url{direction:ltr;text-align:left;word-break:break-all;color:var(--text);font:12px ui-monospace,monospace;background:#090f18;padding:10px;border-radius:9px;margin:7px 0}.metrics{display:grid;grid-template-columns:repeat(4,1fr);gap:12px;margin-bottom:15px}.metric{padding:17px;background:linear-gradient(145deg,#121b29,#0e1420);border:1px solid var(--line);border-radius:15px;position:relative;overflow:hidden}.metric:after{content:"";position:absolute;width:90px;height:90px;left:-38px;top:-40px;border-radius:50%;background:var(--glow,#f3c969);opacity:.08;filter:blur(10px)}.metric .label{font-size:11px;color:var(--muted)}.metric .value{font-size:25px;font-weight:900;line-height:1.35;margin-top:6px;direction:ltr;text-align:right}.metric .hint{font-size:10px;color:var(--muted)}.metric.gold{--glow:var(--gold)}.metric.green{--glow:var(--green)}.metric.blue{--glow:var(--blue)}.metric.cyan{--glow:var(--cyan)}.dashboard-grid{grid-template-columns:1.1fr .9fr}.trend{display:flex;align-items:flex-end;gap:9px;height:132px;padding:15px 4px 0}.bar-col{flex:1;display:flex;flex-direction:column;align-items:center;justify-content:flex-end;height:100%;gap:7px}.bar{width:min(34px,65%);min-height:3px;border-radius:7px 7px 3px 3px;background:linear-gradient(180deg,#f2d37e,#be8b32);box-shadow:0 3px 16px #f3c96918}.bar-day{font-size:9px;color:var(--muted)}.bar-num{font-size:9px;color:#cdd6e3;direction:ltr}.table-tools{display:flex;align-items:center;gap:10px;flex-wrap:wrap;margin-bottom:12px}.search{max-width:280px}.table-wrap{overflow:auto;border:1px solid var(--line);border-radius:12px}table{width:100%;border-collapse:collapse;min-width:780px}th,td{text-align:right;padding:11px 12px;border-bottom:1px solid #ffffff0a;white-space:nowrap}th{font-size:10px;color:var(--muted);font-weight:700;background:#ffffff03}td{font-size:11px}tr:last-child td{border-bottom:0}.user-main{font-weight:800}.user-sub{direction:ltr;text-align:right;color:var(--muted);font:10px ui-monospace,monospace}.pill{display:inline-flex;align-items:center;gap:5px;border-radius:999px;padding:4px 8px;font-size:10px;font-weight:800}.pill.on{background:#59d6a11a;color:var(--green)}.pill.off{background:#ff78831a;color:var(--red)}.usage-cell{min-width:115px}.usage-line{height:5px;border-radius:99px;background:#202b3c;overflow:hidden;margin-top:5px}.usage-line i{display:block;height:100%;background:linear-gradient(90deg,#74a0ff,#59d6a1);border-radius:99px}.muted{color:var(--muted)}.empty{text-align:center;padding:36px!important;color:var(--muted)}.token-status{display:flex;align-items:center;gap:8px;font-size:11px;color:var(--muted)}.token-status.ok{color:var(--green)}.token-status.error{color:var(--red)}.modal-back{display:none;position:fixed;inset:0;z-index:20;background:#02050bd9;backdrop-filter:blur(5px);padding:20px;overflow:auto}.modal-back.show{display:flex;align-items:center;justify-content:center}.modal{width:min(760px,100%);max-height:94vh;overflow:auto;background:#101824;border:1px solid #2a3a4f;border-radius:18px;padding:22px;box-shadow:0 24px 100px #0009}.modal-head{display:flex;align-items:center;justify-content:space-between;margin-bottom:12px}.modal-head h3{margin:0}.icon-btn{width:34px;height:34px;border:1px solid var(--line);border-radius:9px;background:#101722;color:var(--muted)}.preset-row{display:flex;gap:7px;flex-wrap:wrap;margin-bottom:14px}.preset{border:1px solid var(--line);background:#121b29;color:var(--muted);padding:7px 10px;border-radius:8px;font-size:10px}.preset.selected{border-color:#f3c96975;color:var(--gold);background:#f3c9690e}.check-row{display:flex;align-items:center;gap:8px;color:#bdc8d7;font-size:11px;margin:9px 0}.check-row input{accent-color:var(--gold);width:15px;height:15px}.config-list{display:grid;gap:8px}.config-item{display:flex;align-items:center;justify-content:space-between;gap:12px;background:#0a111b;border:1px solid var(--line);padding:12px;border-radius:10px}.config-item b{font-size:11px}.config-item a{direction:ltr;display:block;max-width:480px;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;color:#b8caff;font-size:10px}.toast{position:fixed;bottom:22px;left:50%;transform:translate(-50%,20px);opacity:0;pointer-events:none;z-index:50;background:#e9c566;color:#17130a;border-radius:10px;padding:10px 17px;font-size:11px;font-weight:900;transition:.2s}.toast.show{opacity:1;transform:translate(-50%,0)}.footer{text-align:center;color:#566173;font-size:10px;margin:26px 0 0}.skeleton{height:14px;background:linear-gradient(90deg,#182231,#222f40,#182231);background-size:200%;animation:shine 1.4s infinite;border-radius:5px}@keyframes shine{to{background-position:-200% 0}}@media(max-width:900px){.deploy-grid,.dashboard-grid{grid-template-columns:1fr}.hero{grid-template-columns:1fr}.metrics{grid-template-columns:repeat(2,1fr)}}@media(max-width:580px){.shell{padding:12px 12px 40px}.topbar{align-items:flex-start}.top-actions{flex-direction:column;align-items:flex-end}.hero-main{padding:22px}.hero h2{font-size:21px}.card{padding:16px}.row,.row.three{grid-template-columns:1fr}.metrics{gap:8px}.metric{padding:13px}.metric .value{font-size:21px}.nav button{padding:8px 10px;font-size:11px}.modal-back{padding:8px}.modal{padding:15px}.config-item{align-items:flex-start;flex-direction:column}}
+</style></head>
+<body><div class="shell">
+<header class="topbar"><div class="brand"><div class="mark">D</div><div><h1>DARLIGOD</h1><small>Cloudflare Control Center</small></div></div><div class="top-actions"><span class="status-chip"><i class="dot"></i> فضای مدیریت شخصی شما</span><button class="btn ghost small" id="navDeployTop" data-view="deploy">استقرار جدید</button></div></header>
+<nav class="nav"><button class="active" data-view="deploy">۱. ساخت پنل</button><button data-view="dashboard">۲. مدیریت و آمار</button></nav>
+<main>
+<section class="view active" id="view-deploy">
+  <div class="hero"><div class="hero-main"><div class="eyebrow">CONTROL PLANE · DEDICATED TO YOUR ACCOUNT</div><h2>رابط مدیریت را روی Pages منتشر کن و سرویس کاربران را روی Worker اجرا کن.</h2><p>از همین صفحه توکن Cloudflare و ربات تلگرام را تنظیم می‌کنی. استقرار Worker سرویس اصلی و دیتابیس را می‌سازد؛ انتشار جداگانهٔ Pages هم آدرس اختصاصی برای همین رابط وب می‌دهد.</p></div><div class="hero-side"><div class="side-label">دو آدرس، دو کاربرد</div><div class="side-value">Pages · رابط وب</div><div class="side-note">Pages صفحهٔ مدیریت را میزبانی می‌کند؛ Worker سرویس اشتراک، وضعیت، API و دیتابیس کاربران را اجرا می‌کند.</div></div></div>
+  <div class="grid deploy-grid">
+    <article class="card"><div class="card-head"><div><h3>راه‌اندازی Cloudflare</h3><div class="card-sub">سه مرحله؛ قبل از ساخت، مجوز توکن را آزمایش می‌کنیم.</div></div><span class="badge">محیط اختصاصی</span></div>
+      <div class="step-row"><div class="step current" id="step1"><i>۱</i>توکن</div><div class="step-line"></div><div class="step" id="step2"><i>۲</i>بررسی دسترسی</div><div class="step-line"></div><div class="step" id="step3"><i>۳</i>استقرار</div></div>
+      <div class="field"><label>Cloudflare API Token <small>در این صفحه ذخیره نمی‌شود</small></label><input id="cfToken" class="input" type="password" autocomplete="off" placeholder="توکن API را وارد کنید" dir="ltr"></div>
+      <div class="row"><div class="field"><label>Telegram Bot Token <small>اختیاری · در تنظیمات D1 ذخیره می‌شود</small></label><input id="botToken" class="input" type="password" autocomplete="off" placeholder="123456:ABC…" dir="ltr"></div><div class="field"><label>Telegram Admin Chat ID <small>برای فعال‌شدن فرمان مدیریتی لازم است</small></label><input id="adminChatId" class="input" placeholder="شناسه عددی مدیر" dir="ltr"></div></div>
+      <div class="row"><div class="field"><label>نام Worker</label><input id="wkName" class="input" value="darligod" maxlength="40" dir="ltr"></div><div class="field"><label>نام دیتابیس</label><input class="input" value="darligod-db" disabled dir="ltr"></div></div>
+      <div class="help"><strong>مجوزهای لازم:</strong> در توکن Cloudflare، Account → <b>D1: Edit</b> و Account → <b>Workers Scripts: Edit</b> را فعال کنید. آمار Analytics در صورت داشتن مجوز جداگانه نمایش داده می‌شود. <a href="https://dash.cloudflare.com/profile/api-tokens" target="_blank" rel="noreferrer">ساخت توکن ↗</a></div>
+      <div class="actions"><button class="btn secondary" id="verifyBtn">۱ · بررسی توکن و دسترسی‌ها</button><button class="btn" id="deployBtn" disabled>۲ · استقرار Worker</button></div>
+      <div class="callout" style="margin-top:16px"><b>میزبانی جداگانه با Cloudflare Pages</b><br>اگر می‌خواهید همین صفحهٔ ورود و مدیریت را روی آدرس Pages هم داشته باشید، پروژهٔ Pages بسازید/به‌روزرسانی کنید. این گزینه رابط کاربری را میزبانی می‌کند؛ API امن همچنان روی Vercel می‌ماند. برایش مجوز جداگانهٔ Account → Pages: Edit لازم است.</div>
+      <div class="row" style="margin-top:12px"><div class="field"><label>نام پروژهٔ Pages</label><input id="pagesName" class="input" value="darligod-panel" maxlength="58" dir="ltr"></div><div class="field" style="display:flex;align-items:flex-end"><button class="btn secondary" id="pagesBtn" disabled style="width:100%">میزبانی رابط روی Pages</button></div></div>
+      <div class="error" id="pagesError"></div><div class="success" id="pagesSuccess"><h4>رابط روی Pages منتشر شد</h4><div class="success-url" id="pagesUrl"></div><a class="btn" id="openPages" target="_blank" rel="noreferrer">بازکردن نسخهٔ Pages ↗</a></div>
+      <div class="error" id="deployError"></div><div class="log" id="deployLog"></div>
+      <div class="success" id="deploySuccess"><h4>پنل شما مستقر شد</h4><div class="muted" style="font-size:11px">برای تعیین رمز اولیه، مستقیم وارد پنل Worker شوید:</div><div class="success-url" id="panelUrl"></div><div class="actions"><a class="btn" id="openPanel" target="_blank" rel="noreferrer">باز کردن پنل مدیریت ↗</a><button class="btn secondary" id="copyPanel">کپی آدرس</button><button class="btn ghost" id="goDashboard">بازکردن داشبورد این صفحه</button></div><div class="callout" style="margin-top:13px"><b>بعد از بازکردن:</b> رمز ورود پنل Worker را تعیین کنید. اگر توکن ربات و شناسهٔ مدیر را در فرم بالا وارد کرده باشید، در دیتابیس ثبت و webhook ربات هنگام استقرار تنظیم می‌شود؛ در غیر این صورت بعداً از تنظیمات خود Worker واردشان کنید.</div></div>
+    </article>
+    <aside class="card"><div class="card-head"><div><h3>چه چیزهایی ساخته می‌شود؟</h3><div class="card-sub">هیچ تغییری در دامنه‌های شخصی شما ایجاد نمی‌شود.</div></div></div>
+      <div class="callout" style="margin-bottom:10px"><b>۱ · بررسی سطح دسترسی</b><br>اعتبار توکن، اکانت و امکان دسترسی به D1 و Workers Scripts آزمایش می‌شود.</div>
+      <div class="callout" style="margin-bottom:10px"><b>۲ · دیتابیس اختصاصی</b><br>ساخت یا استفاده از <code>darligod-db</code> در اکانت انتخاب‌شده و آماده‌سازی جدول‌ها و گزارش مصرف روزانه.</div>
+      <div class="callout" style="margin-bottom:10px"><b>۳ · Worker و آدرس پنل</b><br>انتشار نسخهٔ Worker با اتصال D1؛ سپس لینک پنل، صفحهٔ اشتراک و صفحهٔ وضعیت برای کاربران.</div>
+      <div class="callout"><b>۴ · ربات تلگرام</b><br>توکن ربات و شناسهٔ مدیر را در فرم همین صفحه وارد کنید؛ هر دو در تنظیمات D1 ذخیره و webhook پس از انتشار Worker ثبت می‌شود. هر دو فیلد اختیاری‌اند.</div>
+    </aside>
   </div>
+</section>
 
-  <div class="card">
-    <details><summary>ℹ️ این استقرار چه می‌کند؟ (برای اطلاع)</summary>
-      <pre>1. توکنت بررسی می‌شود
-2. ساب‌دامین workers.dev اکانت فعال/ساخته می‌شود
-3. دیتابیس D1 با نام "darligod-db" ساخته می‌شود
-4. جدول‌های users و settings با اسکیمای پنل ساخته می‌شود
-5. سورس پنل (worker.js) به‌صورت ماژول روی Workers مستقر می‌شود
-   با بایندینگ D1 به نام DB
-6. اگر BOT_TOKEN روی این سرور تنظیم باشد، وب‌هوک ربات
-   تلگرام به این آدرس وصل می‌شود</pre>
-    </details>
+<section class="view" id="view-dashboard">
+  <div class="hero"><div class="hero-main"><div class="eyebrow">LIVE OPERATIONS</div><h2>نمای کلی اکانت و مدیریت سریع کاربران</h2><p>آمار استفادهٔ امروز، روند ۷ روزه، وضعیت کاربران و ساخت کانفیگ‌های سریع یا شخصی را در یک نما ببینید.</p></div><div class="hero-side"><div class="side-label">اتصال به پنل Worker</div><div class="field" style="margin:8px 0 0"><label>آدرس Worker شما</label><input id="dashPanel" class="input" placeholder="https://darligod.<subdomain>.workers.dev" dir="ltr"></div><div class="field" style="margin:6px 0 0"><label>توکن Cloudflare <small>فقط در حافظهٔ این صفحه</small></label><input id="dashToken" class="input" type="password" placeholder="Cloudflare API Token" dir="ltr"></div><button class="btn secondary" id="connectBtn" style="margin-top:8px">اتصال و دریافت آمار</button><div class="error" id="dashError"></div></div></div>
+  <div id="dashContent" class="hidden">
+    <div class="metrics"><div class="metric gold"><div class="label">کل کاربران</div><div class="value" id="mTotal">—</div><div class="hint" id="mAccount">اکانت Cloudflare</div></div><div class="metric green"><div class="label">کاربران فعال</div><div class="value" id="mActive">—</div><div class="hint">وضعیت فعال در دیتابیس Worker</div></div><div class="metric blue"><div class="label">مصرف ثبت‌شده امروز</div><div class="value" id="mDaily">—</div><div class="hint">GB · UTC</div></div><div class="metric cyan"><div class="label">اتصال اخیر</div><div class="value" id="mOnline">—</div><div class="hint">به‌روزرسانی هر ۳۰ ثانیه</div></div></div>
+    <div class="grid dashboard-grid"><article class="card"><div class="card-head"><div><h3>مصرف پنل · ۷ روز اخیر</h3><div class="card-sub">مصرف کاربرها که Worker در D1 ثبت کرده است</div></div><span class="badge" id="todayBadge">امروز —</span></div><div class="trend" id="trendChart"></div></article><article class="card"><div class="card-head"><div><h3>مصرف منابع Cloudflare</h3><div class="card-sub">گزارش Analytics اکانت؛ ممکن است به دسترسی Analytics نیاز داشته باشد.</div></div><span class="badge" id="analyticsStatus">در انتظار اتصال</span></div><div class="row three"><div><div class="side-label">درخواست Worker امروز</div><div class="side-value" id="cfRequests">—</div></div><div><div class="side-label">ردیف D1 خوانده‌شده</div><div class="side-value" id="cfReads">—</div></div><div><div class="side-label">ردیف D1 نوشته‌شده</div><div class="side-value" id="cfWrites">—</div></div></div><div class="muted" style="font-size:10px;margin-top:12px">برای گزارش واقعی، توکن باید مجوز خواندن Analytics اکانت را هم داشته باشد.</div></article></div>
+    <div class="card"><div class="card-head"><div><h3>کاربران و سهمیه‌ها</h3><div class="card-sub">سهمیهٔ روزانه در UTC محاسبه می‌شود؛ برای هر کاربر جداگانه قابل تنظیم است.</div></div><button class="btn" id="newUserBtn">＋ ساخت کانفیگ</button></div><div class="table-tools"><input id="userSearch" class="input search" placeholder="جستجوی نام کاربری…"><span class="muted" id="userCount" style="font-size:10px"></span><button id="refreshBtn" class="btn ghost small">↻ تازه‌سازی</button></div><div class="table-wrap"><table><thead><tr><th>کاربر</th><th>وضعیت</th><th>مصرف کل</th><th>امروز / سقف روزانه</th><th>اعتبار</th><th>پروتکل</th><th>عملیات</th></tr></thead><tbody id="usersBody"><tr><td class="empty" colspan="7">برای نمایش داده‌ها متصل شوید.</td></tr></tbody></table></div></div>
   </div>
-</div>
+</section>
+<div class="footer">Darligod · Cloudflare Workers + D1 · آمار براساس داده‌های اکانت خودتان</div>
+</main></div>
 
-<!-- ============ DASHBOARD ============ -->
-<div id="view2" class="hidden">
-  <div class="card">
-    <h3>🔗 اتصال به پنل</h3>
-    <div class="row">
-      <div><label>آدرس پنل</label><input id="dashPanel" placeholder="https://darligod.xxx.workers.dev"></div>
-      <div><label>توکن کلودفلر (برای خواندن D1)</label><input id="dashToken" type="password" placeholder="توکن با دسترسی D1:Edit"></div>
-    </div>
-    <button class="btn" onclick="dashLoad()">🔄 بارگذاری کاربران</button>
-    <div class="err" id="dashErr"></div>
-  </div>
-
-  <div id="dashMain" class="hidden">
-    <div class="stats">
-      <div class="stat"><div class="v" id="stTotal">0</div><div class="l">کل کاربران</div></div>
-      <div class="stat"><div class="v" id="stActive">0</div><div class="l">فعال</div></div>
-      <div class="stat"><div class="v" id="stGb">0</div><div class="l">جمع مصرف (GB)</div></div>
-    </div>
-
-    <div class="card">
-      <h3>➕ ساخت کاربر جدید</h3>
-      <div class="row">
-        <div><label>نام کاربری (انگلیسی)</label><input id="nUser" placeholder="ali"></div>
-        <div><label>حجم (GB — خالی = نامحدود)</label><input id="nGb" type="number" placeholder="20"></div>
-        <div><label>روز (خالی = نامحدود)</label><input id="nDays" type="number" placeholder="30"></div>
-      </div>
-      <button class="btn sm" onclick="dashCreate()" style="margin-top:12px">➕ ساخت</button>
-    </div>
-
-    <div class="card">
-      <h3>👥 کاربران</h3>
-      <table><thead><tr><th>نام</th><th>وضعیت</th><th>مصرف</th><th>پورت</th><th>پروتکل</th><th>عملیات</th></tr></thead>
-      <tbody id="tbody"></tbody></table>
-    </div>
-  </div>
-</div>
-
-<footer>⚡ Darligod · اجرا روی Cloudflare Workers + D1 · ربات تلگرام سرورلس</footer>
-</div>
+<div class="modal-back" id="userModal"><div class="modal"><div class="modal-head"><div><h3 id="modalTitle">ساخت کانفیگ جدید</h3><div class="card-sub">حالت سریع برای ساخت چندثانیه‌ای؛ حالت شخصی برای تنظیم ریز کانفیگ</div></div><button class="icon-btn" id="closeModal">✕</button></div>
+<div class="preset-row"><button class="preset selected" data-preset="quick">سریع · ۳۰ روز / ۲۰ GB</button><button class="preset" data-preset="standard">استاندارد · ۳۰ روز / ۵۰ GB</button><button class="preset" data-preset="unlimited">بدون سقف</button><button class="preset" data-preset="custom">شخصی‌سازی</button></div>
+<input type="hidden" id="editUserName">
+<div class="row three"><div class="field"><label>نام کاربری *</label><input id="fUsername" class="input" placeholder="مثلاً ali_01" dir="ltr"></div><div class="field"><label>UUID <small>خالی = خودکار</small></label><input id="fUuid" class="input" placeholder="Auto-generate" dir="ltr"></div><div class="field"><label>پروتکل</label><select id="fConn" class="select"><option value="vless">VLESS</option><option value="trojan">Trojan</option><option value="both">VLESS + Trojan</option></select></div></div>
+<div class="row three"><div class="field"><label>حجم کل (GB) <small>خالی = نامحدود</small></label><input id="fGb" class="input" type="number" min="0" step="0.1" placeholder="20" dir="ltr"></div><div class="field"><label>سقف روزانه (GB) <small>خالی = نامحدود</small></label><input id="fDaily" class="input" type="number" min="0" step="0.1" placeholder="مثلاً 3" dir="ltr"></div><div class="field"><label>اعتبار (روز) <small>خالی = نامحدود</small></label><input id="fDays" class="input" type="number" min="1" placeholder="30" dir="ltr"></div></div>
+<div class="row three"><div class="field"><label>پورت‌ها</label><input id="fPort" class="input" value="443" placeholder="443,2053" dir="ltr"></div><div class="field"><label>سقف درخواست <small>اختیاری</small></label><input id="fReq" class="input" type="number" min="0" placeholder="نامحدود" dir="ltr"></div><div class="field"><label>حداکثر دستگاه همزمان</label><input id="fIpLimit" class="input" type="number" min="0" placeholder="نامحدود" dir="ltr"></div></div>
+<div class="row three"><div class="field"><label>TLS Fingerprint</label><select id="fFp" class="select"><option>chrome</option><option>safari</option><option>firefox</option><option>ios</option><option>android</option><option>edge</option></select></div><div class="field"><label>تعداد IP چرخشی (۰ تا ۳۰)</label><input id="fIpCount" class="input" type="number" min="0" max="30" value="6" dir="ltr"></div><div class="field"><label>یادداشت</label><input id="fNote" class="input" placeholder="مشتری ویژه / توضیح داخلی"></div></div>
+<label class="check-row"><input id="fAutoIp" type="checkbox" checked> چرخش خودکار IPهای Cloudflare</label><label class="check-row"><input id="fStartFc" type="checkbox"> شروع اعتبار از اولین اتصال</label>
+<details style="margin:12px 0"><summary class="muted" style="cursor:pointer;font-size:11px">تنظیمات پیشرفته · IP دستی، SOCKS5 و Fragment</summary><div class="row" style="margin-top:12px"><div class="field"><label>IP یا دامنه دستی · هر خط یک مورد</label><textarea id="fIps" class="textarea" rows="3" dir="ltr" placeholder="1.2.3.4"></textarea></div><div><div class="field"><label>پروکسی خروجی SOCKS5/HTTP</label><input id="fSocks" class="input" dir="ltr" placeholder="socks5://user:pass@ip:port"></div><div class="field"><label>Fragment اختیاری</label><input id="fFrag" class="input" dir="ltr" placeholder="200-3000,1-2"></div></div></div></details>
+<div class="error" id="modalError"></div><div class="actions"><button class="btn" id="saveUser">ساخت کاربر و تولید لینک‌ها</button><button class="btn ghost" id="cancelModal">انصراف</button></div></div></div>
+<div class="modal-back" id="configModal"><div class="modal" style="max-width:650px"><div class="modal-head"><div><h3 id="configTitle">کانفیگ آماده شد</h3><div class="card-sub">لینک اشتراک را در کلاینت وارد کنید؛ برای کپی تک‌کانفیگ از پنل Worker استفاده کنید.</div></div><button class="icon-btn" id="closeConfig">✕</button></div><div class="config-list" id="configList"></div><div class="actions"><a class="btn" id="openWorkerPanel" target="_blank" rel="noreferrer">رفتن به پنل Worker ↗</a><button class="btn ghost" id="doneConfig">تمام</button></div></div></div>
 <div class="toast" id="toast"></div>
-
 <script>
-function $(id){return document.getElementById(id)}
-function toast(t){const e=$('toast');e.textContent=t;e.classList.add('show');setTimeout(()=>e.classList.remove('show'),2600)}
-function switchTab(n){
-  $('tab1').classList.toggle('on',n===1);$('tab2').classList.toggle('on',n===2);
-  $('view1').classList.toggle('hidden',n!==1);$('view2').classList.toggle('hidden',n!==2);
-}
-function showErr(id,msg){const e=$(id);e.textContent=msg;e.style.display='block'}
-function hideErr(id){$(id).style.display='none'}
-function esc2(s){return String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]))}
-function logLine(s){const l=$('log');l.style.display='block';l.textContent+=s+'\n';l.scrollTop=l.scrollHeight}
-
-let deploying=false;
-async function deploy(){
-  if(deploying)return;
-  const token=$('cfToken').value.trim();
-  if(!token){showErr('err','توکن کلودفلر را وارد کن');return}
-  deploying=true;
-  $('deployBtn').disabled=true;
-  $('log').textContent='';$('log').style.display='block';
-  hideErr('err');$('okbox').style.display='none';
-  logLine('▶ ارسال درخواست استقرار…');
-  try{
-    const r=await fetch('/api/deploy',{method:'POST',headers:{'Content-Type':'application/json'},
-      body:JSON.stringify({cf_token:token,worker_name:($('wkName').value.trim()||'darligod')})});
-    const d=await r.json();
-    (d.step||[]).forEach(s=>logLine(' • '+s));
-    if(!r.ok||!d.ok){throw new Error(d.error||'خطای ناشناخته')}
-    logLine('🏁 تمام شد');
-    $('okbox').style.display='block';
-    $('lnkPanel').href=d.panel_url;
-    $('lnkPanel').textContent=d.panel_url;
-    $('lnkHook').textContent=d.webhook&&d.webhook.detail?('وب‌هوک: '+d.webhook.detail):'';
-    $('dashPanel').value=d.panel_url;
-    $('dashToken').value=token;
-    toast('پنل ساخته شد ✅');
-  }catch(e){showErr('err',String(e.message||e));logLine('✗ '+(e.message||e))}
-  finally{deploying=false;$('deployBtn').disabled=false}
-}
-
-let USERS=[];
-let dashPanel='';let dashToken='';
-async function dashApi(action,payload){
-  const r=await fetch('/api/panel',{method:'POST',headers:{'Content-Type':'application/json'},
-    body:JSON.stringify({cf_token:dashToken,panel:dashPanel,action,payload:payload||{}})});
-  const d=await r.json();
-  if(!r.ok||d.error)throw new Error(d.error||'خطا');
-  return d;
-}
-async function dashLoad(){
-  hideErr('dashErr');
-  dashPanel=$('dashPanel').value.trim().replace(/\/+$/,'');
-  dashToken=$('dashToken').value.trim();
-  if(!dashPanel||!dashToken){showErr('dashErr','آدرس پنل و توکن هر دو لازم است');return}
-  try{
-    const s=await dashApi('stats');
-    $('stTotal').textContent=s.total;$('stActive').textContent=s.active;$('stGb').textContent=Number(s.gb||0).toFixed(1);
-    const d=await dashApi('users');
-    USERS=d.users||[];
-    render();
-    $('dashMain').classList.remove('hidden');
-    toast('کاربران بارگذاری شد');
-  }catch(e){showErr('dashErr',String(e.message||e))}
-}
-function render(){
-  const tb=$('tbody');
-  if(!USERS.length){tb.innerHTML='<tr><td colspan="6" style="color:#8b949e">کاربری نیست — اولین کاربر را بسازید</td></tr>';return}
-  tb.innerHTML=USERS.map(u=>{
-    let expired=false;
-    if(u.limit_days){
-      const base=u.start_fc===1?(u.first_conn||null):u.created_at;
-      if(!(u.start_fc===1&&!u.first_conn)&&base) expired=Date.now()>base+u.limit_days*86400000;
-    }
-    const on=u.is_active===1&&!expired;
-    return '<tr><td><b>'+u.username+'</b><div class="mono">'+(u.uuid||'').slice(0,14)+'…</div></td>'
-      +'<td><span class="pill '+(on?'on':'off')+'">'+(on?'فعال':'غیرفعال')+'</span></td>'
-      +'<td>'+Number(u.used_gb||0).toFixed(2)+(u.limit_gb?'/'+u.limit_gb:'')+' GB</td>'
-      +'<td>'+u.port+'</td><td>'+esc2(u.conn)+'</td>'
-      +'<td><button class="btn sm ghost" onclick="dashToggle(\''+u.username+'\')">✏️</button> '
-      +'<button class="btn sm ghost" onclick="dashSub(\''+u.username+'\')">📋</button> '
-      +'<button class="btn sm ghost" onclick="dashDel(\''+u.username+'\')">🗑</button></td></tr>';
-  }).join('');
-}
-async function dashCreate(){
-  try{
-    const d=await dashApi('create',{username:$('nUser').value.trim(),
-      limit_gb:$('nGb').value?Number($('nGb').value):null,
-      limit_days:$('nDays').value?Number($('nDays').value):null});
-    toast('کاربر ساخته شد ✅');
-    $('nUser').value='';$('nGb').value='';$('nDays').value='';
-    if(d.sub)prompt('لینک اشتراک:',d.sub);
-    dashLoad();
-  }catch(e){showErr('dashErr',String(e.message||e))}
-}
-async function dashToggle(name){
-  try{await dashApi('toggle',{username:name});toast('تغییر وضعیت ✅');dashLoad()}
-  catch(e){showErr('dashErr',String(e.message||e))}
-}
-async function dashSub(name){
-  try{
-    const d=await dashApi('users');
-    const u=(d.users||[]).find(x=>x.username===name);
-    const link=dashPanel+'/sub/'+encodeURIComponent(name);
-    prompt('لینک اشتراک '+name+':',link+'\nuuid: '+(u?u.uuid:''));
-  }catch(e){showErr('dashErr',String(e.message||e))}
-}
-async function dashDel(name){
-  if(!confirm('کاربر «'+name+'» حذف شود؟'))return;
-  try{await dashApi('delete',{username:name});toast('حذف شد');dashLoad()}
-  catch(e){showErr('dashErr',String(e.message||e))}
-}
-</script>
-</body></html>
+const $=id=>document.getElementById(id);const API_BASE=location.hostname.endsWith('.pages.dev')?'https://darligod.vercel.app':'';let cfToken='',panelUrl='',users=[],overview=null,loading=false,editing=false;
+const esc=s=>String(s==null?'':s).replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+function toast(s){const el=$('toast');el.textContent=s;el.classList.add('show');setTimeout(()=>el.classList.remove('show'),2400)}
+function showError(id,s){const el=$(id);el.textContent=s;el.style.display='block'}function clearError(id){const el=$(id);el.textContent='';el.style.display='none'}
+function setView(name){document.querySelectorAll('.view').forEach(x=>x.classList.toggle('active',x.id==='view-'+name));document.querySelectorAll('.nav button').forEach(x=>x.classList.toggle('active',x.dataset.view===name));window.scrollTo({top:0,behavior:'smooth'})}
+document.querySelectorAll('[data-view]').forEach(x=>x.addEventListener('click',()=>setView(x.dataset.view)));
+function log(s,type=''){const el=document.createElement('div');el.className='log-line '+type;el.innerHTML='<i>'+(type==='ok'?'✓':type==='bad'?'×':'›')+'</i><span>'+esc(s)+'</span>';$('deployLog').appendChild(el);$('deployLog').style.display='block'}
+async function deployApi(mode){const r=await fetch(API_BASE+'/api/deploy',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({mode,cf_token:cfToken,worker_name:$('wkName').value.trim()||'darligod',bot_token:$('botToken').value.trim(),admin_chat_id:$('adminChatId').value.trim()})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||'درخواست ناموفق بود');return d}
+$('cfToken').addEventListener('input',()=>{cfToken=$('cfToken').value.trim();$('deployBtn').disabled=true;$('pagesBtn').disabled=!cfToken;$('step2').classList.remove('done');$('step3').classList.remove('done')});
+$('pagesBtn').addEventListener('click',async()=>{cfToken=$('cfToken').value.trim();clearError('pagesError');$('pagesSuccess').style.display='none';if(!cfToken)return showError('pagesError','ابتدا توکن Cloudflare را وارد کنید.');$('pagesBtn').disabled=true;$('pagesBtn').textContent='در حال انتشار…';try{const r=await fetch(API_BASE+'/api/pages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cf_token:cfToken,project_name:$('pagesName').value.trim()||'darligod-panel'})});const d=await r.json().catch(()=>({}));if(!r.ok||!d.ok)throw new Error(d.error||'استقرار Pages ناموفق بود');$('pagesUrl').textContent=d.url;$('openPages').href=d.url;$('pagesSuccess').style.display='block';toast('رابط Pages منتشر شد')}catch(e){showError('pagesError',e.message)}finally{$('pagesBtn').disabled=!$('cfToken').value.trim();$('pagesBtn').textContent='میزبانی رابط روی Pages'}});
+$('verifyBtn').addEventListener('click',async()=>{cfToken=$('cfToken').value.trim();clearError('deployError');$('deployLog').innerHTML='';$('deployLog').style.display='block';$('verifyBtn').disabled=true;$('deployBtn').disabled=true;document.querySelectorAll('.step').forEach(x=>x.classList.remove('current','done'));$('step1').classList.add('done');$('step2').classList.add('current');try{log('اعتبارسنجی توکن و اکانت Cloudflare…');const d=await deployApi('verify');d.step?.forEach(s=>log(s,'ok'));$('step2').classList.remove('current');$('step2').classList.add('done');$('step3').classList.add('current');$('deployBtn').disabled=false;log('دسترسی D1 و Workers تأیید شد · '+d.account,'ok');toast('توکن آمادهٔ استقرار است')}catch(e){$('step2').classList.remove('current');showError('deployError',e.message);log(e.message,'bad')}finally{$('verifyBtn').disabled=false}});
+$('deployBtn').addEventListener('click',async()=>{clearError('deployError');$('deploySuccess').style.display='none';$('deployBtn').disabled=true;$('verifyBtn').disabled=true;$('deployLog').innerHTML='';$('deployLog').style.display='block';try{log('آغاز استقرار روی اکانت شما…');const d=await deployApi('deploy');d.step?.forEach(s=>log(s,'ok'));const admin=d.panel_url.replace(/\/$/,'')+'/panel';$('panelUrl').textContent=admin;$('openPanel').href=admin;$('openWorkerPanel').href=admin;$('deploySuccess').style.display='block';$('dashPanel').value=d.panel_url;panelUrl=d.panel_url;$('dashToken').value=cfToken;$('step3').classList.remove('current');$('step3').classList.add('done');log('استقرار تکمیل شد؛ پنل Worker آماده است.','ok');toast('پنل مستقر شد')}catch(e){showError('deployError',e.message);log(e.message,'bad')}finally{$('deployBtn').disabled=false;$('verifyBtn').disabled=false}});
+$('copyPanel').addEventListener('click',async()=>{try{await navigator.clipboard.writeText($('panelUrl').textContent);toast('لینک پنل کپی شد')}catch{toast('کپی خودکار ممکن نیست')}});$('goDashboard').addEventListener('click',()=>{setView('dashboard');$('dashPanel').value=panelUrl;$('dashToken').value=cfToken;if(cfToken&&panelUrl)connectDashboard()});
+async function api(action,payload={}){const r=await fetch(API_BASE+'/api/panel',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({cf_token:cfToken,panel:panelUrl,action,payload})});const d=await r.json().catch(()=>({}));if(!r.ok||d.error)throw new Error(d.error||'Cloudflare API ناموفق بود');return d}
+$('connectBtn').addEventListener('click',connectDashboard);async function connectDashboard(){clearError('dashError');panelUrl=$('dashPanel').value.trim().replace(/\/+$/,'');cfToken=$('dashToken').value.trim();if(!panelUrl||!cfToken)return showError('dashError','آدرس Worker و توکن Cloudflare را وارد کنید.');if(!/^https:\/\//.test(panelUrl))return showError('dashError','آدرس باید با https:// شروع شود.');$('connectBtn').disabled=true;$('connectBtn').textContent='در حال اتصال…';try{await refreshDashboard();$('dashContent').classList.remove('hidden');toast('اتصال برقرار شد')}catch(e){showError('dashError',e.message)}finally{$('connectBtn').disabled=false;$('connectBtn').textContent='اتصال و دریافت آمار'}}
+async function refreshDashboard(){if(loading)return;loading=true;try{const [s,u]=await Promise.all([api('overview'),api('users')]);overview=s;users=u.users||[];renderOverview();renderUsers()}finally{loading=false}}
+function fmt(n,d=1){return Number(n||0).toLocaleString('fa-IR',{maximumFractionDigits:d})}
+function renderOverview(){const s=overview||{};$('mTotal').textContent=fmt(s.total,0);$('mActive').textContent=fmt(s.active,0);$('mDaily').textContent=fmt(s.daily_gb,3);$('mOnline').textContent=fmt(s.online,0);$('mAccount').textContent='اکانت: '+(s.account?.name||'Cloudflare');$('todayBadge').textContent='امروز · '+(s.day||'UTC');const c=s.cloudflare;if(c){$('analyticsStatus').textContent='Analytics متصل';$('analyticsStatus').style.color='var(--green)';$('cfRequests').textContent=fmt(c.requests_today,0);$('cfReads').textContent=fmt(c.d1_reads_today,0);$('cfWrites').textContent=fmt(c.d1_writes_today,0)}else{$('analyticsStatus').textContent='مجوز Analytics لازم است';$('analyticsStatus').style.color='var(--muted)';$('cfRequests').textContent='—';$('cfReads').textContent='—';$('cfWrites').textContent='—'}const series=s.trend||[];const allDays=[];for(let i=6;i>=0;i--){const d=new Date(Date.now()-i*86400000).toISOString().slice(0,10);allDays.push(d)}const map=new Map(series.map(x=>[x.day,Number(x.gb)]));const max=Math.max(.01,...allDays.map(d=>map.get(d)||0));$('trendChart').innerHTML=allDays.map(day=>{const value=map.get(day)||0;const h=Math.max(3,value/max*78);return '<div class="bar-col"><span class="bar-num">'+fmt(value,2)+'</span><div class="bar" style="height:'+h+'%"></div><span class="bar-day">'+esc(day.slice(5))+'</span></div>'}).join('')}
+function expired(u){if(!u.limit_days)return false;const base=u.start_fc===1?(u.first_conn||null):u.created_at;return !(u.start_fc===1&&!u.first_conn)&&base?Date.now()>Number(base)+Number(u.limit_days)*86400000:false}
+function renderUsers(){const term=$('userSearch').value.trim().toLowerCase();const list=users.filter(u=>String(u.username).toLowerCase().includes(term));$('userCount').textContent=fmt(list.length,0)+' کاربر';if(!list.length){$('usersBody').innerHTML='<tr><td class="empty" colspan="7">کاربری مطابق جستجو پیدا نشد.</td></tr>';return}$('usersBody').innerHTML=list.map(u=>{const exp=expired(u);const active=Number(u.is_active)===1&&!exp;const used=Number(u.live_gb??u.used_gb)||0;const total=Number(u.limit_gb)||0;const day=Number(u.live_daily_gb)||0;const dailyCap=Number(u.daily_limit_gb)||0;const pct=total?Math.min(100,used/total*100):0;const dayPct=dailyCap?Math.min(100,day/dailyCap*100):0;let expiry=u.limit_days?(exp?'منقضی':u.start_fc===1&&!u.first_conn?'پس از اولین اتصال':fmt(Math.max(0,Math.ceil(((u.start_fc===1?u.first_conn:u.created_at)+u.limit_days*86400000-Date.now())/86400000)),0)+' روز'):'بدون انقضا';return '<tr><td><div class="user-main">'+esc(u.username)+'</div><div class="user-sub">'+esc((u.uuid||'').slice(0,18))+'…</div></td><td><span class="pill '+(active?'on':'off')+'">'+(active?'فعال':'غیرفعال')+'</span></td><td class="usage-cell">'+fmt(used,2)+(total?' / '+fmt(total,1):' GB')+'<div class="usage-line"><i style="width:'+pct+'%"></i></div></td><td class="usage-cell">'+fmt(day,3)+(dailyCap?' / '+fmt(dailyCap,2)+' GB':' GB')+(dailyCap?'<div class="usage-line"><i style="width:'+dayPct+'%"></i></div>':'')+'</td><td>'+esc(expiry)+'</td><td>'+esc(u.conn||'vless')+' · '+esc(u.port||'443')+'</td><td><div class="actions" style="margin:0;flex-wrap:nowrap"><button class="btn ghost small" data-action="config" data-name="'+esc(u.username)+'">لینک‌ها</button><button class="btn ghost small" data-action="edit" data-name="'+esc(u.username)+'">ویرایش</button><button class="btn '+(active?'danger':'secondary')+' small" data-action="toggle" data-name="'+esc(u.username)+'" data-on="'+(active?'1':'0')+'">'+(active?'توقف':'فعال')+'</button><button class="btn ghost small" data-action="delete" data-name="'+esc(u.username)+'">حذف</button></div></td></tr>'}).join('')}
+$('userSearch').addEventListener('input',renderUsers);$('refreshBtn').addEventListener('click',async()=>{try{await refreshDashboard();toast('آمار به‌روز شد')}catch(e){showError('dashError',e.message)}});setInterval(()=>{if(!$('dashContent').classList.contains('hidden')&&cfToken&&panelUrl)refreshDashboard().catch(()=>{})},30000);
+function openModal(user=null){editing=!!user;clearError('modalError');$('modalTitle').textContent=editing?'ویرایش تنظیمات کاربر':'ساخت کانفیگ جدید';$('editUserName').value=user?.username||'';$('fUsername').value=user?.username||'';$('fUsername').disabled=editing;$('fUuid').value=user?.uuid||'';$('fUuid').disabled=editing;$('fConn').value=user?.conn||'vless';$('fGb').value=user?.limit_gb??'';$('fDaily').value=user?.daily_limit_gb??'';$('fDays').value=user?.limit_days??'';$('fPort').value=user?.port||'443';$('fReq').value=user?.limit_req??'';$('fIpLimit').value=user?.ip_limit??'';$('fFp').value=user?.fp||'chrome';$('fIpCount').value=user?.ip_count??6;$('fNote').value=user?.note||'';$('fAutoIp').checked=user?Number(user.auto_ip)!==0:true;$('fStartFc').checked=user?Number(user.start_fc)===1:false;$('fIps').value=user?.ips||'';$('fSocks').value=user?.socks5||'';$('fFrag').value=user?.frag||'';document.querySelectorAll('.preset').forEach(x=>x.classList.remove('selected'));$('userModal').classList.add('show')}
+function closeModal(){$('userModal').classList.remove('show')}$('newUserBtn').addEventListener('click',()=>openModal());$('closeModal').addEventListener('click',closeModal);$('cancelModal').addEventListener('click',closeModal);document.querySelectorAll('.preset').forEach(btn=>btn.addEventListener('click',()=>{document.querySelectorAll('.preset').forEach(x=>x.classList.remove('selected'));btn.classList.add('selected');if(btn.dataset.preset==='quick'){$('fGb').value=20;$('fDaily').value=3;$('fDays').value=30;$('fConn').value='vless';$('fPort').value='443'}if(btn.dataset.preset==='standard'){$('fGb').value=50;$('fDaily').value=5;$('fDays').value=30;$('fConn').value='both';$('fPort').value='443,2053'}if(btn.dataset.preset==='unlimited'){$('fGb').value='';$('fDaily').value='';$('fDays').value='';$('fConn').value='both'}if(btn.dataset.preset==='custom')toast('مقادیر را طبق نیاز تنظیم کنید')}));
+function userPayload(){return {username:$('fUsername').value.trim(),new_username:$('fUsername').value.trim(),uuid:$('fUuid').value.trim(),conn:$('fConn').value,limit_gb:$('fGb').value,daily_limit_gb:$('fDaily').value,limit_days:$('fDays').value,port:$('fPort').value,limit_req:$('fReq').value,ip_limit:$('fIpLimit').value,fp:$('fFp').value,ip_count:$('fIpCount').value,note:$('fNote').value,auto_ip:$('fAutoIp').checked,start_fc:$('fStartFc').checked,ips:$('fIps').value,socks5:$('fSocks').value,frag:$('fFrag').value}}
+$('saveUser').addEventListener('click',async()=>{clearError('modalError');const payload=userPayload();if(!/^[a-zA-Z0-9_-]{2,32}$/.test(payload.username))return showError('modalError','نام کاربری معتبر نیست؛ ۲ تا ۳۲ حرف انگلیسی/عدد/_/- وارد کنید.');$('saveUser').disabled=true;try{if(editing){await api('edit',{...payload,username:$('editUserName').value});closeModal();await refreshDashboard();toast('تنظیمات ذخیره شد')}else{const created=await api('create',payload);closeModal();await refreshDashboard();showConfig(created,payload.username);toast('کاربر ساخته شد')}}catch(e){showError('modalError',e.message)}finally{$('saveUser').disabled=false}});
+$('usersBody').addEventListener('click',async e=>{const b=e.target.closest('[data-action]');if(!b)return;const name=b.dataset.name;const u=users.find(x=>x.username===name);if(!u)return;try{if(b.dataset.action==='edit')openModal(u);if(b.dataset.action==='config')showConfig({sub:panelUrl+'/sub/'+encodeURIComponent(name),yaml:panelUrl+'/yaml/'+encodeURIComponent(name),status:panelUrl+'/status/'+encodeURIComponent(name)},name);if(b.dataset.action==='toggle'){await api('set_active',{username:name,is_active:b.dataset.on!=='1'});await refreshDashboard();toast('وضعیت به‌روزرسانی شد')}if(b.dataset.action==='delete'){if(!confirm('کاربر «'+name+'» و سوابق روزانه حذف شود؟'))return;await api('delete',{username:name});await refreshDashboard();toast('کاربر حذف شد')}}catch(err){showError('dashError',err.message)}});
+function showConfig(d,name){$('configTitle').textContent='لینک‌های اشتراک · '+name;const items=[['اشتراک خودکار (Base64)',d.sub],['پیکربندی YAML',d.yaml],['وضعیت و مصرف',d.status]];$('configList').innerHTML=items.map(([label,url])=>'<div class="config-item"><div><b>'+esc(label)+'</b><a href="'+esc(url)+'" target="_blank" rel="noreferrer">'+esc(url)+'</a></div><button class="btn secondary small" data-copy="'+esc(url)+'">کپی</button></div>').join('');$('configModal').classList.add('show')}
+$('configList').addEventListener('click',async e=>{const b=e.target.closest('[data-copy]');if(!b)return;try{await navigator.clipboard.writeText(b.dataset.copy);toast('لینک کپی شد')}catch{toast('دسترسی کپی در این مرورگر نیست')}});function closeConfig(){$('configModal').classList.remove('show')}$('closeConfig').addEventListener('click',closeConfig);$('doneConfig').addEventListener('click',closeConfig);
+</script></body></html>

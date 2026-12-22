@@ -1,6 +1,15 @@
 // Darligod — deploy the panel onto the user's own Cloudflare account.
-// POST /api/deploy  { cf_token, worker_name? }
+// POST /api/deploy  { cf_token, worker_name?, bot_token?, admin_chat_id? }
+const { randomBytes } = require("node:crypto");
 module.exports = async function handler(req, res) {
+  const origin = req.headers?.origin || "";
+  if (origin === "https://darligod.vercel.app" || /^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin)) {
+    res.setHeader("Access-Control-Allow-Origin", origin);
+    res.setHeader("Vary", "Origin");
+  }
+  res.setHeader("Access-Control-Allow-Methods", "POST, OPTIONS");
+  res.setHeader("Access-Control-Allow-Headers", "Content-Type");
+  if (req.method === "OPTIONS") return res.status(204).end();
   if (req.method !== "POST") return res.status(405).json({ error: "method not allowed" });
   let body = {};
   try { body = typeof req.body === "object" ? req.body : JSON.parse(req.body || "{}"); } catch {}
@@ -43,6 +52,17 @@ module.exports = async function handler(req, res) {
     }
     const accountId = accounts[0].id;
     log(`اکانت: ${accounts[0].name || accountId.slice(0, 8)}…`);
+
+    if (body.mode === "verify") {
+      log("بررسی دسترسی D1 و Workers...");
+      const [d1Check, workerCheck] = await Promise.all([
+        cf(`/accounts/${accountId}/d1/database`),
+        cf(`/accounts/${accountId}/workers/scripts?per_page=1`)
+      ]);
+      if (!d1Check.data?.success) return res.status(400).json({ error: "دسترسی Account → D1: Edit تأیید نشد", step });
+      if (!workerCheck.data?.success) return res.status(400).json({ error: "دسترسی Account → Workers Scripts: Edit تأیید نشد", step });
+      return res.status(200).json({ ok: true, account: accounts[0].name || "Cloudflare", account_id: accountId, d1_databases: (d1Check.data.result || []).length, step });
+    }
 
     // 3) workers.dev subdomain
     let subdomain = "";
@@ -92,28 +112,53 @@ module.exports = async function handler(req, res) {
         id INTEGER PRIMARY KEY AUTOINCREMENT, username TEXT UNIQUE NOT NULL, uuid TEXT NOT NULL,
         conn TEXT NOT NULL DEFAULT 'vless', port TEXT NOT NULL DEFAULT '443', ips TEXT DEFAULT '',
         auto_ip INTEGER NOT NULL DEFAULT 1, ip_count INTEGER NOT NULL DEFAULT 6, limit_gb REAL,
-        used_gb REAL NOT NULL DEFAULT 0, limit_days INTEGER, start_fc INTEGER NOT NULL DEFAULT 0,
+        daily_limit_gb REAL, used_gb REAL NOT NULL DEFAULT 0, limit_days INTEGER, start_fc INTEGER NOT NULL DEFAULT 0,
         first_conn INTEGER, created_at INTEGER NOT NULL, limit_req INTEGER, used_req INTEGER NOT NULL DEFAULT 0,
         ip_limit INTEGER, active_ips TEXT DEFAULT '{}', is_active INTEGER NOT NULL DEFAULT 1,
         frag TEXT DEFAULT '', fp TEXT DEFAULT 'chrome', socks5 TEXT DEFAULT '', note TEXT DEFAULT '',
         last_active INTEGER DEFAULT 0)` },
-      { sql: "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)" }
+      { sql: "CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)" },
+      { sql: "CREATE TABLE IF NOT EXISTS daily_usage (username TEXT NOT NULL, day TEXT NOT NULL, bytes INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(username, day))" }
     ];
-    const botToken = process.env.BOT_TOKEN || "";
-    const adminChat = process.env.ADMIN_CHAT_ID || "";
+    // Telegram credentials may be supplied in the setup form; they are used once and stored in D1.
+    // Vercel environment variables remain a backward-compatible fallback.
+    const botToken = String(body.bot_token || process.env.BOT_TOKEN || "").trim();
+    const adminChat = String(body.admin_chat_id || process.env.ADMIN_CHAT_ID || "").trim();
+    const webhookSecret = botToken ? randomBytes(32).toString("hex") : "";
     if (botToken) {
       queries.push({ sql: "INSERT OR REPLACE INTO settings(key,value) VALUES('bot_token',?)", params: [botToken] });
+      queries.push({ sql: "INSERT OR REPLACE INTO settings(key,value) VALUES('telegram_webhook_secret',?)", params: [webhookSecret] });
     }
     if (adminChat) {
       queries.push({ sql: "INSERT OR REPLACE INTO settings(key,value) VALUES('admin_chat_id',?)", params: [adminChat] });
     }
     const init = await cf(`/accounts/${accountId}/d1/database/${dbId}/query`, {
       method: "POST",
-      body: JSON.stringify({ queries })
+      body: JSON.stringify({ batch: queries })
     });
     if (!init.data?.success) {
-      const msg = init.data?.errors?.[0]?.message || "نامشخص";
-      return res.status(400).json({ error: "راه‌اندازی دیتابیس ناموفق: " + msg, step });
+      const detail = (init.data?.errors || []).map((e) => e.message).filter(Boolean).join(" · ") || "نامشخص";
+      return res.status(400).json({ error: "راه‌اندازی دیتابیس ناموفق: " + detail, step });
+    }
+    // Existing databases created by an older release need the new daily limit column.
+    const cols = await cf(`/accounts/${accountId}/d1/database/${dbId}/query`, {
+      method: "POST",
+      body: JSON.stringify({ sql: "PRAGMA table_info(users)" })
+    });
+    if (!cols.data?.success) {
+      const detail = (cols.data?.errors || []).map((e) => e.message).filter(Boolean).join(" · ") || "نامشخص";
+      return res.status(400).json({ error: "بررسی ساختار دیتابیس ناموفق: " + detail, step });
+    }
+    const columns = cols.data?.result?.[0]?.results || [];
+    if (!columns.some((c) => c.name === "daily_limit_gb")) {
+      const migration = await cf(`/accounts/${accountId}/d1/database/${dbId}/query`, {
+        method: "POST",
+        body: JSON.stringify({ sql: "ALTER TABLE users ADD COLUMN daily_limit_gb REAL" })
+      });
+      if (!migration.data?.success) {
+        const detail = (migration.data?.errors || []).map((e) => e.message).filter(Boolean).join(" · ") || "نامشخص";
+        return res.status(400).json({ error: "به‌روزرسانی ساختار دیتابیس ناموفق: " + detail, step });
+      }
     }
 
     // 6) fetch worker source from this deployment
@@ -168,7 +213,7 @@ module.exports = async function handler(req, res) {
         const wh = await fetch(`https://api.telegram.org/bot${botToken}/setWebhook`, {
           method: "POST",
           headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({ url: whUrl, allowed_updates: ["message"] }),
+          body: JSON.stringify({ url: whUrl, secret_token: webhookSecret, allowed_updates: ["message"] }),
           signal: AbortSignal.timeout(15000)
         });
         const whData = await wh.json().catch(() => ({}));

@@ -2,5 +2,8 @@
   "name": "darligod",
   "version": "1.0.0",
   "private": true,
-  "description": "Darligod — CF panel deployer + Telegram bot (serverless)"
+  "description": "Darligod — CF panel deployer + Telegram bot (serverless)",
+  "dependencies": {
+    "@noble/hashes": "^1.8.0"
+  }
 }

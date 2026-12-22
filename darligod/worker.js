@@ -134,6 +134,7 @@ async function ensureSchema(db) {
       auto_ip INTEGER NOT NULL DEFAULT 1,
       ip_count INTEGER NOT NULL DEFAULT 6,
       limit_gb REAL,
+      daily_limit_gb REAL,
       used_gb REAL NOT NULL DEFAULT 0,
       limit_days INTEGER,
       start_fc INTEGER NOT NULL DEFAULT 0,
@@ -151,6 +152,11 @@ async function ensureSchema(db) {
       last_active INTEGER DEFAULT 0
     )`).run();
     await db.prepare("CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)").run();
+    await db.prepare("CREATE TABLE IF NOT EXISTS daily_usage (username TEXT NOT NULL, day TEXT NOT NULL, bytes INTEGER NOT NULL DEFAULT 0, requests INTEGER NOT NULL DEFAULT 0, PRIMARY KEY(username, day))").run();
+    const columns = await db.prepare("PRAGMA table_info(users)").all();
+    if (!(columns.results || []).some((c) => c.name === "daily_limit_gb")) {
+      await db.prepare("ALTER TABLE users ADD COLUMN daily_limit_gb REAL").run();
+    }
     schemaReady = true;
   } catch (e) { /* retried next request */ }
 }
@@ -190,13 +196,38 @@ function bumpFail(request) {
 }
 
 // ─────────────────────── traffic accounting (in-memory) ───────────────────────
-const TRAFFIC = new Map();   // username -> pending bytes
-const USER_REQ = new Map();  // username -> pending request count
+const TRAFFIC = new Map();   // username -> pending lifetime bytes
+const USER_REQ = new Map();  // username -> pending lifetime requests
+const DAILY_TRAFFIC = new Map(); // username -> Map(UTC day -> bytes)
+const DAILY_REQ = new Map(); // username -> Map(UTC day -> request count)
+const DAILY_CACHE = new Map(); // username:UTC day -> persisted bytes
 const LAST_FLUSH = new Map();
 const FLUSHING = new Set();
+function utcDay(now = Date.now()) { return new Date(now).toISOString().slice(0, 10); }
+function addDayCounter(map, username, day, amount) {
+  let days = map.get(username);
+  if (!days) { days = new Map(); map.set(username, days); }
+  days.set(day, (days.get(day) || 0) + amount);
+}
 function addTraffic(username, bytes) {
   if (!username || bytes <= 0) return;
+  const day = utcDay();
   TRAFFIC.set(username, (TRAFFIC.get(username) || 0) + bytes);
+  addDayCounter(DAILY_TRAFFIC, username, day, bytes);
+}
+function addRequest(username) {
+  if (!username) return;
+  const day = utcDay();
+  USER_REQ.set(username, (USER_REQ.get(username) || 0) + 1);
+  addDayCounter(DAILY_REQ, username, day, 1);
+}
+async function loadDailyUsage(env, username, day = utcDay()) {
+  const key = username + ":" + day;
+  if (DAILY_CACHE.has(key)) return DAILY_CACHE.get(key);
+  const row = await env.DB.prepare("SELECT bytes FROM daily_usage WHERE username = ? AND day = ?").bind(username, day).first();
+  const bytes = Number(row?.bytes || 0);
+  DAILY_CACHE.set(key, bytes);
+  return bytes;
 }
 async function flushUser(env, username, force = false) {
   const pending = TRAFFIC.get(username) || 0;
@@ -204,20 +235,40 @@ async function flushUser(env, username, force = false) {
   const now = Date.now();
   const last = LAST_FLUSH.get(username) || 0;
   if (!force && pending < 16 * 1024 * 1024 && now - last < 600000 && reqs < 20) return;
-  if (pending <= 0 && reqs <= 0) return;
+  const trafficDays = new Map(DAILY_TRAFFIC.get(username) || []);
+  const requestDays = new Map(DAILY_REQ.get(username) || []);
+  if (pending <= 0 && reqs <= 0 && !trafficDays.size && !requestDays.size) return;
   if (FLUSHING.has(username)) return;
   FLUSHING.add(username);
   TRAFFIC.set(username, 0);
   USER_REQ.set(username, 0);
+  DAILY_TRAFFIC.delete(username);
+  DAILY_REQ.delete(username);
   LAST_FLUSH.set(username, now);
   try {
     const gb = pending / (1024 * 1024 * 1024);
-    await env.DB.prepare(
+    const statements = [env.DB.prepare(
       "UPDATE users SET used_gb = used_gb + ?, used_req = used_req + ?, last_active = ? WHERE username = ?"
-    ).bind(gb, reqs, now, username).run();
+    ).bind(gb, reqs, now, username)];
+    const days = new Set([...trafficDays.keys(), ...requestDays.keys()]);
+    for (const day of days) {
+      const bytes = trafficDays.get(day) || 0;
+      const dayReqs = requestDays.get(day) || 0;
+      statements.push(env.DB.prepare(
+        "INSERT INTO daily_usage(username, day, bytes, requests) VALUES(?,?,?,?) ON CONFLICT(username,day) DO UPDATE SET bytes=bytes+excluded.bytes, requests=requests+excluded.requests"
+      ).bind(username, day, bytes, dayReqs));
+      const key = username + ":" + day;
+    }
+    await env.DB.batch(statements);
+    for (const [day, bytes] of trafficDays) {
+      const key = username + ":" + day;
+      if (DAILY_CACHE.has(key)) DAILY_CACHE.set(key, DAILY_CACHE.get(key) + bytes);
+    }
   } catch (e) {
     TRAFFIC.set(username, (TRAFFIC.get(username) || 0) + pending);
     USER_REQ.set(username, (USER_REQ.get(username) || 0) + reqs);
+    for (const [day, bytes] of trafficDays) addDayCounter(DAILY_TRAFFIC, username, day, bytes);
+    for (const [day, count] of requestDays) addDayCounter(DAILY_REQ, username, day, count);
   } finally {
     FLUSHING.delete(username);
   }
@@ -230,6 +281,11 @@ function liveUsedGb(user) {
 function liveUsedReq(user) {
   return (user.used_req || 0) + (USER_REQ.get(user.username) || 0);
 }
+function liveDailyGb(user) {
+  const day = utcDay();
+  const pending = DAILY_TRAFFIC.get(user.username)?.get(day) || 0;
+  return ((user.daily_used_bytes || 0) + pending) / (1024 * 1024 * 1024);
+}
 function isExpired(user, now = Date.now()) {
   if (!user.limit_days) return false;
   if (user.start_fc === 1) {
@@ -241,6 +297,7 @@ function isExpired(user, now = Date.now()) {
 function quotaBlocked(user) {
   if (user.is_active === 0) return true;
   if (user.limit_gb && liveUsedGb(user) >= user.limit_gb) return true;
+  if (user.daily_limit_gb && liveDailyGb(user) >= user.daily_limit_gb) return true;
   if (user.limit_req && liveUsedReq(user) >= user.limit_req) return true;
   if (isExpired(user)) return true;
   return false;
@@ -500,7 +557,11 @@ async function handleProxy(request, env, ctx) {
     }
 
     username = userRow.username;
-    USER_REQ.set(username, (USER_REQ.get(username) || 0) + 1);
+    addRequest(username);
+
+    // daily usage is loaded once per new connection and cached per isolate/day
+    const today = utcDay();
+    userRow.daily_used_bytes = await loadDailyUsage(env, userRow.username, today);
 
     // quota
     if (quotaBlocked(userRow)) return closeAll(4002);
@@ -754,6 +815,7 @@ async function handleApi(request, url, env, ctx) {
   const auth = await sessionOk(request, env);
   const botTok = request.headers.get("X-Bot-Token") || "";
   const storedBot = await getSetting(env.DB, "bot_token");
+  const storedWebhookSecret = await getSetting(env.DB, "telegram_webhook_secret");
   const isBot = !!botTok && !!storedBot && botTok === storedBot;
 
   // public: setup + login + bot config
@@ -781,8 +843,13 @@ async function handleApi(request, url, env, ctx) {
   }
   if (path === "/api/bot/config") {
     const t = url.searchParams.get("token") || "";
-    if (!storedBot || t !== storedBot) return json({ error: "unauthorized" }, {}, 403);
-    return json({ panel: new URL(request.url).origin, admin_chat_id: await getSetting(env.DB, "admin_chat_id") || "" });
+    const webhookAuth = !!storedWebhookSecret && request.headers.get("X-Bot-Webhook-Secret") === storedWebhookSecret;
+    if (!storedBot || (!webhookAuth && t !== storedBot && botTok !== storedBot)) return json({ error: "unauthorized" }, {}, 403);
+    return json({
+      panel: new URL(request.url).origin,
+      admin_chat_id: await getSetting(env.DB, "admin_chat_id") || "",
+      ...(webhookAuth ? { bot_token: storedBot } : {})
+    });
   }
 
   if (auth !== "ok" && !isBot) return json({ error: "unauthorized" }, {}, 401);
@@ -801,10 +868,12 @@ async function handleApi(request, url, env, ctx) {
   if (path === "/api/users") {
     if (request.method === "GET") {
       try { await flushStale(env); } catch {}
-      const { results } = await env.DB.prepare("SELECT * FROM users ORDER BY id DESC").all();
+      const day = utcDay();
+      const { results } = await env.DB.prepare("SELECT users.*, COALESCE((SELECT bytes FROM daily_usage WHERE daily_usage.username=users.username AND daily_usage.day=?),0) AS daily_used_bytes FROM users ORDER BY id DESC").bind(day).all();
       const out = (results || []).map((u) => ({
         ...u,
         live_gb: liveUsedGb(u),
+        live_daily_gb: ((Number(u.daily_used_bytes) || 0) + (DAILY_TRAFFIC.get(u.username)?.get(utcDay()) || 0)) / (1024 * 1024 * 1024),
         live_req: liveUsedReq(u),
         online: activeIpCount(u),
         expired: isExpired(u)
@@ -820,8 +889,8 @@ async function handleApi(request, url, env, ctx) {
       const uuid = b.uuid && /^[0-9a-f-]{36}$/i.test(b.uuid) ? b.uuid : uuidv4();
       const now = Date.now();
       await env.DB.prepare(
-        `INSERT INTO users (username, uuid, conn, port, ips, auto_ip, ip_count, limit_gb, limit_days, start_fc, created_at, limit_req, ip_limit, frag, fp, socks5, note)
-         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
+        `INSERT INTO users (username, uuid, conn, port, ips, auto_ip, ip_count, limit_gb, daily_limit_gb, limit_days, start_fc, created_at, limit_req, ip_limit, frag, fp, socks5, note)
+         VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`
       ).bind(
         username, uuid,
         ["vless","trojan","both"].includes(b.conn) ? b.conn : "vless",
@@ -830,6 +899,7 @@ async function handleApi(request, url, env, ctx) {
         b.auto_ip === 0 ? 0 : 1,
         Math.min(Math.max(parseInt(b.ip_count) || 6, 0), 30),
         b.limit_gb ? parseFloat(b.limit_gb) : null,
+        b.daily_limit_gb ? parseFloat(b.daily_limit_gb) : null,
         b.limit_days ? parseInt(b.limit_days) : null,
         b.start_fc ? 1 : 0,
         now,
@@ -851,7 +921,7 @@ async function handleApi(request, url, env, ctx) {
     if (request.method === "DELETE") {
       await flushUser(env, name, true);
       await env.DB.prepare("DELETE FROM users WHERE username = ?").bind(name).run();
-      TRAFFIC.delete(name); USER_REQ.delete(name);
+      TRAFFIC.delete(name); USER_REQ.delete(name); DAILY_TRAFFIC.delete(name); DAILY_REQ.delete(name);
       return json({ success: true });
     }
     if (request.method === "PUT") {
@@ -869,13 +939,13 @@ async function handleApi(request, url, env, ctx) {
         if (b.what === "volume") await env.DB.prepare("UPDATE users SET used_gb = 0, is_active = 1 WHERE username = ?").bind(name).run();
         else if (b.what === "req") await env.DB.prepare("UPDATE users SET used_req = 0, is_active = 1 WHERE username = ?").bind(name).run();
         else if (b.what === "time") await env.DB.prepare("UPDATE users SET created_at = ?, first_conn = NULL, is_active = 1 WHERE username = ?").bind(Date.now(), name).run();
-        TRAFFIC.delete(name); USER_REQ.delete(name);
+        TRAFFIC.delete(name); USER_REQ.delete(name); DAILY_TRAFFIC.delete(name); DAILY_REQ.delete(name);
         return json({ success: true });
       }
       // full edit
       const uuid = b.uuid && /^[0-9a-f-]{36}$/i.test(b.uuid) ? b.uuid : existing.uuid;
       await env.DB.prepare(
-        `UPDATE users SET username=?, uuid=?, conn=?, port=?, ips=?, auto_ip=?, ip_count=?, limit_gb=?, limit_days=?, start_fc=?, limit_req=?, ip_limit=?, frag=?, fp=?, socks5=?, note=? WHERE username=?`
+        `UPDATE users SET username=?, uuid=?, conn=?, port=?, ips=?, auto_ip=?, ip_count=?, limit_gb=?, daily_limit_gb=?, limit_days=?, start_fc=?, limit_req=?, ip_limit=?, frag=?, fp=?, socks5=?, note=? WHERE username=?`
       ).bind(
         String(b.username || name).trim(),
         uuid,
@@ -885,6 +955,7 @@ async function handleApi(request, url, env, ctx) {
         b.auto_ip === 0 ? 0 : 1,
         Math.min(Math.max(parseInt(b.ip_count) || 6, 0), 30),
         b.limit_gb ? parseFloat(b.limit_gb) : null,
+        b.daily_limit_gb ? parseFloat(b.daily_limit_gb) : null,
         b.limit_days ? parseInt(b.limit_days) : null,
         b.start_fc ? 1 : 0,
         b.limit_req ? parseInt(b.limit_req) : null,
@@ -945,7 +1016,10 @@ async function handleApi(request, url, env, ctx) {
   if (path === "/api/stats" && request.method === "GET") {
     const t = await env.DB.prepare("SELECT COUNT(*) c, COALESCE(SUM(used_gb),0) g FROM users").first();
     const active = await env.DB.prepare("SELECT COUNT(*) c FROM users WHERE is_active = 1").first();
-    return json({ total: t?.c || 0, active: active?.c || 0, total_gb: t?.g || 0 });
+    const day = utcDay();
+    const daily = await env.DB.prepare("SELECT COALESCE(SUM(bytes),0) bytes, COALESCE(SUM(requests),0) requests FROM daily_usage WHERE day = ?").bind(day).first();
+    const online = await env.DB.prepare("SELECT COALESCE(SUM(CASE WHEN last_active > ? THEN 1 ELSE 0 END),0) c FROM users WHERE is_active=1").bind(Date.now()-180000).first();
+    return json({ total: t?.c || 0, active: active?.c || 0, total_gb: t?.g || 0, daily_gb: (daily?.bytes || 0)/(1024*1024*1024), daily_requests: daily?.requests || 0, online: online?.c || 0, utc_day: day });
   }
 
   return json({ error: "not found" }, {}, 404);

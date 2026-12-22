@@ -22,3 +22,5 @@ local.properties
 neon-racer/dist/
 
 !neon-racer/signing/release.p12
+
+node_modules/
