@@ -1494,12 +1494,21 @@ boot();
 // ─────────────────────────── router ───────────────────────────
 export default {
   async fetch(request, env, ctx) {
-    if (!env.DB) return new Response("D1 binding 'DB' is missing", { status: 500 });
-    await ensureSchema(env.DB);
     const url = new URL(request.url);
     const path = url.pathname;
+    const requestId = request.headers.get("cf-ray") || crypto.randomUUID();
+    try {
+      if (!env.DB) return new Response("D1 binding 'DB' is missing", { status: 503 });
+      await ensureSchema(env.DB);
 
-    // WebSocket → proxy core
+      // Public, non-sensitive runtime check for deployment diagnosis.
+      if (path === "/healthz" && request.method === "GET") {
+        const db = await env.DB.prepare("SELECT 1 AS ok").first();
+        if (db?.ok !== 1) return json({ ok: false, service: BRAND, database: "unavailable", request_id: requestId }, {}, 503);
+        return json({ ok: true, service: BRAND, version: VERSION, database: "ok" });
+      }
+
+      // WebSocket → proxy core
     if ((request.headers.get("Upgrade") || "").toLowerCase() === "websocket") {
       return handleProxy(request, env, ctx);
     }
@@ -1531,5 +1540,17 @@ export default {
     }
 
     return new Response("Not Found", { status: 404 });
+    } catch (error) {
+      // Keep runtime failures diagnosable instead of returning Cloudflare's opaque Error 1101.
+      console.error("Darligod Worker request failed", {
+        request_id: requestId,
+        path,
+        error: String(error?.stack || error)
+      });
+      return json({
+        error: "درخواست Worker با خطا مواجه شد؛ وضعیت /healthz و گزارش خطا را در Cloudflare بررسی کنید.",
+        request_id: requestId
+      }, {}, 500);
+    }
   }
 };
