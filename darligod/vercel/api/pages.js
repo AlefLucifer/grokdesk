@@ -2,6 +2,8 @@
 // The dynamic control-plane API remains on Vercel and is called by the Pages UI.
 "use strict";
 const { blake3 } = require("@noble/hashes/blake3");
+const fs = require("node:fs");
+const path = require("node:path");
 
 function json(res, status, value) { return res.status(status).json(value); }
 function cloudflareError(data, status) {
@@ -63,13 +65,11 @@ module.exports = async function handler(req, res) {
       });
     }
 
-    // The UI asset is fetched from this project's current Vercel deployment.
-    const host = req.headers?.host || "darligod.vercel.app";
-    const proto = (req.headers?.["x-forwarded-proto"] || "https").split(",")[0].trim();
-    const page = await fetch(`${proto}://${host}/`, { signal: AbortSignal.timeout(20000) });
-    if (!page.ok) throw new Error("دریافت صفحهٔ ورود از استقرار Vercel ناموفق بود.");
-    const html = Buffer.from(await page.text(), "utf8");
-    if (!html.toString("utf8").includes("DARLIGOD")) throw new Error("فایل صفحهٔ مدیریت معتبر نیست.");
+    // Read the UI shipped with this function; don't fetch the protected Vercel URL.
+    let html;
+    try { html = fs.readFileSync(path.join(__dirname, "..", "index.html")); }
+    catch (e) { throw new Error("فایل رابط index.html همراه استقرار نیست: " + e.message); }
+    if (!html.toString("utf8").includes("DARLIGOD")) throw new Error("فایل صفحهٔ مدیریت همراه استقرار معتبر نیست.");
     const key = assetKey(html, "index.html");
     const manifest = { "/index.html": key };
 

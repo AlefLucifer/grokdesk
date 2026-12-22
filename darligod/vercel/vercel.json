@@ -1,0 +1,10 @@
+{
+  "functions": {
+    "api/deploy.js": {
+      "includeFiles": "worker.js"
+    },
+    "api/pages.js": {
+      "includeFiles": "index.html"
+    }
+  }
+}

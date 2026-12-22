@@ -1,6 +1,8 @@
 // Darligod — deploy the panel onto the user's own Cloudflare account.
 // POST /api/deploy  { cf_token, worker_name?, bot_token?, admin_chat_id? }
 const { randomBytes } = require("node:crypto");
+const fs = require("node:fs");
+const path = require("node:path");
 module.exports = async function handler(req, res) {
   const origin = req.headers?.origin || "";
   if (origin === "https://darligod.vercel.app" || /^https:\/\/[a-z0-9-]+\.pages\.dev$/.test(origin)) {
@@ -161,19 +163,18 @@ module.exports = async function handler(req, res) {
       }
     }
 
-    // 6) fetch worker source from this deployment
-    log("دریافت سورس پنل...");
-    const proto = (req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
-    const host = req.headers.host;
-    const srcRes = await fetch(`${proto}://${host}/worker.js`, { signal: AbortSignal.timeout(15000) });
-    if (!srcRes.ok) {
-      return res.status(500).json({ error: "سورس پنل (worker.js) پیدا نشد — استقرار ناقص است", step });
-    }
-    const source = await srcRes.text();
-    if (!source.includes("Darligod")) {
-      return res.status(500).json({ error: "سورس پنل معتبر نیست", step });
+    // 6) read the worker bundled with this Vercel function. Fetching /worker.js over
+    // the deployment URL can return Vercel's HTML access gate instead of the source.
+    log("بارگذاری سورس Worker از فایل‌های همراه استقرار...");
+    let source;
+    try { source = fs.readFileSync(path.join(__dirname, "..", "worker.js"), "utf8"); }
+    catch (e) { return res.status(500).json({ error: "سورس Worker داخل بستهٔ استقرار نیست: " + e.message, step }); }
+    if (!source.includes('const BRAND = "Darligod"') || source.length < 12000) {
+      return res.status(500).json({ error: "سورس Worker همراه استقرار معتبر یا کامل نیست", step });
     }
     log(`سورس آماده شد (${(source.length / 1024).toFixed(0)} KB)`);
+    const proto = (req.headers["x-forwarded-proto"] || "https").split(",")[0].trim();
+    const host = req.headers.host;
 
     // 7) upload worker script with D1 binding
     log("استقرار ورکر روی کلودفلر...");
