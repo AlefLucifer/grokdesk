@@ -1,0 +1,56 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>Henase</title>
+    <meta name="description" content="برات یه چیزی آوردم" />
+    <meta name="theme-color" content="#ff8a5c" />
+    <meta name="robots" content="noindex" />
+    <meta property="og:title" content="Henase" />
+    <meta property="og:description" content="برات یه چیزی آوردم" />
+    <meta property="og:image" content="https://henase.vercel.app/og.jpg" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" href="/heart.svg" type="image/svg+xml" />
+  </head>
+  <body data-step="ask">
+    <canvas id="scene" aria-hidden="true"></canvas>
+    <audio id="song" src="/song.mp3" loop preload="auto"></audio>
+
+    <button id="sound" class="sound" type="button" aria-label="قطع کردن آهنگ" hidden>
+      <svg viewBox="0 0 24 24" aria-hidden="true">
+        <path d="M4 9.5v5h3.5L12 18.5v-13L7.500 9.500z" fill="currentColor" />
+        <path class="on" d="M15.500 9a4.200 4.200 0 0 1 0 6M18 6.500a7.800 7.800 0 0 1 0 11" />
+        <path class="off" d="m16 9.500 5 5m0-5-5 5" />
+      </svg>
+    </button>
+
+    <button id="gate" class="gate" type="button" hidden>
+      <span class="gate-title">برات یه چیزی آوردم</span>
+      <span class="gate-action">بازش کن</span>
+    </button>
+
+    <main id="main">
+      <section id="ask" class="ask">
+        <h1>میشه بیای ببینمت؟</h1>
+        <div class="answers" data-no="0">
+          <button id="yes" class="yes" type="button">آره میام</button>
+          <button id="no" class="no" type="button">نه نمیام</button>
+        </div>
+      </section>
+
+      <section id="reply" class="reply" hidden>
+        <h2 id="waiting" tabindex="-1">منتظرتم</h2>
+        <form id="form" class="letter">
+          <label for="letter">تو هم یه نامه برام بنویس</label>
+          <textarea id="letter" name="letter" dir="auto" rows="6" maxlength="3500" required></textarea>
+          <p id="error" class="error" role="alert"></p>
+          <button id="send" class="send" type="submit">ارسال</button>
+        </form>
+        <p id="sent" class="sent" role="status"></p>
+      </section>
+    </main>
+
+    <script type="module" src="/src/main.js"></script>
+  </body>
+</html>
