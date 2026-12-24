@@ -39,7 +39,7 @@ object Ui {
     fun round(color: Int, radiusDp: Float, ctx: Context, strokeColor: Int = 0, strokeDp: Float = 0f): GradientDrawable {
         val d = GradientDrawable()
         d.shape = GradientDrawable.RECTANGLE
-        d.cornerRadius = dp(ctx, radiusDp).toFloat()
+        d.cornerRadius = dp(ctx, radiusDp).toFloat().toFloat()
         d.setColor(color)
         if (strokeDp > 0) {
             d.setStroke(dp(ctx, strokeDp), strokeColor)
@@ -118,6 +118,36 @@ object Ui {
         val m = (s % 3600) / 60
         val sec = s % 60
         return String.format(Locale.US, "%02d:%02d:%02d", h, m, sec)
+    }
+
+    /** Multi-stop gradient rounded rect. */
+    fun grad(
+        ctx: Context,
+        colors: IntArray,
+        radiusDp: Float,
+        orientation: android.graphics.drawable.GradientDrawable.Orientation =
+            android.graphics.drawable.GradientDrawable.Orientation.TL_BR
+    ): android.graphics.drawable.GradientDrawable =
+        android.graphics.drawable.GradientDrawable(orientation, colors).apply {
+            cornerRadius = dp(ctx, radiusDp).toFloat()
+        }
+
+    /** Brand avatar: coral-gradient rounded square with ✦. */
+    fun brandAvatar(ctx: Context, sizeDp: Float): TextView {
+        val size = dp(ctx, sizeDp)
+        return TextView(ctx).apply {
+            text = "✦"
+            textSize = sizeDp * 0.52f
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            background = grad(
+                ctx,
+                intArrayOf(0xFFF9856B.toInt(), 0xFFE05B45.toInt()),
+                sizeDp * 0.30f
+            )
+            layoutParams = LinearLayout.LayoutParams(size, size)
+        }
     }
 
     fun divider(ctx: Context): View =

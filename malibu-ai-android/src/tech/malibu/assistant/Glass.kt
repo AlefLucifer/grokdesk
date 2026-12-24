@@ -37,35 +37,73 @@ object Glass {
         }
 
     /** Pop-in animation for newly added views. */
-    /** Chat bubble container; adds itself to [list] and returns it. */
+    /** Chat bubble container; adds itself to [list] (with avatar for assistant) and returns the bubble. */
     fun chatBubble(ctx: Context, list: LinearLayout, role: String): LinearLayout {
-        val lp = LinearLayout.LayoutParams(
-            LinearLayout.LayoutParams.WRAP_CONTENT,
-            LinearLayout.LayoutParams.WRAP_CONTENT
-        )
-        lp.topMargin = Ui.dp(ctx, 4f)
-        lp.bottomMargin = Ui.dp(ctx, 4f)
-        if (role == "user") {
-            lp.gravity = Gravity.END
-        } else {
-            lp.gravity = Gravity.START
-            lp.leftMargin = Ui.dp(ctx, 0f)
-            lp.rightMargin = Ui.dp(ctx, 48f)
-        }
         val bubble = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
-            layoutParams = lp
-            setPadding(Ui.dp(ctx, 13f), Ui.dp(ctx, 9f), Ui.dp(ctx, 13f), Ui.dp(ctx, 9f))
-            if (role == "user") {
-                background = Ui.round(0xFF2A4A57.toInt(), 16f, ctx, Ui.CORAL, 1f)
-            } else if (role == "agent") {
-                background = Ui.round(0xFF3A2E1A.toInt(), 16f, ctx, 0xFFB98A2E.toInt(), 1f)
-            } else {
-                background = Ui.round(Ui.CARD, 16f, ctx, Ui.LINE, 1f)
+            setPadding(Ui.dp(ctx, 14f), Ui.dp(ctx, 10f), Ui.dp(ctx, 14f), Ui.dp(ctx, 10f))
+            minimumWidth = Ui.dp(ctx, 56f)
+            when (role) {
+                "user" -> background = Ui.grad(
+                    ctx,
+                    intArrayOf(0xFFF9856B.toInt(), 0xFFD8553F.toInt()),
+                    18f,
+                    android.graphics.drawable.GradientDrawable.Orientation.TL_BR
+                )
+                "agent" -> {
+                    background = Ui.round(0xF03A2E1A.toInt(), 18f, ctx, 0xFFD9A441.toInt(), 1.5f)
+                }
+                else -> background = Ui.round(0xE61A2C35.toInt(), 18f, ctx, 0x33FFFFFF, 1f)
             }
-            minimumWidth = Ui.dp(ctx, 48f)
         }
-        list.addView(bubble)
+
+        if (role == "user") {
+            val lp = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            )
+            lp.topMargin = Ui.dp(ctx, 5f)
+            lp.bottomMargin = Ui.dp(ctx, 5f)
+            lp.gravity = Gravity.END
+            bubble.layoutParams = lp
+            list.addView(bubble)
+            return bubble
+        }
+
+        // assistant / agent: avatar + bubble row
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.TOP
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                topMargin = Ui.dp(ctx, 5f)
+                bottomMargin = Ui.dp(ctx, 5f)
+            }
+        }
+        val avatar = TextView(ctx).apply {
+            text = if (role == "agent") "⚡" else "✦"
+            textSize = 11f
+            setTextColor(0xFFFFFFFF.toInt())
+            gravity = Gravity.CENTER
+            includeFontPadding = false
+            background = Ui.grad(
+                ctx,
+                if (role == "agent") intArrayOf(0xFFE0A63C.toInt(), 0xFFB9801E.toInt())
+                else intArrayOf(0xFFF9856B.toInt(), 0xFFE05B45.toInt()),
+                999f
+            )
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 26f), Ui.dp(ctx, 26f))
+        }
+        row.addView(avatar)
+        val blp = LinearLayout.LayoutParams(
+            LinearLayout.LayoutParams.WRAP_CONTENT,
+            LinearLayout.LayoutParams.WRAP_CONTENT
+        ).apply { leftMargin = Ui.dp(ctx, 8f); rightMargin = Ui.dp(ctx, 44f) }
+        bubble.layoutParams = blp
+        row.addView(bubble)
+        list.addView(row)
         return bubble
     }
 

@@ -88,8 +88,8 @@ object Api {
     ): HttpURLConnection {
         val c = URL(url).openConnection() as HttpURLConnection
         c.requestMethod = method
-        c.connectTimeout = 20_000
-        c.readTimeout = 300_000
+        c.connectTimeout = 15_000
+        c.readTimeout = 60_000
         c.setRequestProperty("Authorization", "Bearer $key")
         c.setRequestProperty("Content-Type", "application/json")
         c.setRequestProperty("Accept", "application/json, text/event-stream")
@@ -232,12 +232,26 @@ object Api {
                     extra["X-MacProvider-Conversation"] = conversationTag
                 }
                 val body = buildBody(model, messages, stream, temperature, maxTokens)
-                val c = openConn(baseUrl + "/chat/completions", "POST", key, body, extra)
-                handle.conn = c
-                val code = c.responseCode
+                var c: HttpURLConnection
+                var code: Int
+                var attempt = 0
+                while (true) {
+                    c = openConn(baseUrl + "/chat/completions", "POST", key, body, extra)
+                    handle.conn = c
+                    code = c.responseCode
+                    // auto-retry short-lived capacity / gateway errors
+                    if ((code == 429 || code == 502 || code == 503) && attempt < 2 && !handle.cancelled) {
+                        attempt++
+                        try { c.disconnect() } catch (_: Exception) {}
+                        Thread.sleep(1200L * attempt)
+                        continue
+                    }
+                    break
+                }
                 if (code !in 200..299) {
                     val text = readAll(c.errorStream)
-                    ui { onErr(humanError(code, text)) }
+                    val extraNote = if (attempt > 0) " (پس از ${attempt + 1} تلاش)" else ""
+                    ui { onErr(humanError(code, text) + extraNote) }
                     return@execute
                 }
                 headers = headerMap(c)

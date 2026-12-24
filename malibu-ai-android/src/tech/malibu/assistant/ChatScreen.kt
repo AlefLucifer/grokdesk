@@ -39,6 +39,8 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
     private val attachments = mutableListOf<Attachment>()
     private var agentMode = false
     private var busy = false
+    private var lastSend: (() -> Unit)? = null
+    @Volatile private var typingView: LinearLayout? = null
     private var currentJob: CallHandle? = null
 
     private lateinit var list: LinearLayout
@@ -79,20 +81,45 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
             setBackgroundColor(0xE60B1418.toInt())
         }
 
-        // header
+        // brand header
         val header = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
-            setPadding(Ui.dp(ctx, 14f), Ui.dp(ctx, 6f), Ui.dp(ctx, 14f), Ui.dp(ctx, 6f))
+            background = Ui.grad(
+                ctx,
+                intArrayOf(0xF212333D.toInt(), 0xE60D2229.toInt()),
+                0f,
+                android.graphics.drawable.GradientDrawable.Orientation.LEFT_RIGHT
+            )
+            setPadding(Ui.dp(ctx, 14f), Ui.dp(ctx, 10f), Ui.dp(ctx, 14f), Ui.dp(ctx, 10f))
         }
-        header.addView(Ui.tv(ctx, "💬 چت Malibu AI", 16f, Ui.TEXT, bold = true).apply {
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
+        header.addView(Ui.brandAvatar(ctx, 34f))
+        val titleCol = LinearLayout(ctx).apply {
+            orientation = LinearLayout.VERTICAL
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                leftMargin = Ui.dp(ctx, 10f)
+                rightMargin = Ui.dp(ctx, 8f)
+            }
+        }
+        titleCol.addView(Ui.tv(ctx, "Malibu AI", 16.5f, 0xFFFFFFFF.toInt(), bold = true))
+        val statusRow = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+        }
+        statusRow.addView(View(ctx).apply {
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 7f), Ui.dp(ctx, 7f))
+            background = Ui.round(Ui.GREEN, 999f, ctx)
         })
+        statusRow.addView(Ui.tv(ctx, " آنلاین · ", 10.5f, Ui.GREEN))
+        statusRow.addView(Ui.tv(ctx, Store.model(ctx).substringAfterLast('/'), 10.5f, Ui.TEXT3))
+        titleCol.addView(statusRow)
+        header.addView(titleCol)
         header.addView(Ui.tv(ctx, "🧹", 16f, Ui.TEXT).apply {
-            setPadding(Ui.dp(ctx, 8f), 0, Ui.dp(ctx, 8f), 0)
+            setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 6f), Ui.dp(ctx, 8f), Ui.dp(ctx, 6f))
             setOnClickListener { clearChat() }
         })
         header.addView(Ui.tv(ctx, "🕘", 16f, Ui.TEXT).apply {
+            setPadding(Ui.dp(ctx, 4f), Ui.dp(ctx, 6f), Ui.dp(ctx, 4f), Ui.dp(ctx, 6f))
             setOnClickListener { act.openHistory() }
         })
         root.addView(header)
@@ -121,49 +148,59 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
             setPadding(Ui.dp(ctx, 12f), Ui.dp(ctx, 8f), Ui.dp(ctx, 12f), Ui.dp(ctx, 12f))
         }
 
-        val bar = LinearLayout(ctx).apply { orientation = LinearLayout.HORIZONTAL }
-        micBtn = Ui.tv(ctx, "🎤", 17f, Ui.TEXT).apply {
+        val bar = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            background = Ui.round(0xF215262E.toInt(), 999f, ctx, 0x33FFFFFF, 1f)
+            setPadding(Ui.dp(ctx, 6f), Ui.dp(ctx, 5f), Ui.dp(ctx, 6f), Ui.dp(ctx, 5f))
+        }
+        micBtn = TextView(ctx).apply {
+            text = "🎤"
+            textSize = 15f
             gravity = Gravity.CENTER
-            setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 8f), Ui.dp(ctx, 8f), Ui.dp(ctx, 8f))
+            includeFontPadding = false
+            setPadding(Ui.dp(ctx, 9f), Ui.dp(ctx, 8f), Ui.dp(ctx, 9f), Ui.dp(ctx, 8f))
             setOnClickListener { act.startVoiceInput { text -> input.setText(text) } }
         }
         bar.addView(micBtn)
 
         input = EditText(ctx).apply {
-            hint = "پیام… (تصویر/فایل/متن وصل کنید)"
+            hint = "پیام… بنویسید یا بگویید"
             setHintTextColor(Ui.TEXT3)
             setTextColor(Ui.TEXT)
             textSize = 14f
-            maxLines = 5
-            minLines = 1
+            maxLines = 4
             minLines = 1
             gravity = Gravity.TOP or Gravity.START
-            background = Ui.round(Ui.CARD, 16f, ctx, Ui.LINE, 1f)
-            setPadding(Ui.dp(ctx, 14f), Ui.dp(ctx, 10f), Ui.dp(ctx, 14f), Ui.dp(ctx, 10f))
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
-                rightMargin = Ui.dp(ctx, 8f)
-                leftMargin = Ui.dp(ctx, 4f)
-            }
+            background = android.graphics.drawable.ColorDrawable(0x00000000)
+            setPadding(Ui.dp(ctx, 4f), Ui.dp(ctx, 8f), Ui.dp(ctx, 4f), Ui.dp(ctx, 8f))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         bar.addView(input)
 
-        agentBtn = Ui.tv(ctx, "⚡", 17f, Ui.TEXT).apply {
+        val clipBtn = TextView(ctx).apply {
+            text = "📎"
+            textSize = 14f
             gravity = Gravity.CENTER
+            includeFontPadding = false
             setPadding(Ui.dp(ctx, 8f), Ui.dp(ctx, 8f), Ui.dp(ctx, 8f), Ui.dp(ctx, 8f))
-            setOnClickListener {
-                agentMode = !agentMode
-                agentBtn.setTextColor(if (agentMode) Ui.CORAL else Ui.TEXT)
-                agentBtn.background = Ui.round(if (agentMode) Ui.CARD else 0x00000000, 999f, ctx, if (agentMode) Ui.CORAL else 0x00000000, 1f)
-                Ui.toast(ctx, if (agentMode) "حالت ایجنت فعال — با فایل‌ها و جستجو کار می‌کند" else "حالت چت عادی")
-            }
-            background = Ui.round(0x00000000, 999f, ctx, 0x00000000, 1f)
+            setOnClickListener { attach() }
         }
-        bar.addView(agentBtn)
+        bar.addView(clipBtn)
 
-        sendBtn = Ui.tv(ctx, "↑", 18f, 0xFFFFFFFF.toInt(), bold = true).apply {
+        sendBtn = TextView(ctx).apply {
+            text = "↑"
+            textSize = 18f
+            typeface = android.graphics.Typeface.DEFAULT_BOLD
+            setTextColor(0xFFFFFFFF.toInt())
             gravity = Gravity.CENTER
-            setPadding(Ui.dp(ctx, 14f), Ui.dp(ctx, 9f), Ui.dp(ctx, 14f), Ui.dp(ctx, 9f))
-            background = Ui.round(Ui.CORAL, 14f, ctx)
+            includeFontPadding = false
+            layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 36f), Ui.dp(ctx, 36f))
+            background = Ui.grad(
+                ctx,
+                intArrayOf(0xFFF9856B.toInt(), 0xFFE05B45.toInt()),
+                999f
+            )
             setOnClickListener {
                 if (busy) cancelCurrent() else send()
             }
@@ -176,13 +213,23 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
         val toolRow = LinearLayout(ctx).apply {
             orientation = LinearLayout.HORIZONTAL
             setPadding(0, Ui.dp(ctx, 8f), 0, 0)
+            gravity = Gravity.CENTER_VERTICAL
         }
-        toolRow.addView(miniBtn("📎 فایل/تصویر", ::attach))
         toolRow.addView(miniBtn("🖼 تصویر", ::attachImage))
         toolRow.addView(miniBtn("🔎 دیپ سرچ") {
             input.setText("🔎 ")
             send()
         })
+        agentBtn = miniBtn("⚡ ایجنت") {
+            agentMode = !agentMode
+            refreshAgentChip()
+            Ui.toast(
+                ctx,
+                if (agentMode) "ایجنت فعال: جستجو، فایل و سند می‌سازد" else "چت عادی"
+            )
+        }
+        toolRow.addView(agentBtn)
+        refreshAgentChip()
         root.addView(inputCard)
         root.addView(toolRow)
         view = root
@@ -205,18 +252,136 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
         val v = LinearLayout(ctx).apply {
             orientation = LinearLayout.VERTICAL
             tag = "welcome"
-            setPadding(Ui.dp(ctx, 18f), Ui.dp(ctx, 18f), Ui.dp(ctx, 18f), Ui.dp(ctx, 18f))
+            gravity = Gravity.CENTER_HORIZONTAL
+            setPadding(Ui.dp(ctx, 20f), Ui.dp(ctx, 34f), Ui.dp(ctx, 20f), Ui.dp(ctx, 24f))
         }
-        v.addView(Ui.tv(ctx, "سلام 👋 من دستیار Malibu AI هستم.", 16f, Ui.TEXT, bold = true))
+        v.addView(Ui.brandAvatar(ctx, 68f))
+        v.addView(Ui.tv(ctx, "سلام! من دستیار Malibu AI هستم 👋", 17f, 0xFFFFFFFF.toInt(), bold = true).apply {
+            gravity = Gravity.CENTER
+            setPadding(0, Ui.dp(ctx, 16f), 0, 0)
+        })
         v.addView(Ui.tv(
             ctx,
-            "• متن، تصویر، ویدیو و فایل بفرست — تحلیل می‌کنم\n" +
-                "• ⚡ ایجنت: با فایل‌ها کار می‌کند، جستجو می‌کند، سند می‌سازد\n" +
-                "• 🎤 میکروفون: بگو و بنویس\n" +
-                "• پاسخ‌ها قابل تکرار/کپی/اشتراک‌اند (لمس طولانی)",
+            "هر سوالی داری بپرس — کد می‌نویسم، فایل می‌خوانم، تصویر و سند می‌سازم و در اینترنت جستجو می‌کنم.",
             13f, Ui.TEXT2
-        ).apply { setPadding(0, Ui.dp(ctx, 8f), 0, 0) })
+        ).apply {
+            gravity = Gravity.CENTER
+            setPadding(Ui.dp(ctx, 10f), Ui.dp(ctx, 8f), Ui.dp(ctx, 10f), 0)
+        })
+
+        val sugg = listOf(
+            "✍️ یک مقاله حرفه‌ای برایم بنویس",
+            "💻 کد بنویس و خط‌به‌خط توضیح بده",
+            "📈 بازار ارز دیجیتال را امروز تحلیل کن",
+            "🔎 یک موضوع را عمیق جستجو کن"
+        )
+        var row: LinearLayout? = null
+        for ((i, text) in sugg.withIndex()) {
+            if (i % 2 == 0) {
+                row = LinearLayout(ctx).apply {
+                    orientation = LinearLayout.HORIZONTAL
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    ).apply { topMargin = Ui.dp(ctx, 10f) }
+                }
+                v.addView(row)
+            }
+            val chip = TextView(ctx).apply {
+                this.text = text
+                textSize = 12.5f
+                setTextColor(Ui.TEXT)
+                gravity = Gravity.CENTER_VERTICAL
+                setPadding(Ui.dp(ctx, 14f), Ui.dp(ctx, 13f), Ui.dp(ctx, 14f), Ui.dp(ctx, 13f))
+                background = Ui.round(0xB31B2E38.toInt(), 14f, ctx, 0x33FFFFFF, 1f)
+                layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                    rightMargin = Ui.dp(ctx, 6f)
+                    leftMargin = Ui.dp(ctx, 6f)
+                }
+                setOnClickListener {
+                    input.setText(text.substringAfter(' '))
+                    send()
+                }
+            }
+            row!!.addView(chip)
+        }
         return v
+    }
+
+    /** Typing indicator (three animated dots). */
+    private fun showTyping() {
+        hideTyping()
+        val row = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER_VERTICAL
+            setPadding(Ui.dp(ctx, 40f), Ui.dp(ctx, 6f), Ui.dp(ctx, 14f), Ui.dp(ctx, 6f))
+            tag = "typing"
+        }
+        row.addView(Ui.brandAvatar(ctx, 24f))
+        val pill = LinearLayout(ctx).apply {
+            orientation = LinearLayout.HORIZONTAL
+            gravity = Gravity.CENTER
+            background = Ui.round(0xE61A2C35.toInt(), 999f, ctx, 0x33FFFFFF, 1f)
+            setPadding(Ui.dp(ctx, 14f), Ui.dp(ctx, 12f), Ui.dp(ctx, 14f), Ui.dp(ctx, 12f))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply { leftMargin = Ui.dp(ctx, 8f) }
+        }
+        for (i in 0..2) {
+            val d = View(ctx)
+            d.layoutParams = LinearLayout.LayoutParams(Ui.dp(ctx, 7f), Ui.dp(ctx, 7f)).apply {
+                rightMargin = Ui.dp(ctx, 5f)
+            }
+            val ad = android.graphics.drawable.AnimationDrawable()
+            ad.addFrame(
+                android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(0x55F9856B)
+                }, 220
+            )
+            ad.addFrame(
+                android.graphics.drawable.GradientDrawable().apply {
+                    shape = android.graphics.drawable.GradientDrawable.OVAL
+                    setColor(0xFFF9856B.toInt())
+                }, 220
+            )
+            d.background = ad
+            d.post { (d.background as? android.graphics.drawable.AnimationDrawable)?.start() }
+            pill.addView(d)
+        }
+        row.addView(pill)
+        list.addView(row)
+        typingView = row
+        scroll.post { scroll.fullScroll(View.FOCUS_DOWN) }
+    }
+
+    private fun hideTyping() {
+        val t = typingView ?: return
+        typingView = null
+        try {
+            if (t.childCount > 1) {
+                val pill = t.getChildAt(1) as? LinearLayout
+                if (pill != null) {
+                    for (i in 0 until pill.childCount) {
+                        val bg = pill.getChildAt(i).background
+                        if (bg is android.graphics.drawable.AnimationDrawable) bg.stop()
+                    }
+                }
+            }
+            (t.parent as? LinearLayout)?.removeView(t)
+        } catch (_: Exception) {}
+    }
+
+    private fun refreshAgentChip() {
+        if (!::agentBtn.isInitialized) return
+        agentBtn.text = if (agentMode) "⚡ ایجنت: روشن" else "⚡ ایجنت"
+        agentBtn.setTextColor(if (agentMode) 0xFFFFFFFF.toInt() else Ui.TEXT)
+        agentBtn.background = if (agentMode) {
+            Ui.grad(ctx, intArrayOf(0xFFF9856B.toInt(), 0xFFE05B45.toInt()), 999f)
+        } else {
+            Ui.round(Ui.CARD, 999f, ctx, Ui.LINE, 1f)
+        }
     }
 
     private fun miniBtn(text: String, onClick: () -> Unit): TextView =
@@ -347,6 +512,7 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
         appendUser(text, atts, userPlain)
         patchLastUserContent(buildApiMessages(text, atts))
         addBubble("user", userPlain, emptyList(), atts.map { it.name })
+        lastSend = { startStream(apiMsgs) }
         startStream(apiMsgs)
     }
 
@@ -399,23 +565,31 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
         sendBtn.setTextColor(Ui.RED)
         val msg = ChatMessage("")
         addBubbleView(msg)
+        showTyping()
         val handle = CallHandle()
         currentJob = handle
         Api.chat(
             Store.baseUrl(ctx), Store.apiKey(ctx), Store.model(ctx),
             msgs, Store.temperature(ctx).toDouble(), Store.maxTokens(ctx),
             true, null, handle,
-            onHeaders = {},
+            onHeaders = { h ->
+                val day = h.entries.firstOrNull {
+                    it.key.equals("X-RateLimit-Remaining-Request-Tokens-Day", true)
+                }?.value
+                if (day != null && day.isNotBlank()) ui.post { act.showQuota(day) }
+            },
             onDelta = { c ->
                 if (c.isNotEmpty()) {
                     msg.text += c
-                    ui.post { rerender(msg) }
+                    ui.post { hideTyping(); rerender(msg) }
                 }
             },
             onDone = { pt, ct, _, _ ->
                 currentJob = null
                 ui.post {
+                    hideTyping()
                     act.showTokenUsage(pt, ct)
+                    if (msg.text.isBlank()) msg.text = "_(پاسخ خالی بود)_"
                     rerender(msg)
                     finish()
                     appendAssistant(msg.text)
@@ -425,23 +599,39 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
             onErr = { e ->
                 currentJob = null
                 ui.post {
-                    if (msg.text.isEmpty()) msg.text = "✖ " + e
+                    hideTyping()
+                    if (msg.text.isEmpty()) {
+                        msg.text = "⚠️ " + e
+                        msg.actions = listOf(
+                            "🔁 تلاش مجدد" to { if (!busy) lastSend?.invoke() },
+                            "کپی" to {
+                                val cm = ctx.getSystemService(Context.CLIPBOARD_SERVICE) as ClipboardManager
+                                cm.setPrimaryClip(android.content.ClipData.newPlainText("err", e))
+                                Ui.toast(ctx, "کپی شد ✓")
+                            }
+                        )
+                    }
                     rerender(msg)
                     finish()
-                    autoSpeak(msg.text)
                 }
             }
         )
     }
 
     private fun sendAgent(text: String, atts: List<Attachment>) {
+        appendUser(text, atts, renderUserText(text, atts))
+        addBubble("user", renderUserText(text, atts), emptyList(), atts.map { it.name })
+        lastSend = { runAgent() }
+        runAgent()
+    }
+
+    private fun runAgent() {
         busy = true
         sendBtn.text = "■"
         sendBtn.setTextColor(Ui.RED)
-        appendUser(text, atts, renderUserText(text, atts))
-        addBubble("user", renderUserText(text, atts), emptyList(), atts.map { it.name })
         val log = ChatMessage("")
         addBubbleView(log, "agent")
+        showTyping()
         Thread {
             try {
                 val msgs = apiMsgs
@@ -451,6 +641,7 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
                     object : Agent.Listener {
                         override fun onLog(line: String) {
                             ui.post {
+                                hideTyping()
                                 log.text += line + "\n"
                                 rerender(log)
                             }
@@ -467,6 +658,7 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
 
                         override fun onDone(finalText: String) {
                             ui.post {
+                                hideTyping()
                                 log.text = finalText
                                 rerender(log)
                                 finish()
@@ -477,7 +669,14 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
 
                         override fun onError(msg2: String) {
                             ui.post {
-                                log.text = "✖ " + msg2
+                                hideTyping()
+                                if (msg2.contains("لغو")) log.text = "✖ " + msg2
+                                else {
+                                    log.text = "⚠️ " + msg2
+                                    log.actions = listOf(
+                                        "🔁 تلاش مجدد" to { if (!busy) lastSend?.invoke() }
+                                    )
+                                }
                                 rerender(log)
                                 finish()
                             }
@@ -604,7 +803,7 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
         bubbleOf[msg] = bubble
         if (role == "user") {
             // plain text for user
-            val tv = Ui.tv(ctx, msg.text, 14f, Ui.TEXT)
+            val tv = Ui.tv(ctx, msg.text, 14f, 0xFFFFFFFF.toInt())
             if (msg.text.length > 400) {
                 tv.maxHeight = Ui.dp(ctx, 360f)
                 // allow inner scroll via movement
@@ -628,7 +827,7 @@ class ChatScreen(private val act: MainActivity) : Markdown.MessageView {
         val bubble = bubbleOf[msg] ?: return
         bubble.removeAllViews()
         if (msg.role == "user") {
-            bubble.addView(Ui.tv(ctx, msg.text, 14f, Ui.TEXT))
+            bubble.addView(Ui.tv(ctx, msg.text, 14f, 0xFFFFFFFF.toInt()))
         } else {
             Markdown.render(
                 ctx, msg.body, bubble, 0xFF0D171B.toInt(),

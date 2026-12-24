@@ -96,6 +96,12 @@ class MainActivity : Activity() {
         root.addView(container)
 
         // nav
+        root.addView(View(this).apply {
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.MATCH_PARENT, Ui.dp(this@MainActivity, 1f)
+            )
+            setBackgroundColor(Ui.LINE)
+        })
         navBar = LinearLayout(this).apply {
             orientation = LinearLayout.HORIZONTAL
             setBackgroundColor(0xF20D171B.toInt())
@@ -116,15 +122,22 @@ class MainActivity : Activity() {
         scheduleQuotaRefresh()
     }
 
+    private val tabLabels = listOf("چت", "کد", "استودیو", "بازار", "بیشتر")
+
     private fun buildTabItem(index: Int): View {
         val item = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             gravity = Gravity.CENTER
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
-            setPadding(0, Ui.dp(this@MainActivity, 8f), 0, Ui.dp(this@MainActivity, 4f))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f).apply {
+                topMargin = Ui.dp(this@MainActivity, 5f)
+                bottomMargin = Ui.dp(this@MainActivity, 5f)
+                leftMargin = Ui.dp(this@MainActivity, 4f)
+                rightMargin = Ui.dp(this@MainActivity, 4f)
+            }
+            setPadding(0, Ui.dp(this@MainActivity, 7f), 0, Ui.dp(this@MainActivity, 5f))
         }
-        val icon = Ui.tv(this, tabs[index], 19f, Ui.TEXT3).apply { gravity = Gravity.CENTER }
-        val label = Ui.tv(this, "", 9.5f, Ui.TEXT3).apply { gravity = Gravity.CENTER }
+        val icon = Ui.tv(this, tabs[index], 18f, Ui.TEXT3).apply { gravity = Gravity.CENTER }
+        val label = Ui.tv(this, tabLabels[index], 9.5f, Ui.TEXT3).apply { gravity = Gravity.CENTER }
         item.addView(icon)
         item.addView(label)
         item.setOnClickListener { switchTab(index) }
@@ -139,7 +152,7 @@ class MainActivity : Activity() {
     private fun showTab(index: Int) {
         if (index == activeTab && content != null) return
         activeTab = index
-        // nav highlight
+        // nav highlight with pill
         for (i in 0 until navBar.childCount) {
             val item = navBar.getChildAt(i) as LinearLayout
             val icon = item.getChildAt(0) as TextView
@@ -147,12 +160,11 @@ class MainActivity : Activity() {
             val on = i == index
             icon.setTextColor(if (on) Ui.CORAL else Ui.TEXT3)
             label.setTextColor(if (on) Ui.CORAL else Ui.TEXT3)
-            label.text = when (i) {
-                0 -> if (on) "چت" else ""
-                1 -> if (on) "کد" else ""
-                2 -> if (on) "استودیو" else ""
-                3 -> if (on) "بازار" else ""
-                else -> if (on) "بیشتر" else ""
+            label.text = tabLabels[i]
+            item.background = if (on) {
+                Ui.round(Ui.CARD, 14f, this, 0x44FFFFFF, 1f)
+            } else {
+                android.graphics.drawable.ColorDrawable(0x00000000)
             }
         }
         val screen = when (index) {
@@ -190,7 +202,14 @@ class MainActivity : Activity() {
     // ---------------- quota / usage ----------------
 
     fun showTokenUsage(total: Int, completion: Int) {
-        usageChip.text = if (total > 0) "توکن: " + Ui.fa(total.toString()) + " (خروجی " + Ui.fa(completion.toString()) + ")" else ""
+        usageChip.text = if (total in 1..100_000_000) {
+            "توکن: " + Ui.fa(total.toString()) + " (خروجی " + Ui.fa(completion.toString()) + ")"
+        } else ""
+    }
+
+    fun showQuota(remaining: String) {
+        val n = remaining.filter { it.isDigit() }
+        if (n.isNotEmpty()) quotaChip.text = "📦 سهمیه امروز: " + Ui.fa(n) + " توکن رایگان"
     }
 
     private fun scheduleQuotaRefresh() {

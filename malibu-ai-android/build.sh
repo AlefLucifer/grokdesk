@@ -7,7 +7,7 @@ cd "$(dirname "$0")"
 TC="$HOME/toolchain"
 OUT="$PWD/build"
 DIST="$PWD/../dist"
-APK_NAME="MalibuAI-2.0.1.apk"
+APK_NAME="MalibuAI-2.0.2.apk"
 
 export JAVA_HOME="$TC/jdk4py/jdk4py/java-runtime"
 export PATH="$JAVA_HOME/bin:$TC/aaptjs3/bin/x64/linux:$PATH"
@@ -35,8 +35,8 @@ mapfile -t RES_FILES < <(find res -type f)
   -o "$OUT/base.apk" \
   --min-sdk-version 24 \
   --target-sdk-version 34 \
-  --version-code 3 \
-  --version-name 2.0.1 \
+  --version-code 4 \
+  --version-name 2.0.2 \
   --auto-add-overlay
 
 echo "==> [3/8] kotlinc"
