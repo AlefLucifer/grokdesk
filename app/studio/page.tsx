@@ -11,6 +11,7 @@ import {
   Image as ImageIcon,
   Loader2,
   Play,
+  RefreshCw,
   Save,
   Sparkles,
   Square,
@@ -22,12 +23,13 @@ import { useI18n } from "@/lib/i18n";
 import { usePrefs } from "@/lib/client/store";
 import { api } from "@/lib/client/api";
 import { useResource } from "@/lib/client/hooks";
-import type { ProviderInfo } from "@/lib/types";
+import type { ProviderInfo, StudioJob } from "@/lib/types";
 import { useToast } from "@/components/toast";
 import { PageHeader, PageShell } from "@/components/page-header";
 import { ModelPicker } from "@/components/model-picker";
 import { CodeBlock } from "@/components/markdown";
 import { cn, downloadBlob } from "@/lib/utils";
+import { workspaceObjectUrl } from "@/lib/client/media";
 
 export default function StudioPage() {
   const { t, locale } = useI18n();
@@ -49,11 +51,23 @@ export default function StudioPage() {
   const [native, setNative] = useState(false);
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
+  const [job, setJob] = useState<StudioJob | null>(null);
+  const [jobState, setJobState] = useState("");
+  const [jobSeconds, setJobSeconds] = useState(0);
+  const [savedPath, setSavedPath] = useState("");
+  const [syncing, setSyncing] = useState(false);
+  const [manualModel, setManualModel] = useState("");
   const iframeRef = useRef<HTMLIFrameElement>(null);
   const recorderRef = useRef<MediaRecorder | null>(null);
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const autoStopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jobPollRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const jobStartRef = useRef(0);
+  const mountedRef = useRef(true);
+  const mediaBlobRef = useRef("");
+  const resumeRef = useRef(false);
+  const autoSyncedRef = useRef(false);
   const { data: providerData, refresh: refreshProviders } = useResource<{ providers: ProviderInfo[] }>("/api/providers");
   const mediaModels = useMemo(
     () =>
@@ -74,27 +88,126 @@ export default function StudioPage() {
     return "";
   }, [appliedCode, nativeImageUrl]);
 
+  const keyProviders = useMemo(
+    () => (providerData?.providers ?? []).filter((p) => p.id !== "demo" && p.hasKey && p.enabled),
+    [providerData]
+  );
+
+  const applyJob = (finished: StudioJob) => {
+    const r = finished.result;
+    if (!r) return;
+    setJob(finished);
+    setJobState("done");
+    setTab(finished.kind);
+    setPrompt(finished.prompt);
+    setAspect(finished.aspect);
+    setSource(finished.source);
+    setMediaProviderId(finished.mediaProviderId || "");
+    setMediaModel(finished.mediaModel || "");
+    setCode(r.code || "");
+    setAppliedCode(r.code || "");
+    setNative(Boolean(r.native));
+    setEngine(r.engine);
+    setNote(r.note || "");
+    setSavedPath(r.filePath || "");
+    setMediaUrl(r.url || "");
+    if (r.filePath && (r.mediaKind || /\.(png|jpe?g|webp|gif|svg|mp4|webm)$/i.test(r.filePath))) {
+      void workspaceObjectUrl(r.filePath)
+        .then((url) => {
+          if (!mountedRef.current) {
+            URL.revokeObjectURL(url);
+            return;
+          }
+          if (mediaBlobRef.current) URL.revokeObjectURL(mediaBlobRef.current);
+          mediaBlobRef.current = url;
+          setMediaUrl(url);
+          if (r.mediaKind === "video") setNative(true);
+        })
+        .catch((err) => setNote(`${r.note ? `${r.note} ` : ""}${(err as Error).message}`));
+    }
+  };
+
+  const pollJob = async (id: string) => {
+    if (!mountedRef.current) return;
+    try {
+      const data = await api<{ job: StudioJob }>(`/api/studio/jobs/${id}`);
+      if (!mountedRef.current) return;
+      const next = data.job;
+      setJob(next);
+      setJobState(next.status);
+      if (next.status === "done") {
+        applyJob(next);
+        setBusy(false);
+        localStorage.setItem("gd.studioJob", id);
+        toast(locale === "fa" ? "ساخته شد و ذخیره شد" : "Generated and saved", "success");
+        return;
+      }
+      if (next.status === "error") {
+        setBusy(false);
+        setNote(next.error || "Generation failed");
+        toast(next.error || "Generation failed", "error");
+        return;
+      }
+    } catch (err) {
+      if (!mountedRef.current) return;
+      if (/not found/i.test((err as Error).message)) {
+        localStorage.removeItem("gd.studioJob");
+        setBusy(false);
+        setJobState("");
+        return;
+      }
+      setJobState("retrying");
+    }
+    jobPollRef.current = setTimeout(() => void pollJob(id), 1600);
+  };
+
   useEffect(() => {
+    mountedRef.current = true;
+    if (!resumeRef.current) {
+      resumeRef.current = true;
+      const last = localStorage.getItem("gd.studioJob");
+      if (last) {
+        setBusy(true);
+        setJobState("recovering");
+        void pollJob(last);
+      }
+    }
     return () => {
+      mountedRef.current = false;
       if (timerRef.current) clearInterval(timerRef.current);
       if (autoStopRef.current) clearTimeout(autoStopRef.current);
+      if (jobPollRef.current) clearTimeout(jobPollRef.current);
       if (recorderRef.current?.state === "recording") recorderRef.current.stop();
+      if (mediaBlobRef.current) URL.revokeObjectURL(mediaBlobRef.current);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  useEffect(() => {
+    if (!busy) return;
+    jobStartRef.current = Date.now();
+    setJobSeconds(0);
+    const timer = setInterval(() => setJobSeconds(Math.floor((Date.now() - jobStartRef.current) / 1000)), 1000);
+    return () => clearInterval(timer);
+  }, [busy]);
 
   const generate = async () => {
     if (!prompt.trim() || busy) return;
     setBusy(true);
+    setJobState("queued");
     setNote("");
+    setEngine("");
+    setCode("");
+    setAppliedCode("");
+    setNative(false);
+    setSavedPath("");
+    setMediaUrl("");
+    if (mediaBlobRef.current) {
+      URL.revokeObjectURL(mediaBlobRef.current);
+      mediaBlobRef.current = "";
+    }
     try {
-      const data = await api<{
-        code: string;
-        url?: string;
-        engine: string;
-        note?: string;
-        native?: boolean;
-        mediaKind?: string;
-      }>("/api/studio", {
+      const data = await api<{ job: StudioJob }>("/api/studio/jobs", {
         method: "POST",
         body: JSON.stringify({
           kind: tab,
@@ -107,22 +220,74 @@ export default function StudioPage() {
           mediaModel: mediaModel || undefined,
         }),
       });
-      setCode(data.code || "");
-      setAppliedCode(data.code || "");
-      setMediaUrl(data.url || (data.code.startsWith("data:image/") || data.code.startsWith("data:video/") ? data.code : "") || "");
-      setNative(Boolean(data.native));
-      setEngine(data.engine);
-      setNote(data.note || "");
-      void refreshProviders();
-      toast(locale === "fa" ? "ساخته شد" : "Generated", "success");
+      setJob(data.job);
+      localStorage.setItem("gd.studioJob", data.job.id);
+      void pollJob(data.job.id);
     } catch (err) {
-      toast((err as Error).message, "error");
-    } finally {
       setBusy(false);
+      setJobState("error");
+      toast((err as Error).message, "error");
     }
   };
 
+  const syncMedia = async () => {
+    if (syncing) return;
+    const targets = keyProviders;
+    if (!targets.length) {
+      toast(locale === "fa" ? "اول کلید provider را در تنظیمات ذخیره کنید" : "Save a provider API key in Settings first", "error");
+      return;
+    }
+    setSyncing(true);
+    const errors: string[] = [];
+    await Promise.all(
+      targets.map(async (p) => {
+        try {
+          await api("/api/providers", { method: "POST", body: JSON.stringify({ action: "sync", id: p.id }) });
+        } catch (err) {
+          errors.push(`${p.name}: ${(err as Error).message}`);
+        }
+      })
+    );
+    try {
+      const fresh = await api<{ providers: ProviderInfo[] }>("/api/providers");
+      const choices = fresh.providers
+        .filter((p) => p.id !== "demo" && p.hasKey && p.enabled)
+        .flatMap((p) => p.models.filter((m) => (m.kind ?? "chat") === tab).map((m) => ({ provider: p, model: m })));
+      if (choices.length) {
+        setMediaProviderId(choices[0].provider.id);
+        setMediaModel(choices[0].model.id);
+      }
+      void refreshProviders();
+      toast(
+        errors.length
+          ? `${locale === "fa" ? "همگام‌سازی ناقص" : "Partial sync"}: ${errors[0]}`
+          : locale === "fa"
+            ? `${choices.length} مدل ${tab === "image" ? "تصویر" : "ویدیو"} پیدا شد`
+            : `${choices.length} ${tab} model${choices.length === 1 ? "" : "s"} found`,
+        errors.length ? "error" : "success"
+      );
+    } catch (err) {
+      toast((err as Error).message, "error");
+    } finally {
+      setSyncing(false);
+    }
+  };
+
+  useEffect(() => {
+    if (!providerData || autoSyncedRef.current || syncing) return;
+    const unsynced = keyProviders.filter((p) => !p.models.length);
+    if (!unsynced.length) return;
+    autoSyncedRef.current = true;
+    void syncMedia();
+    // Only the first catalog load should auto-sync; afterwards the user is in control.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [providerData, syncing]);
+
   const saveToWorkspace = async () => {
+    if (savedPath) {
+      toast(`${t("saved")} · ${savedPath}`, "success");
+      return;
+    }
     if (!appliedCode && !mediaUrl) return;
     const slug = prompt.trim().slice(0, 32).replace(/[^a-zA-Z0-9\u0600-\u06FF]+/g, "-").replace(/^-|-$/g, "") || tab;
     const stamp = Date.now().toString(36);
@@ -256,6 +421,9 @@ export default function StudioPage() {
             setMediaUrl("");
             setNative(false);
             setNote("");
+            setSavedPath("");
+            setJobState("");
+            setMediaUrl("");
             setMediaModel("");
             setMediaProviderId("");
           }}
@@ -272,6 +440,9 @@ export default function StudioPage() {
             setMediaUrl("");
             setNative(false);
             setNote("");
+            setSavedPath("");
+            setJobState("");
+            setMediaUrl("");
             setMediaModel("");
             setMediaProviderId("");
           }}
@@ -336,11 +507,22 @@ export default function StudioPage() {
                 <label className="block text-[10.5px] font-medium uppercase tracking-[0.12em] text-ink-400">
                   {tab === "image" ? (locale === "fa" ? "مدل تصویر" : "Image model") : locale === "fa" ? "مدل ویدیو" : "Video model"}
                 </label>
-                <Link href="/settings" className="text-[9.5px] text-violet-300 hover:underline">
-                  {t("syncModels")}
-                </Link>
+                <div className="flex items-center gap-2">
+                  <button
+                    onClick={() => void syncMedia()}
+                    disabled={syncing || !keyProviders.length}
+                    className="flex items-center gap-1 text-[9.5px] text-violet-300 hover:underline disabled:opacity-50"
+                  >
+                    <RefreshCw className={cn("size-2.5", syncing && "animate-spin")} />
+                    {locale === "fa" ? "همگام‌سازی" : "Sync now"}
+                  </button>
+                  <Link href="/settings" className="text-[9.5px] text-ink-400 hover:text-ink-200">
+                    {t("settings")}
+                  </Link>
+                </div>
               </div>
               <ModelPicker
+                key={`media-${tab}-${mediaModels.length}`}
                 providerId={mediaProviderId}
                 model={mediaModel}
                 onChange={(p, m) => {
@@ -349,6 +531,7 @@ export default function StudioPage() {
                 }}
                 kinds={[tab]}
                 includeDemo={false}
+                allowCustom
                 align="start"
                 emptyHint={
                   locale === "fa"
@@ -360,8 +543,8 @@ export default function StudioPage() {
                 <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-2 py-1.5 text-[10px] leading-relaxed text-amber-200/90">
                   <AlertTriangle className="mt-0.5 size-3 shrink-0" />
                   {locale === "fa"
-                    ? "مدل Native فعلاً در دسترس نیست؛ خروجی با موتور کد ساخته می‌شود. برای تصویر/ویدیوی واقعی، AnyModel را در تنظیمات همگام کنید."
-                    : "No native media model is available yet. Generation will use the code engine until you sync one in Settings."}
+                    ? "مدل Native فعلاً در دسترس نیست؛ خروجی با موتور کد ساخته می‌شود. AnyModel را همگام کنید یا شناسه مدل را دستی وارد کنید."
+                    : "No native media model yet. Sync in Settings or enter a model id manually."}
                 </p>
               ) : (
                 <p className="mt-2 text-[10px] leading-relaxed text-ink-400">
@@ -369,6 +552,41 @@ export default function StudioPage() {
                     ? "مدل از کاتالوگ واقعی provider انتخاب می‌شود؛ اگر مدیا پشتیبانی نکند، خودکار به موتور کد برمی‌گردد."
                     : "Chosen from the live provider catalog. If the model rejects media, Darli falls back to the code engine."}
                 </p>
+              )}
+              {mediaModels.length === 0 && (
+                <div className="mt-2 space-y-1.5 rounded-lg border border-white/[0.08] bg-white/[0.02] p-2">
+                  <div className="flex flex-wrap gap-1.5">
+                    <select
+                      value={mediaProviderId}
+                      onChange={(e) => setMediaProviderId(e.target.value)}
+                      className="min-w-0 flex-1 rounded-md border border-white/10 bg-[#0b0b12] px-2 py-1 text-[10px] text-ink-200 outline-none"
+                      aria-label={locale === "fa" ? "ارائه‌دهنده" : "Provider"}
+                    >
+                      <option value="">{locale === "fa" ? "provider…" : "provider…"}</option>
+                      {keyProviders.map((p) => (
+                        <option key={p.id} value={p.id}>{p.name}</option>
+                      ))}
+                    </select>
+                    <input
+                      value={manualModel}
+                      onChange={(e) => setManualModel(e.target.value)}
+                      placeholder="xai/grok-imagine-image"
+                      className="min-w-0 flex-[1.4] rounded-md border border-white/10 bg-[#0b0b12] px-2 py-1 font-mono text-[10px] text-ink-200 outline-none placeholder:text-ink-500"
+                      aria-label={locale === "fa" ? "شناسه مدل" : "Model id"}
+                    />
+                  </div>
+                  <button
+                    onClick={() => {
+                      if (!manualModel.trim()) return;
+                      if (!mediaProviderId && keyProviders[0]) setMediaProviderId(keyProviders[0].id);
+                      setMediaModel(manualModel.trim());
+                    }}
+                    disabled={!manualModel.trim() || !keyProviders.length}
+                    className="btn w-full justify-center !py-1 !text-[10px] disabled:opacity-50"
+                  >
+                    {locale === "fa" ? "استفاده از این مدل" : "Use this model"}
+                  </button>
+                </div>
               )}
             </div>
           )}
@@ -400,11 +618,20 @@ export default function StudioPage() {
           <button onClick={generate} disabled={busy || !prompt.trim()} className="btn btn-primary w-full justify-center !py-2.5">
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
             {busy
-              ? locale === "fa" ? "در حال ساخت…" : "Generating…"
+              ? jobState === "queued" || jobState === "recovering"
+                ? locale === "fa" ? "در صف ساخت…" : "Queued…"
+                : locale === "fa" ? `در حال ساخت… ${jobSeconds}s` : `Generating… ${jobSeconds}s`
               : tab === "video" && source === "model"
                 ? locale === "fa" ? "ساخت ویدیو (۱ تا ۳ دقیقه)" : "Generate video (1–3 min)"
                 : t("generate")}
           </button>
+          {busy && (
+            <p className="rounded-lg border border-violet-400/20 bg-violet-500/[0.06] px-2.5 py-2 text-[10px] leading-relaxed text-violet-200/90">
+              {locale === "fa"
+                ? "این کار در پس‌زمینه ادامه پیدا می‌کند. می‌توانید صفحه را ببندید؛ وقتی برگردید نتیجه همین‌جا برمی‌گردد."
+                : "This job runs in the background. You can leave the page — the result is restored when you return."}
+            </p>
+          )}
 
           {engine && (
             <div className="rounded-lg border border-white/[0.07] bg-white/[0.02] px-2.5 py-2">
@@ -412,6 +639,11 @@ export default function StudioPage() {
                 <Sparkles className="size-3 text-violet-300" /> {engine}
               </p>
               {note && <p className="mt-1 text-[10px] leading-relaxed text-ink-400">{note}</p>}
+              {savedPath && (
+                <p className="mt-1 truncate font-mono text-[9.5px] text-emerald-300/80" title={savedPath}>
+                  ✓ {savedPath}
+                </p>
+              )}
             </div>
           )}
 

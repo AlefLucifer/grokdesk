@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   AlertCircle,
   Check,
@@ -25,6 +25,7 @@ import { Markdown } from "@/components/markdown";
 import { useI18n } from "@/lib/i18n";
 import { cn, copyText, cxNumber } from "@/lib/utils";
 import { speak } from "@/lib/client/speech";
+import { isImagePath, workspaceObjectUrl } from "@/lib/client/media";
 
 export interface DisplayMessage extends Omit<ChatMessage, "files"> {
   streaming?: boolean;
@@ -98,6 +99,8 @@ export function MessageView({
       result: (message.toolResults || []).find((r) => r.id === call.id),
     }));
   const hasBody = message.content || message.streaming || message.reasoning || tools.length || message.plan?.length;
+  const mediaFiles = (message.files || []).filter((f) => f.kind === "image" || f.kind === "svg" || isImagePath(f.path));
+  const otherFiles = (message.files || []).filter((f) => !mediaFiles.includes(f));
 
   return (
     <div className="group flex gap-3 fade-up">
@@ -139,9 +142,17 @@ export function MessageView({
           <TypingDots />
         ) : null}
 
-        {!!message.files?.length && (
+        {!!mediaFiles.length && (
           <div className="mt-3 flex flex-wrap gap-2">
-            {message.files.map((f) => (
+            {mediaFiles.map((f) => (
+              <WorkspaceImage key={f.path} path={f.path} onOpen={() => onOpenFile?.(f.path)} />
+            ))}
+          </div>
+        )}
+
+        {!!otherFiles.length && (
+          <div className="mt-3 flex flex-wrap gap-2">
+            {otherFiles.map((f) => (
               <button
                 key={f.path}
                 onClick={() => onOpenFile?.(f.path)}
@@ -203,6 +214,48 @@ function IconAction({ children, onClick, label }: { children: React.ReactNode; o
   return (
     <button onClick={onClick} title={label} aria-label={label} className="rounded-md p-1.5 text-ink-400 transition-colors hover:bg-white/[0.06] hover:text-ink-100">
       {children}
+    </button>
+  );
+}
+
+function WorkspaceImage({ path, onOpen }: { path: string; onOpen?: () => void }) {
+  const [src, setSrc] = useState("");
+  const [failed, setFailed] = useState(false);
+
+  useEffect(() => {
+    const controller = new AbortController();
+    let objectUrl = "";
+    workspaceObjectUrl(path, controller.signal)
+      .then((url) => {
+        objectUrl = url;
+        setSrc(url);
+      })
+      .catch((err) => {
+        if ((err as Error).name !== "AbortError") setFailed(true);
+      });
+    return () => {
+      controller.abort();
+      if (objectUrl) URL.revokeObjectURL(objectUrl);
+    };
+  }, [path]);
+
+  if (failed) return null;
+  return (
+    <button
+      onClick={onOpen}
+      className="group/media relative max-w-full overflow-hidden rounded-xl border border-white/[0.1] bg-white/[0.03] text-start transition-colors hover:border-violet-400/40"
+      title={path}
+    >
+      {src ? (
+        <img src={src} alt={path} className="max-h-[420px] w-auto max-w-full object-contain" />
+      ) : (
+        <div className="grid h-40 w-52 place-items-center">
+          <Loader2 className="size-5 animate-spin text-violet-300/70" />
+        </div>
+      )}
+      <span className="absolute inset-x-0 bottom-0 truncate bg-gradient-to-t from-black/85 to-transparent px-2.5 pb-1.5 pt-6 font-mono text-[9.5px] text-ink-300 opacity-0 transition-opacity group-hover/media:opacity-100">
+        {path}
+      </span>
     </button>
   );
 }

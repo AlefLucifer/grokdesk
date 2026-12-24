@@ -13,10 +13,14 @@ import {
 } from "@/lib/server/state";
 import {
   ProviderError,
+  generateImage,
   streamCompletion,
   type ToolSchema,
   type WireMessage,
 } from "@/lib/providers/client";
+import { modelKind } from "@/lib/providers/catalog";
+import { persistStudioResult } from "@/lib/studio/jobs";
+import { proceduralSvg } from "@/lib/tools/art";
 import { demoCompletion } from "@/lib/providers/demo";
 import { buildAgentTools, runTool } from "@/lib/tools";
 import { compactMessages, contextWindow, estimateTokens } from "@/lib/tokens";
@@ -75,6 +79,150 @@ function pickFallback(
   return { provider: match, model };
 }
 
+type ResolvedProvider = Awaited<ReturnType<typeof resolveProvider>>;
+
+function imageAspect(prompt: string): "square" | "landscape" | "portrait" {
+  if (/portrait|9:16|vertical|tall|عمودی|پُرتره|پرتره/i.test(prompt)) return "portrait";
+  if (/landscape|16:9|wide|cinematic|افقی|سینمایی/i.test(prompt)) return "landscape";
+  return "square";
+}
+
+/**
+ * When the chat model itself is an image model, a text completion is the wrong
+ * call. Stream a tool card, render the image, persist it in the workspace, and
+ * return a normal assistant message with an inline preview.
+ */
+function imageReplyStream(opts: {
+  sid: string;
+  provider: ResolvedProvider;
+  model: string;
+  prompt: string;
+  persian: boolean;
+}): Response {
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let closed = false;
+      const send = (event: StreamEvent) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        } catch {
+          closed = true;
+        }
+      };
+      const finish = () => {
+        if (closed) return;
+        closed = true;
+        try {
+          controller.close();
+        } catch {
+          /* already closed */
+        }
+      };
+
+      const call: ToolCall = {
+        id: `img_${crypto.randomUUID().replace(/-/g, "").slice(0, 10)}`,
+        name: "generate_image",
+        args: { prompt: opts.prompt, model: opts.model, provider: opts.provider.name },
+      };
+      const started = Date.now();
+      send({ type: "start", model: opts.model, providerId: opts.provider.id, step: 1 });
+      send({ type: "status", message: opts.persian ? "در حال ساخت تصویر…" : "Rendering the image…", level: "info" });
+      send({ type: "tool_start", call, step: 1 });
+
+      let result;
+      let engine = `${opts.provider.name} · ${opts.model}`;
+      let failed = false;
+      try {
+        const dataUrl = await generateImage({
+          baseUrl: opts.provider.baseUrl,
+          apiKey: opts.provider.apiKey,
+          model: opts.model,
+          prompt: opts.prompt,
+          size: imageAspect(opts.prompt) === "landscape" ? "1536x1024" : imageAspect(opts.prompt) === "portrait" ? "1024x1536" : "1024x1024",
+          timeoutMs: 80_000,
+        });
+        result = {
+          code: dataUrl.startsWith("data:image/") ? dataUrl : "",
+          url: dataUrl.startsWith("data:image/") ? undefined : dataUrl,
+          engine,
+          prompt: opts.prompt,
+          native: true,
+          mediaKind: "image" as const,
+        };
+      } catch (err) {
+        failed = true;
+        engine = "Procedural SVG engine";
+        result = {
+          code: proceduralSvg(opts.prompt, imageAspect(opts.prompt)),
+          engine,
+          prompt: opts.prompt,
+          mediaKind: "image" as const,
+          note: (opts.persian ? "مدل تصویر پاسخ نداد؛ طرح وکتوری ساخته شد. " : "The image model failed; a vector fallback was rendered. ") + (err as Error).message.slice(0, 180),
+        };
+      }
+
+      let saved;
+      try {
+        saved = await persistStudioResult({ sid: opts.sid, kind: "image", prompt: opts.prompt }, result);
+      } catch (err) {
+        saved = { ...result, note: `${result.note ? `${result.note} ` : ""}${(err as Error).message}` };
+      }
+      const elapsed = Date.now() - started;
+      const ok = Boolean(saved.filePath || saved.code || saved.url);
+      const location = saved.filePath ? `\`${saved.filePath}\`` : "";
+      send({
+        type: "tool_result",
+        call,
+        step: 1,
+        result: {
+          id: call.id,
+          name: call.name,
+          ok,
+          content: ok
+            ? `${failed ? "Fallback" : "Image"} · ${saved.engine}${location ? ` · ${location}` : ""}`
+            : saved.note || "Image generation failed",
+          elapsedMs: elapsed,
+        },
+      });
+      if (saved.filePath && saved.mediaKind === "image") {
+        send({ type: "file", path: saved.filePath, kind: saved.filePath.endsWith(".url.txt") ? "text" : "image" });
+      }
+      const remoteImage = saved.mediaKind === "image" && saved.url && !saved.filePath?.match(/\.(png|jpe?g|webp|gif|svg)$/i) ? saved.url : "";
+      const baseText = ok
+        ? opts.persian
+          ? saved.filePath
+            ? `تصویر ساخته شد و در ورک‌اسپیس ذخیره شد: ${location}`
+            : `تصویر ساخته شد · ${saved.engine}`
+          : saved.filePath
+            ? `Image generated and saved to ${location}.`
+            : `Image generated with ${saved.engine}.`
+        : opts.persian
+          ? `ساخت تصویر ناموفق بود: ${saved.note || "خطای نامشخص"}`
+          : `Image generation failed: ${saved.note || "unknown error"}`;
+      const text = remoteImage ? `${baseText}\n\n![generated image](${remoteImage})` : baseText;
+      send({ type: "text", delta: text });
+      if (saved.note) send({ type: "status", message: saved.note, level: "warn" });
+      const usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+      send({ type: "usage", usage });
+      send({ type: "done", finish: "stop", steps: 1, usage });
+      finish();
+    },
+    cancel() {
+      /* client aborted — the render still finishes and is persisted */
+    },
+  });
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+      Connection: "keep-alive",
+    },
+  });
+}
+
 export async function POST(req: NextRequest) {
   if (!authorized(req)) return unauthorized();
   const sid = sessionId(req);
@@ -103,6 +251,19 @@ export async function POST(req: NextRequest) {
   }
 
   const model = body.model || (isDemo ? "demo-engine" : "gpt-5");
+  const catalog = await listProviders(sid);
+  const catalogModel = catalog.find((p) => p.id === provider.id)?.models.find((m) => m.id === model);
+  const selectedKind = catalogModel?.kind ?? modelKind(model);
+  const lastUserPrompt = [...body.messages].reverse().find((m) => m.role === "user")?.content?.trim() || "";
+  if (!isDemo && selectedKind === "image" && lastUserPrompt) {
+    return imageReplyStream({
+      sid,
+      provider,
+      model,
+      prompt: lastUserPrompt,
+      persian: isPersian(lastUserPrompt),
+    });
+  }
   const agentMode = Boolean(body.agentMode);
   const mode = body.mode ?? (agentMode ? "agent" : "chat");
   const toolsOn = agentMode || usesTools(mode);
@@ -114,7 +275,7 @@ export async function POST(req: NextRequest) {
     getSkills(sid).then((all) => all.filter((s) => s.enabled)),
     getMemories(sid),
     getConnectors(sid).then((all) => all.filter((c) => c.status === "connected")),
-    listProviders(sid),
+    Promise.resolve(catalog),
   ]);
 
   const system = basePrompt({

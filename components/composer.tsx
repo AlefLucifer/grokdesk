@@ -1,7 +1,7 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Mic, MicOff, Paperclip, Square, X, FileText } from "lucide-react";
+import { ArrowUp, AudioLines, Mic, MicOff, Paperclip, Square, X, FileText } from "lucide-react";
 import type { Attachment } from "@/lib/types";
 import { useI18n } from "@/lib/i18n";
 import { usePrefs } from "@/lib/client/store";
@@ -11,6 +11,7 @@ import { ModelPicker } from "./model-picker";
 import { ModePicker } from "./mode-picker";
 import type { Mode } from "@/lib/types";
 import { useToast } from "./toast";
+import { stopSpeaking } from "@/lib/client/speech";
 
 const MAX_TEXT = 180_000;
 const MAX_IMAGE = 5_500_000;
@@ -25,6 +26,7 @@ export function Composer({
   autoFocus,
   draftAttachments,
   onAttachmentsChange,
+  onVoiceSend,
 }: {
   value: string;
   onChange: (v: string) => void;
@@ -34,6 +36,8 @@ export function Composer({
   autoFocus?: boolean;
   draftAttachments: Attachment[];
   onAttachmentsChange: (a: Attachment[]) => void;
+  /** Send a final speech transcript directly (hands-free voice conversation). */
+  onVoiceSend?: (text: string) => void;
 }) {
   const { t, locale } = useI18n();
   const { providerId, model, agentMode, mode: storedMode, set } = usePrefs();
@@ -43,8 +47,15 @@ export function Composer({
   const fileRef = useRef<HTMLInputElement>(null);
   const recognition = useRef<{ stop: () => void; start: () => void } | null>(null);
   const [listening, setListening] = useState(false);
+  const [voiceChat, setVoiceChat] = useState(false);
   const [dragging, setDragging] = useState(false);
   const attachments = draftAttachments;
+  const voiceRef = useRef(false);
+  const streamingRef = useRef(Boolean(streaming));
+  const sendRef = useRef(onVoiceSend);
+  const autoSpeakBefore = useRef<boolean | null>(null);
+  streamingRef.current = Boolean(streaming);
+  sendRef.current = onVoiceSend;
 
   useEffect(() => {
     const el = textareaRef.current;
@@ -98,11 +109,77 @@ export function Composer({
     onSend(attachments);
   };
 
-  const toggleMic = () => {
+  const startRecognition = useCallback((handsFree: boolean) => {
     const w = window as unknown as { SpeechRecognition?: new () => SpeechRecognitionLike; webkitSpeechRecognition?: new () => SpeechRecognitionLike };
     const SR = w.SpeechRecognition || w.webkitSpeechRecognition;
     if (!SR) {
       toast(locale === "fa" ? "مرورگر شما ورودی صوتی را پشتیبانی نمی‌کند" : "Voice input isn't supported in this browser", "error");
+      setVoiceChat(false);
+      voiceRef.current = false;
+      if (autoSpeakBefore.current !== null) {
+        set({ autoSpeak: autoSpeakBefore.current });
+        autoSpeakBefore.current = null;
+      }
+      return;
+    }
+    recognition.current?.stop();
+    const rec = new SR();
+    rec.lang = locale === "fa" ? "fa-IR" : "en-US";
+    rec.continuous = handsFree;
+    rec.interimResults = false;
+    rec.onresult = (event: SpeechResultEventLike) => {
+      let final = "";
+      for (let i = event.resultIndex; i < event.results.length; i++) {
+        if (event.results[i].isFinal) final += event.results[i][0].transcript;
+      }
+      const text = final.trim();
+      if (!text) return;
+      if (handsFree && sendRef.current && !streamingRef.current) {
+        // Stop capturing before the reply is spoken, otherwise the microphone
+        // hears the TTS output and sends it back to the model.
+        rec.stop();
+        setListening(false);
+        onChange("");
+        sendRef.current(text);
+      } else if (!handsFree) {
+        onChange(`${value}${value ? " " : ""}${text}`);
+      }
+    };
+    rec.onend = () => {
+      setListening(false);
+      // Continuous Chrome sessions still end on silence. The effect below
+      // restarts them after the model reply (and after TTS finishes).
+    };
+    rec.onerror = (event: unknown) => {
+      setListening(false);
+      const code = (event as { error?: string })?.error;
+      if (code === "not-allowed" || code === "service-not-allowed") {
+        setVoiceChat(false);
+        voiceRef.current = false;
+        if (autoSpeakBefore.current !== null) {
+          set({ autoSpeak: autoSpeakBefore.current });
+          autoSpeakBefore.current = null;
+        }
+        toast(locale === "fa" ? "دسترسی میکروفون داده نشد" : "Microphone permission was denied", "error");
+      } else if (code !== "aborted" && code !== "no-speech") {
+        toast(locale === "fa" ? "خطا در تشخیص گفتار" : "Speech recognition failed", "error");
+      }
+    };
+    try {
+      rec.start();
+      recognition.current = rec as unknown as { stop: () => void; start: () => void };
+      setListening(true);
+    } catch {
+      setListening(false);
+    }
+  }, [locale, onChange, toast, value]);
+
+  const toggleMic = () => {
+    if (voiceChat) {
+      setVoiceChat(false);
+      voiceRef.current = false;
+      recognition.current?.stop();
+      setListening(false);
       return;
     }
     if (listening) {
@@ -110,26 +187,75 @@ export function Composer({
       setListening(false);
       return;
     }
-    const rec = new SR();
-    rec.lang = locale === "fa" ? "fa-IR" : "en-US";
-    rec.continuous = false;
-    rec.interimResults = false;
-    rec.onresult = (event: SpeechResultEventLike) => {
-      let final = "";
-      for (let i = event.resultIndex; i < event.results.length; i++) {
-        if (event.results[i].isFinal) final += event.results[i][0].transcript;
-      }
-      if (final.trim()) onChange(`${value}${value ? " " : ""}${final.trim()}`);
-    };
-    rec.onend = () => setListening(false);
-    rec.onerror = () => {
-      setListening(false);
-      toast(locale === "fa" ? "خطا در تشخیص گفتار" : "Speech recognition failed", "error");
-    };
-    rec.start();
-    recognition.current = rec as unknown as { stop: () => void; start: () => void };
-    setListening(true);
+    startRecognition(false);
   };
+
+  const toggleVoiceChat = () => {
+    if (voiceChat) {
+      setVoiceChat(false);
+      voiceRef.current = false;
+      recognition.current?.stop();
+      setListening(false);
+      stopSpeaking();
+      if (autoSpeakBefore.current !== null) {
+        set({ autoSpeak: autoSpeakBefore.current });
+        autoSpeakBefore.current = null;
+      }
+      return;
+    }
+    if (!onVoiceSend) {
+      toast(locale === "fa" ? "گفت‌وگوی صوتی در این صفحه فعال نیست" : "Voice conversation isn't available on this page", "error");
+      return;
+    }
+    stopSpeaking();
+    setVoiceChat(true);
+    voiceRef.current = true;
+    autoSpeakBefore.current = usePrefs.getState().autoSpeak;
+    set({ autoSpeak: true });
+    onChange("");
+    startRecognition(true);
+  };
+
+  useEffect(() => {
+    if (!voiceChat || streaming || listening) return;
+    let cancelled = false;
+    let timer: ReturnType<typeof setTimeout>;
+    const attempt = () => {
+      if (cancelled) return;
+      // Never open the mic while the assistant is still speaking.
+      if (typeof window !== "undefined" && window.speechSynthesis?.speaking) {
+        timer = setTimeout(attempt, 450);
+        return;
+      }
+      startRecognition(true);
+    };
+    timer = setTimeout(attempt, 650);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [voiceChat, streaming, listening, startRecognition]);
+
+  useEffect(() => {
+    if (!voiceChat) return;
+    const stop = () => {
+      recognition.current?.stop();
+      stopSpeaking();
+    };
+    window.addEventListener("beforeunload", stop);
+    return () => window.removeEventListener("beforeunload", stop);
+  }, [voiceChat]);
+
+  useEffect(() => {
+    return () => {
+      recognition.current?.stop();
+      if (autoSpeakBefore.current !== null) {
+        set({ autoSpeak: autoSpeakBefore.current });
+        autoSpeakBefore.current = null;
+      }
+    };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const chars = value.length + attachments.reduce((n, a) => n + (a.text?.length || 0), 0);
   const tokens = estimateTokens(value) + attachments.reduce((n, a) => n + (a.text ? estimateTokens(a.text) : 350), 0);
@@ -181,6 +307,14 @@ export function Composer({
           </div>
         )}
 
+        {voiceChat && (
+          <div className="flex items-center gap-2 border-b border-emerald-400/15 bg-emerald-500/[0.06] px-3 py-1.5 text-[10.5px] text-emerald-200/90">
+            <span className={cn("size-1.5 rounded-full bg-emerald-400", listening ? "animate-pulse" : "opacity-40")} />
+            {locale === "fa"
+              ? listening ? "گوش می‌دهم — صحبت کنید" : streaming ? "مدل در حال پاسخ است…" : "آمادهٔ گفت‌وگو…"
+              : listening ? "Listening — speak naturally" : streaming ? "Model is replying…" : "Ready to talk…"}
+          </div>
+        )}
         <textarea
           ref={textareaRef}
           value={value}
@@ -243,6 +377,7 @@ export function Composer({
             providerId={providerId}
             model={model}
             onChange={(provider, m) => set({ providerId: provider, model: m })}
+            kinds={["chat", "image"]}
           />
 
           <div className="ms-auto flex items-center gap-1">
@@ -255,12 +390,23 @@ export function Composer({
               onClick={toggleMic}
               className={cn(
                 "grid size-8 place-items-center rounded-lg transition-colors",
-                listening ? "bg-rose-500/20 text-rose-300" : "text-ink-400 hover:bg-white/[0.06] hover:text-ink-100"
+                listening && !voiceChat ? "bg-rose-500/20 text-rose-300" : "text-ink-400 hover:bg-white/[0.06] hover:text-ink-100"
               )}
               title={t("voice")}
               aria-label={t("voice")}
             >
-              {listening ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+              {listening && !voiceChat ? <MicOff className="size-4" /> : <Mic className="size-4" />}
+            </button>
+            <button
+              onClick={toggleVoiceChat}
+              className={cn(
+                "grid size-8 place-items-center rounded-lg transition-colors",
+                voiceChat ? "bg-emerald-500/20 text-emerald-300" : "text-ink-400 hover:bg-white/[0.06] hover:text-ink-100"
+              )}
+              title={locale === "fa" ? "گفت‌وگوی صوتی" : "Voice conversation"}
+              aria-label={locale === "fa" ? "گفت‌وگوی صوتی" : "Voice conversation"}
+            >
+              <AudioLines className={cn("size-4", voiceChat && listening && "animate-pulse")} />
             </button>
             {streaming ? (
               <button
@@ -301,7 +447,7 @@ interface SpeechRecognitionLike {
   interimResults: boolean;
   onresult: (event: SpeechResultEventLike) => void;
   onend: () => void;
-  onerror: () => void;
+  onerror: (event?: { error?: string }) => void;
   start: () => void;
   stop: () => void;
 }

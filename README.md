@@ -14,17 +14,17 @@ One screen for frontier models, one toolbox for the agent, one place for everyth
 
 | Area | Capabilities |
 | --- | --- |
-| **Chat** | Streaming SSE/NDJSON, reasoning traces, markdown + syntax highlighting, attachments (images/text/code), voice input, read-aloud, edit/regenerate, branches per thread, search, pin, export/import, bilingual UI (EN/FA, full RTL), ⌘K command palette |
+| **Chat** | Streaming SSE/NDJSON, reasoning traces, markdown + syntax highlighting, attachments (images/text/code), voice input, hands-free voice conversation, read-aloud, edit/regenerate, branches per thread, search, pin, export/import, bilingual UI (EN/FA, full RTL), ⌘K command palette |
 | **Modes** | Chat · Agent · Deep Think · Web Search · **Deep Find** · **Google Search** · **Darli Code** — one dropdown that rewires tools, prompt and workspace |
 | **Darli Code** | Claude-Code-style workspace: file tree, editor, line diffs, plan checklist, terminal output, project ZIP, agent that reads/writes/verifies |
 | **Build** | Scaffold real mobile apps (Expo, Flutter, Capacitor, Kotlin Compose) and games (Canvas, Godot) with APK build paths and one-click project export |
 | **Providers** | **FreeModel** (`freemodel.in/v1`) and **AnyModel** (`anymodel.org/v1`) out of the box, plus any OpenAI-compatible base URL. Live model catalog sync from `/v1/models`, per-provider enable/disable, encrypted keys, token accounting |
 | **Agent** | Tool-calling loop (6 steps), visible plan, tool cards with arguments + results, workspace files, JS sandbox, URL fetch, web search, memory, image/video generation, connector tools, MCP tools |
 | **Coding** | Complete file creation, inline preview, HTML/SVG sandbox, download, copy, workspace editing |
-| **Studio** | **Native image + video** through any synced media model (per-kind model picker, automatic fallback), plus a code engine (SVG / canvas) with PNG + WebM export |
+| **Studio** | **Native image + video** through any synced media model (auto-sync, per-kind picker, manual model id fallback), durable background jobs that survive navigation, plus a code engine (SVG / canvas) with PNG + WebM export |
 | **Connectors** | GitHub, Vercel, Supabase, Telegram, Instagram, Notion, Linear, Figma — verified tokens, real API calls — plus **manual MCP servers** (Streamable HTTP, custom headers, tool discovery) |
 | **Automations** | Per-visitor scheduled agent runs on Vercel Cron, workspace reports, Telegram delivery, run history |
-| **Skills** | 15 built-in craft packs (web design, Tailwind, canvas video, SVG art, agent discipline, token economy, React, API integration, copy/SEO, MCP building, data viz, context economy, APK app/game factories, deep research), GitHub installer for `SKILL.md` skills, starter pack (Anthropic skills + curated community packs), per-skill toggle |
+| **Skills** | 16 built-in craft packs (web design, Tailwind, canvas video, SVG art, direct low-friction answers, agent discipline, token economy, React, API integration, copy/SEO, MCP building, data viz, context economy, APK app/game factories, deep research), GitHub installer for `SKILL.md` skills, starter pack (Anthropic skills + curated community packs), per-skill toggle |
 | **Token economy** | Context compaction, tool-output pruning, stable system prefix, per-skill budget, live usage + savings dashboard, optional durable storage |
 | **Deploy** | Vercel-native (App Router, route handlers, cron), Supabase KV adapter, optional access gate, no database required to start |
 
@@ -104,7 +104,7 @@ Keys are entered in **Settings → Providers** (stored encrypted server-side) or
 
 Proxying another gateway? Set the **Base URL** field on either provider (or add a new OpenAI-compatible provider by editing `PROVIDER_SEEDS` in `lib/providers/catalog.ts`).
 
-**Native media:** Studio lists only media models that actually came back from `/v1/models` (`kind: image` or `video`) and generates through `/images/generations` or the OpenAI-compatible `/videos` + `/videos/{id}` job routes. If the provider rejects the call, Darli falls back to the code engine (model-written SVG/HTML or the deterministic renderer) and tells you which path ran.
+**Native media:** Studio lists only media models that actually came back from `/v1/models` (`kind: image` or `video`), classifies media ids even when a gateway labels every model `text`, auto-syncs a keyed provider once, and lets you type a model id manually. It generates through `/images/generations` or the OpenAI-compatible `/videos` + `/videos/{id}` job routes. If the provider rejects the call, Darli falls back to the code engine (model-written SVG/HTML or the deterministic renderer) and tells you which path ran.
 
 **Search modes:** Google Programmable Search, Serper, Tavily, then keyless DuckDuckGo. Deep Find runs multiple query angles, reads the top pages, cross-checks and returns a cited brief. No search key is required to use the product.
 
@@ -157,7 +157,7 @@ OAuth-only services (e.g. Google Workspace) are intentionally not faked — use 
 
 Skills are instruction packs injected into the system prompt (budgeted at ~7k tokens total).
 
-Built-in: **Arena-grade Web Design**, **Tailwind v4 Craft**, **Video by Code**, **Generative Image Art**, **Agent Operating Discipline**, **Token Economy**, **React/Next Architecture**, **Connector Playbook**, **Conversion Copy & SEO**, **MCP Server Builder**, **Data Visualization**, **Context Economy Pro**, **APK App Factory**, **APK Game Studio**, **Deep Research Operator**.
+Built-in: **Arena-grade Web Design**, **Tailwind v4 Craft**, **Video by Code**, **Generative Image Art**, **Direct Mode · Low-Friction Answers**, **Agent Operating Discipline**, **Token Economy**, **React/Next Architecture**, **Connector Playbook**, **Conversion Copy & SEO**, **MCP Server Builder**, **Data Visualization**, **Context Economy Pro**, **APK App Factory**, **APK Game Studio**, **Deep Research Operator**.
 
 - Toggle per skill — the header shows the live token cost of enabled skills.
 - **Install from GitHub**: repo or `SKILL.md` URL. Parses Agent Skills frontmatter; installs up to 8 skill files; falls back to the README as a repo playbook.
@@ -165,6 +165,12 @@ Built-in: **Arena-grade Web Design**, **Tailwind v4 Craft**, **Video by Code**, 
 - **Starter pack**: installs Anthropic's skills, curated community packs, the MCP servers playbook and UX/UI design systems in one call (~20s; up to 8 `SKILL.md` files per repo).
 
 ---
+
+## Chat images, durable Studio jobs, voice
+
+- **Image model in chat:** pick an image model in the chat header (or composer). The next message renders through `/images/generations`, shows a `generate_image` tool card, saves the result to the workspace, and renders the image inline in the conversation. If the provider rejects the call, a procedural SVG is saved instead.
+- **Durable Studio jobs:** Studio posts to `/api/studio/jobs` and polls `/api/studio/jobs/{id}`. The job runs server-side under `after()` and writes its output to `studio/…` before finishing, so leaving the page does not cancel or erase it. The last job id lives in `localStorage` and is restored on return; oversized images are re-encoded to WebP with `sharp` so they still persist.
+- **Voice conversation:** the waveform button in the composer enables hands-free mode. Speech recognition sends each final transcript, auto-speak reads the reply, then the mic reopens after TTS finishes. Normal mic dictation remains separate. Browser speech recognition needs Chrome/Edge and network access; no extra API key is used.
 
 ## Studio (images & video by code)
 
@@ -202,7 +208,8 @@ app/
   api/connectors           verify/save/delete + MCP tool listing
   api/skills               library, install, discover, starter pack
   api/workspace            file CRUD + binary serving
-  api/studio               image/video generation
+  api/studio               synchronous image/video generation (scripts)
+  api/studio/jobs          durable background image/video jobs (Studio UI)
   api/tasks, api/cron      24/7 scheduler + runner
   api/auth                 optional access gate
 lib/
@@ -216,7 +223,7 @@ lib/
 components/                shell, palette, composer, messages, artifacts, UI
 ```
 
-**State model:** per-visitor namespace (`x-gd-session`) → providers, connectors, skills, workspace, memory, usage, schedules. Chats live in the browser (localStorage) and can be exported/imported. KV adapter picks Supabase when configured, else a JSON file in `/tmp` (dev: `./.data`).
+**State model:** per-visitor namespace (`x-gd-session`) → providers, connectors, skills, workspace, memory, usage, schedules, studio jobs. Chats live in the browser (localStorage) and can be exported/imported. KV adapter picks Supabase when configured, else a JSON file in `/tmp` (dev: `./.data`).
 
 ---
 
@@ -255,14 +262,14 @@ npm run build
 node scripts/e2e.mjs http://localhost:3000
 ```
 
-The smoke test covers: health, auth state, demo streaming + tool execution, artifact creation, workspace read, image/video generation, skills discovery/install, task creation + run, and usage accounting.
+The smoke test covers: health, auth state, demo streaming + tool execution, artifact creation, workspace read, image/video generation, a durable Studio background job → persisted file, skills discovery/install, task creation + run, and usage accounting.
 
 ---
 
 ## Honest limitations
 
 - **Demo Engine** is a rule-based stand-in, not an LLM. It exists so the product is fully explorable before keys are added.
-- **Native image/video models** depend on your provider exposing those endpoints; the code-rendered fallback is the guaranteed path.
+- **Native image/video models** depend on your provider exposing those endpoints; the code-rendered fallback is the guaranteed path. AnyModel-style gateways may omit `kind` metadata, so Studio also accepts a manually typed model id.
 - **Voice** uses browser speech APIs (Chrome/Edge/Safari). Server TTS would need a provider endpoint.
 - **OAuth flows** for Google/Dropbox-style services aren't included; token-based connectors and MCP are.
 - **Scheduled agents** execute one prompt per run (no persistent multi-turn agent session). Vercel Hobby cron runs once/day; use the bundled GitHub Actions workflow or another scheduler for a 15-minute cadence.

@@ -355,6 +355,7 @@ export async function generateImage(opts: {
   model: string;
   prompt: string;
   size?: string;
+  timeoutMs?: number;
 }): Promise<string> {
   const url = `${assertUrl(opts.baseUrl).replace(/\/$/, "")}/images/generations`;
   const attempt = async (withFormat: boolean) => {
@@ -371,7 +372,7 @@ export async function generateImage(opts: {
         size: opts.size || "1024x1024",
         ...(withFormat ? { response_format: "b64_json" } : {}),
       }),
-      signal: AbortSignal.timeout(150000),
+      signal: AbortSignal.timeout(opts.timeoutMs ?? 150000),
     });
     const text = await res.text();
     return { res, text };

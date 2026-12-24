@@ -14,6 +14,7 @@ import type {
   ProviderInfo,
   Schedule,
   Skill,
+  StudioJob,
   UsageEvent,
   WorkspaceFile,
 } from "@/lib/types";
@@ -30,6 +31,7 @@ const K = {
   memory: (s: string) => `s:${s}:memory`,
   usage: (s: string) => `s:${s}:usage`,
   settings: (s: string) => `s:${s}:settings`,
+  studioJobs: (s: string) => `s:${s}:studio_jobs`,
 };
 
 interface StoredProvider {
@@ -247,6 +249,36 @@ export async function deleteWorkspaceFile(sid: string, path: string) {
   const ws = await getWorkspace(sid);
   delete ws[normalizePath(path)];
   await kvSet(K.workspace(sid), ws);
+}
+
+/* ─────────────────────────── studio jobs ─────────────────────────── */
+
+export async function getStudioJobs(sid: string): Promise<StudioJob[]> {
+  return (await kvGet<StudioJob[]>(K.studioJobs(sid))) ?? [];
+}
+
+export async function getStudioJob(sid: string, id: string) {
+  return (await getStudioJobs(sid)).find((j) => j.id === id) ?? null;
+}
+
+export async function putStudioJob(sid: string, job: StudioJob) {
+  const all = await getStudioJobs(sid);
+  const i = all.findIndex((j) => j.id === job.id);
+  if (i >= 0) all[i] = job;
+  else all.unshift(job);
+  // Keep recent history bounded — each job can carry a few KB of code.
+  await kvSet(K.studioJobs(sid), all.slice(0, 24));
+  return job;
+}
+
+export async function patchStudioJob(sid: string, id: string, patch: Partial<StudioJob>) {
+  const all = await getStudioJobs(sid);
+  const i = all.findIndex((j) => j.id === id);
+  if (i < 0) return null;
+  const next = { ...all[i], ...patch, updatedAt: Date.now() };
+  all[i] = next;
+  await kvSet(K.studioJobs(sid), all.slice(0, 24));
+  return next;
 }
 
 /* ─────────────────────────── schedules ─────────────────────────── */

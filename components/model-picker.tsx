@@ -36,6 +36,7 @@ export function ModelPicker({
   width = 380,
   label,
   emptyHint,
+  allowCustom = false,
 }: {
   providerId: string;
   model: string;
@@ -47,6 +48,8 @@ export function ModelPicker({
   width?: number;
   label?: string;
   emptyHint?: string;
+  /** Keep a manually typed model id even when /models does not list it. */
+  allowCustom?: boolean;
 }) {
   const { t } = useI18n();
   const [open, setOpen] = useState(false);
@@ -76,6 +79,7 @@ export function ModelPicker({
   useEffect(() => {
     // Wait for the live catalog before "correcting" a persisted provider choice.
     if (!data?.providers) return;
+    if (allowCustom && providerId && model.trim()) return;
     const current = providers.find((p) => p.id === providerId && modelsFor(p).length);
     const first = providers.find((p) => modelsFor(p).length);
     let next: { providerId: string; model: string } | null = null;
@@ -89,7 +93,7 @@ export function ModelPicker({
     lastCorrection.current = key;
     onChange(next.providerId, next.model);
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [data, providers, providerId, model, kindKey, onChange]);
+  }, [data, providers, providerId, model, kindKey, onChange, allowCustom]);
 
   const active = providers.find((p) => p.id === providerId);
   const activeModel = active ? modelsFor(active).find((m) => m.id === model) : undefined;
@@ -201,7 +205,15 @@ export function ModelPicker({
         </div>
 
         <div className="flex shrink-0 items-center justify-between gap-2 border-t border-white/[0.07] px-3 py-2 text-[10px] text-ink-400">
-          <span>{kinds.includes("image") ? "Native image model" : kinds.includes("video") ? "Native video model" : providerId === "demo" ? t("demoHint") : "Live catalog"}</span>
+          <span>
+            {currentKind === "image"
+              ? "Native image model"
+              : currentKind === "video"
+                ? "Native video model"
+                : providerId === "demo"
+                  ? t("demoHint")
+                  : "Live catalog"}
+          </span>
           <Link href="/settings" onClick={() => setOpen(false)} className="shrink-0 hover:text-ink-200">
             {t("syncModels")} →
           </Link>

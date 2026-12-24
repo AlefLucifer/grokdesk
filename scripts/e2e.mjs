@@ -139,6 +139,28 @@ await test("studio video", async () => {
   ok("studio video", `${json.engine} · ${json.code.length} bytes`);
 });
 
+await test("studio background job → persisted file", async () => {
+  const created = await req("/api/studio/jobs", {
+    method: "POST",
+    body: JSON.stringify({ kind: "image", prompt: "persistent neon poster", providerId: "demo", engine: "code", aspect: "landscape" }),
+  });
+  assert(created.res.status === 202, `HTTP ${created.res.status}`);
+  const id = created.json.job?.id;
+  assert(id, "no job id returned");
+  let job = created.json.job;
+  for (let i = 0; i < 20 && job.status !== "done" && job.status !== "error"; i++) {
+    await new Promise((r) => setTimeout(r, 250));
+    const polled = await req(`/api/studio/jobs/${id}`);
+    assert(polled.res.ok, `poll HTTP ${polled.res.status}`);
+    job = polled.json.job;
+  }
+  assert(job.status === "done", `job ended as ${job.status}: ${job.error || ""}`);
+  assert(job.result?.filePath, "result was not persisted to the workspace");
+  const raw = await fetch(`${BASE}/api/workspace?path=${encodeURIComponent(job.result.filePath)}&raw=1&sid=${encodeURIComponent(SID)}`);
+  assert(raw.ok, `persisted file HTTP ${raw.status}`);
+  ok("studio background job → persisted file", `${id} · ${job.result.filePath}`);
+});
+
 await test("manifest + pages", async () => {
   const manifest = await req("/manifest.webmanifest");
   assert(manifest.res.ok, `manifest HTTP ${manifest.res.status}`);

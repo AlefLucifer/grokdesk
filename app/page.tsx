@@ -167,7 +167,7 @@ export default function ChatPage() {
                 updateDraft({ files });
                 setFocusPath(event.path);
                 setRefreshKey((k) => k + 1);
-                if (window.matchMedia("(min-width: 1024px)").matches) {
+                if (event.kind !== "image" && event.kind !== "svg" && window.matchMedia("(min-width: 1024px)").matches) {
                   setPanelOpen(true);
                 }
               } else if (event.type === "plan") {
@@ -231,8 +231,8 @@ export default function ChatPage() {
     [addMessage, autoSpeak, customSystem, locale, maxTokens, set, temperature, toast]
   );
 
-  const send = async (attachmentsPayload: Attachment[]) => {
-    const text = input.trim();
+  const send = async (attachmentsPayload: Attachment[], textOverride?: string) => {
+    const text = (textOverride ?? input).trim();
     if (!text && !attachmentsPayload.length) return;
     const userMessage: ChatMessage = {
       id: uid("m"),
@@ -309,7 +309,12 @@ export default function ChatPage() {
       <div className="flex min-w-0 flex-1 flex-col">
         <header className="flex shrink-0 items-center gap-2 border-b border-white/[0.06] px-3 py-2 sm:px-4">
           <div className="flex items-center gap-2">
-            <ModelPicker providerId={providerId} model={model} onChange={(p, m) => set({ providerId: p, model: m })} />
+            <ModelPicker
+              providerId={providerId}
+              model={model}
+              onChange={(p, m) => set({ providerId: p, model: m })}
+              kinds={["chat", "image"]}
+            />
             {providerId === "demo" && (
               <Link href="/settings" className="hidden items-center gap-1 rounded-full border border-amber-400/25 bg-amber-400/10 px-2 py-1 text-[10px] font-medium text-amber-300 transition-colors hover:bg-amber-400/15 sm:flex">
                 <Zap className="size-3" /> {t("demoBadge")} · {t("addKey")}
@@ -381,6 +386,10 @@ export default function ChatPage() {
             value={input}
             onChange={setInput}
             onSend={send}
+            onVoiceSend={(text) => {
+              setInput("");
+              void send([], text);
+            }}
             onStop={stop}
             streaming={streaming}
             autoFocus

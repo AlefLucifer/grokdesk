@@ -175,6 +175,41 @@ export interface MemoryItem {
   tags?: string[];
 }
 
+export type StudioJobStatus = "queued" | "running" | "done" | "error";
+
+export interface StudioJobResult {
+  engine: string;
+  native?: boolean;
+  mediaKind?: "image" | "video";
+  note?: string;
+  /** Persisted workspace file. Preferred over embedding image bytes in KV. */
+  filePath?: string;
+  /** Remote provider URL (usually video) when no bytes were downloaded. */
+  url?: string;
+  /** Generated code/HTML/SVG, kept for the editor. Omitted for large binaries. */
+  code?: string;
+}
+
+export interface StudioJob {
+  id: string;
+  sid: string;
+  kind: "image" | "video";
+  prompt: string;
+  aspect: "square" | "landscape" | "portrait";
+  source: "model" | "code";
+  providerId?: string;
+  model?: string;
+  mediaProviderId?: string;
+  mediaModel?: string;
+  status: StudioJobStatus;
+  createdAt: number;
+  startedAt?: number;
+  updatedAt: number;
+  finishedAt?: number;
+  result?: StudioJobResult;
+  error?: string;
+}
+
 export interface UsageEvent {
   at: number;
   providerId: string;

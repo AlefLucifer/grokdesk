@@ -50,8 +50,8 @@ export const FALLBACK_MODELS: ModelInfo[] = [
   { id: "qwen4-max", label: "Qwen4 Max", context: 1000000, tools: true, reasoning: true },
 ];
 
-const IMAGE_RE = /(^|[/_-])(flux|sdxl|stable-diffusion|seedream|recraft|ideogram|imagen|dall-e|gpt-image|midjourney|image|kolors|hidream|qwen-image|z-image)([/_.-]|$)/i;
-const VIDEO_RE = /(^|[/_-])(veo|sora|kling|runway|luma|pika|hailuo|minimax|seedance|wan|ltx|vidu|hunyuan-video|grok-imagine-video|video)([/_.-]|$)/i;
+const IMAGE_RE = /(^|[/_-])(flux|sdxl|stable-diffusion|seedream|recraft|ideogram|imagen|dall-e|dalle|gpt-image|midjourney|image|images|kolors|hidream|qwen-image|z-image|nano-banana|photon|imagine-image)([/_.-]|$)/i;
+const VIDEO_RE = /(^|[/_-])(veo|sora|kling|runway|luma|pika|hailuo|minimax|seedance|wan|ltx|vidu|hunyuan-video|grok-imagine-video|imagine-video|video)([/_.-]|$)/i;
 
 const HEURISTICS: [RegExp, Partial<ModelInfo>][] = [
   [/gpt-5|o3|o4|claude.*(opus|sonnet)|gemini.*pro|grok-4|deepseek-r|thinking|reason/i, { reasoning: true }],
@@ -61,12 +61,17 @@ const HEURISTICS: [RegExp, Partial<ModelInfo>][] = [
 
 export function modelKind(id: string, raw?: unknown): ModelInfo["kind"] {
   const k = typeof raw === "string" ? raw.toLowerCase() : "";
-  if (/video/.test(k)) return "video";
-  if (/image|img|diffusion|media/.test(k)) return "image";
-  if (/audio|tts|speech|voice/.test(k)) return "audio";
-  if (/llm|text|chat|language|vision|multimodal/.test(k)) return "chat";
+  // Explicit media kinds win over a generic "text"/"llm" label, because many
+  // gateways mark every entry as text even when the model is an image model.
+  // Vision models are the exception: `imageToText` is a chat model, not a
+  // generator, and must not show up in the Studio media picker.
+  if (/image.?to.?text|image2text|img2text|vision|multimodal|ocr/.test(k)) return "chat";
+  if (/video|sora|veo|kling|runway|luma|pika|hailuo|minimax/.test(k)) return "video";
+  if (/image|img|diffusion|media|flux|sdxl|dall-?e|imagen|ideogram|recraft|seedream/.test(k)) return "image";
+  if (/audio|tts|speech|voice|whisper/.test(k)) return "audio";
   if (VIDEO_RE.test(id)) return "video";
   if (IMAGE_RE.test(id)) return "image";
+  if (/audio|tts|speech|voice/.test(id)) return "audio";
   return "chat";
 }
 
