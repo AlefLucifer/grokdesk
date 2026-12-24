@@ -137,7 +137,27 @@ fun main() {
         check("stream: delta count", deltas.size == 2)
         check("stream: finish reason", r4.finish == "stop")
 
-        // 6) JSON round-trip incl. Persian + escapes
+        // 6) ChatStore end-to-end against the fixture (stream into history)
+        ai.arena.darli.data.ChatStore.clear()
+        check("store: starts empty", ai.arena.darli.data.ChatStore.turns.isEmpty())
+        var doneErr: String? = "pending"
+        val latch = java.util.concurrent.CountDownLatch(1)
+        ai.arena.darli.data.ChatStore.send(
+            ProviderCfg("fm", "FreeModel", base, "fm_testkey"),
+            "gpt-6-luna",
+            "درود",
+            onTurn = {},
+            onDelta = { _, _ -> },
+            onDone = { _, err -> doneErr = err; latch.countDown() }
+        )
+        check("store: latch fired", latch.await(15, java.util.concurrent.TimeUnit.SECONDS))
+        check("store: no error", doneErr == null)
+        check("store: 2 turns", ai.arena.darli.data.ChatStore.turns.size == 2)
+        check("store: user text", ai.arena.darli.data.ChatStore.turns[0].content == "درود")
+        check("store: assistant streamed", ai.arena.darli.data.ChatStore.turns[1].content == "سلام دنیا")
+        check("store: apiMsgs excludes nothing here", ai.arena.darli.data.ChatStore.apiMsgs().size == 2)
+
+        // 7) JSON round-trip incl. Persian + escapes
         val obj = Json.o(
             "name" to Json.s("دارلی \"هوش\" مصنوعی\nخط۲"),
             "n" to Json.n(42),

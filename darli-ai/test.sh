@@ -21,6 +21,7 @@ echo "[test:compile] kotlinc (api + util + tests, pure JVM)"
 "$KOTLINC" -nowarn -d "$OUT" \
   "$ROOT"/app/src/main/java/ai/arena/darli/api/*.kt \
   "$ROOT"/app/src/main/java/ai/arena/darli/util/*.kt \
+  "$ROOT"/app/src/main/java/ai/arena/darli/data/ChatStore.kt \
   "$ROOT"/tests/*.kt
 
 echo "[test:run]"
