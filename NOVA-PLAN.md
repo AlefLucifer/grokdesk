@@ -73,8 +73,8 @@ nova-ai/
 | فاز | محتوا | دروازهٔ تست (قبولی) |
 |---|---|---|
 | **F0** زیرساخت | بازسازی `toolchain/`، `build.sh`، keystore جدید (CN=Nova AI) | `aapt2 badging` ✔ + `apksigner verify` ✔ + خروجی APK |
-| **F1** پوسته UI | تم تیرهٔ arena-گونه: drawer + لیست گفتگوها + تب‌های چت/کد/ایجنت/عکس/ویدیو/فایل/کانکتور + composer + تایپوگرافی | کامپیل صفر خطا + بج نسخه + اجرای بوت (کد ساختاری) |
-| **F2** لایه API | ProviderClient: `/models`، چت استریم SSE، retry/timeout، مدیریت کلید دو provider، تشخیص capability | **یونیت‌تست JVM** روی سرور فیکسچر (استریم، خطا، ابزار) |
+| **F1** پوسته UI | تم تیرهٔ arena-گونه: drawer + لیست گفتگوها + تب‌های چت/کد/ایجنت/عکس/ویدیو/فایل/کانکتور + composer + تایپوگرافی | کامپیل صفر خطا + بج نسخه + اجرای بوت (کد ساختاری) — ✅ اجراشده `5ee3578` |
+| **F2** لایه API | ProviderClient: `/models`، چت استریم SSE، retry/timeout، مدیریت کلید دو provider، تشخیص capability | **یونیت‌تست JVM** روی سرور فیکسچر (استریم، خطا، ابزار) — ✅ ۱۷/۱۷ سبز (`darli-ai/test.sh`) |
 | **F3** چت + کد | صفحهٔ چت استریمینگ، مارک‌داون + هایلایت کد، پیوست عکس (vision)، حالت کد با system prompt ویژه، مقایسهٔ مدل | فیکسچر استریم + کامپیل + لیست مدل‌ها زنده در تنظیمات |
 | **F4** ایجنت + ورک‌اسپیس | حلقهٔ tool-calling (read/write/list file، fetch، generate_image، render_video، connector tools)، مدیریت فایل پروژه، export/اشتراک | تست حلقهٔ ایجنت روی فیکسچر (۳ مرحله‌ای) + فایل واقعی ساخته شود |
 | **F5** عکس | API عکس هر دو provider (b64/url) + **موتور کدی روی دستگاه** (procedural Canvas-art + رندر HTML→PNG) + گالری | فیکسچر API + خروجی PNG واقعی از موتور کدی (تست JVM رندر headless) |
