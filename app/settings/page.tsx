@@ -342,11 +342,23 @@ function ProviderCard({ provider, onChanged }: { provider: ProviderInfo; onChang
         await api("/api/providers", { method: "POST", body: JSON.stringify({ action: "save", id: provider.id, apiKey: apiKey.trim(), baseUrl }) });
         setApiKey("");
       }
-      const result = await api<{ message: string; providers: ProviderInfo[] }>("/api/providers", {
+      const result = await api<{
+        message: string;
+        providers: ProviderInfo[];
+        models?: { id: string; tools?: boolean }[];
+      }>("/api/providers", {
         method: "POST",
         body: JSON.stringify({ action: "test", id: provider.id, apiKey: apiKey.trim() || undefined, baseUrl }),
       });
-      toast(result.message, "success");
+      const models = result.models || [];
+      // first real connection: move off the demo engine so the next message uses it
+      if (models.length && usePrefs.getState().providerId === "demo") {
+        const model = models.find((m) => m.tools) || models[0];
+        usePrefs.getState().set({ providerId: provider.id, model: model.id });
+        toast(`${result.message} · now using ${provider.name}`, "success");
+      } else {
+        toast(result.message, "success");
+      }
       await onChanged();
     } catch (err) {
       const message = (err as Error).message;
