@@ -76,7 +76,7 @@ A scripted version lives in `scripts/e2e.mjs` (see [Testing](#testing)).
    | `IMAGE_MODEL` | optional | Route image generation through a native image model |
 
 3. **Durable storage (optional but recommended):** create a Supabase project, run [`supabase/schema.sql`](supabase/schema.sql), then set the two Supabase envs. Without it, state lives in `/tmp` per instance — fine for a demo, not for production.
-4. **Cron:** `vercel.json` already schedules `GET /api/cron` every 15 minutes. On Hobby plans the function runs within the 60s limit; schedules due in each window execute up to 3 at a time.
+4. **Cron:** `vercel.json` schedules `GET /api/cron` once a day (the Vercel Hobby limit). For 15-minute automation, enable the included GitHub Actions workflow (`GROKDESK_CRON_URL` + `CRON_SECRET` repo secrets) or point cron-job.org at `/api/cron` with the bearer token. Each tick runs up to 3 due schedules.
 5. Deploy, open the URL, add your keys via Settings or env.
 
 > CLI alternative: `npm i -g vercel && vercel --prod`, then `vercel env add FREEMODEL_API_KEY`.
@@ -171,7 +171,7 @@ Recording is client-side by design: no ffmpeg, no server render farm, works on V
 ## 24/7 automations
 
 - Create per-visitor schedules (`15 min` → `24 h`) with a prompt, provider and model.
-- `GET /api/cron` (Vercel Cron, every 15 min) runs due schedules, up to 3 per invocation.
+- `GET /api/cron` (Vercel Cron daily on Hobby, or any external scheduler) runs due schedules, up to 3 per invocation.
 - Each run writes `automations/<slug>-<date>.md` to the workspace, stores the last result, increments counters, and pushes a Telegram message if a bot is connected.
 - `Run now` executes immediately from the UI.
 - Protect the endpoint with `CRON_SECRET` (Vercel automatically sends `Authorization: Bearer $CRON_SECRET`).
@@ -257,7 +257,7 @@ The smoke test covers: health, auth state, demo streaming + tool execution, arti
 - **Native image/video models** depend on your provider exposing those endpoints; the code-rendered fallback is the guaranteed path.
 - **Voice** uses browser speech APIs (Chrome/Edge/Safari). Server TTS would need a provider endpoint.
 - **OAuth flows** for Google/Dropbox-style services aren't included; token-based connectors and MCP are.
-- **Scheduled agents** execute one prompt per run (no persistent multi-turn agent session) and depend on Vercel Cron's 15-min cadence.
+- **Scheduled agents** execute one prompt per run (no persistent multi-turn agent session). Vercel Hobby cron runs once/day; use the bundled GitHub Actions workflow or another scheduler for a 15-minute cadence.
 - **Persistence on Vercel** needs Supabase (`SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY`); without it the KV layer uses `/tmp`, which is per-instance and ephemeral. Env-var keys are unaffected.
 - **Attachments** are inlined into the prompt (text up to 180 KB, images up to 5.5 MB); arbitrary binary parsing (PDF/DOCX) is not built in.
 

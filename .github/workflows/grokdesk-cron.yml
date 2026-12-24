@@ -1,0 +1,27 @@
+name: GrokDesk automations
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+
+concurrency:
+  group: grokdesk-cron
+  cancel-in-progress: false
+
+jobs:
+  tick:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Trigger due automations
+        env:
+          BASE_URL: ${{ secrets.GROKDESK_CRON_URL }}
+          CRON_SECRET: ${{ secrets.CRON_SECRET }}
+        run: |
+          if [ -z "$BASE_URL" ] || [ -z "$CRON_SECRET" ]; then
+            echo "Set GROKDESK_CRON_URL and CRON_SECRET repository secrets first."
+            exit 0
+          fi
+          curl --fail --silent --show-error --max-time 120 \
+            -H "Authorization: Bearer $CRON_SECRET" \
+            "${BASE_URL%/}/api/cron"

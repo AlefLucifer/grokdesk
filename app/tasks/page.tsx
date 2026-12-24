@@ -104,7 +104,7 @@ export default function TasksPage() {
       />
 
       <div className="mb-5 grid gap-2.5 sm:grid-cols-3">
-        <Info icon={CalendarClock} label={locale === "fa" ? "زمان‌بندی" : "Scheduler"} value="Vercel Cron · */15" hint={locale === "fa" ? "هر ۱۵ دقیقه اجرا می‌شود" : "wakes every 15 minutes"} />
+        <Info icon={CalendarClock} label={locale === "fa" ? "زمان‌بندی" : "Scheduler"} value={locale === "fa" ? "کرون ورکل · روزانه" : "Vercel Cron · daily"} hint={locale === "fa" ? "هابی: روزی یک‌بار · با کرون بیرونی هر ۱۵ دقیقه" : "Hobby runs once/day · external cron unlocks 15-min"} />
         <Info icon={Zap} label={locale === "fa" ? "فعال" : "Active"} value={String(activeCount)} hint={`${tasks.length} ${locale === "fa" ? "کل" : "total"}`} />
         <Info icon={Clock} label={locale === "fa" ? "خروجی" : "Output"} value="Workspace" hint="automations/*.md + Telegram" />
       </div>
@@ -190,7 +190,7 @@ export default function TasksPage() {
         <p>
           {locale === "fa"
             ? "vercel.json یک Cron روی /api/cron ثبت می‌کند که هر ۱۵ دقیقه اجراهای سررسیده را انجام می‌دهد. برای امنیت، CRON_SECRET را در ورسل تنظیم کنید. خروجی در فضای کاری و در صورت اتصال تلگرام به چت شما ارسال می‌شود."
-            : "vercel.json registers /api/cron every 15 minutes; due runs execute, write a markdown report to the workspace, and notify Telegram if a bot is connected. Set CRON_SECRET to lock the endpoint."}
+            : "vercel.json registers /api/cron daily (Hobby limit). For 15-minute runs point any external scheduler at /api/cron with the CRON_SECRET bearer token — the included GitHub Actions workflow does this. Due runs write a markdown report and notify Telegram if a bot is connected."}
         </p>
       </div>
 

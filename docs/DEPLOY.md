@@ -63,7 +63,7 @@ Settings → Deployment & runtime should show **Durable (Supabase)**.
 `vercel.json`:
 
 ```json
-{ "crons": [{ "path": "/api/cron", "schedule": "*/15 * * * *" }] }
+{ "crons": [{ "path": "/api/cron", "schedule": "0 6 * * *" }] }
 ```
 
 - Vercel sends `Authorization: Bearer $CRON_SECRET` automatically when the env var exists.
@@ -75,7 +75,12 @@ Settings → Deployment & runtime should show **Durable (Supabase)**.
 curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron
 ```
 
-If you self-host on a VPS, call the endpoint every 15 minutes with systemd/cron:
+**Hobby plan:** Vercel only allows one cron run per day, so `vercel.json` ships a daily schedule. For a 15-minute cadence use either:
+
+- the bundled GitHub Actions workflow `.github/workflows/grokdesk-cron.yml` — set repo secrets `GROKDESK_CRON_URL` (e.g. `https://grokdesk.vercel.app`) and `CRON_SECRET` (the same value as the Vercel env var), or
+- an external scheduler (cron-job.org, EasyCron) hitting `/api/cron` with `Authorization: Bearer $CRON_SECRET`.
+
+On a VPS, call the endpoint every 15 minutes with systemd/cron:
 
 ```cron
 */15 * * * * curl -fsS -H "Authorization: Bearer $CRON_SECRET" https://your-domain/api/cron >/dev/null
