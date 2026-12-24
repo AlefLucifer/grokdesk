@@ -5,6 +5,7 @@ import { usePathname, useRouter } from "next/navigation";
 import { useMemo, useState } from "react";
 import {
   Clapperboard,
+  Code2,
   FolderOpen,
   MessageSquare,
   PanelLeftClose,
@@ -13,6 +14,7 @@ import {
   Plus,
   Search,
   Settings,
+  Smartphone,
   Timer,
   Trash2,
   WandSparkles,
@@ -30,6 +32,8 @@ import { Logo } from "./brand";
 const NAV = [
   { href: "/", key: "chats", icon: MessageSquare },
   { href: "/studio", key: "studio", icon: Clapperboard },
+  { href: "/code", key: "code", icon: Code2 },
+  { href: "/build", key: "build", icon: Smartphone },
   { href: "/workspace", key: "workspace", icon: FolderOpen },
   { href: "/skills", key: "skills", icon: WandSparkles },
   { href: "/connectors", key: "connectors", icon: Plug },

@@ -1,4 +1,4 @@
-# GROKDESK
+# DARLI AI
 
 **A production-grade, multi-model AI workspace — chat, agents, code, media studio, real connectors, 24/7 automations — built to run on Vercel with your own million-token providers.**
 
@@ -15,13 +15,16 @@ One screen for frontier models, one toolbox for the agent, one place for everyth
 | Area | Capabilities |
 | --- | --- |
 | **Chat** | Streaming SSE/NDJSON, reasoning traces, markdown + syntax highlighting, attachments (images/text/code), voice input, read-aloud, edit/regenerate, branches per thread, search, pin, export/import, bilingual UI (EN/FA, full RTL), ⌘K command palette |
-| **Providers** | **FreeModel** (`freemodel.in/v1`) and **AnyModel** (`anymodel.in/v1`) out of the box, plus any OpenAI-compatible base URL. Live model catalog sync from `/v1/models`, per-provider enable/disable, encrypted keys, token accounting |
+| **Modes** | Chat · Agent · Deep Think · Web Search · **Deep Find** · **Google Search** · **Darli Code** — one dropdown that rewires tools, prompt and workspace |
+| **Darli Code** | Claude-Code-style workspace: file tree, editor, line diffs, plan checklist, terminal output, project ZIP, agent that reads/writes/verifies |
+| **Build** | Scaffold real mobile apps (Expo, Flutter, Capacitor, Kotlin Compose) and games (Canvas, Godot) with APK build paths and one-click project export |
+| **Providers** | **FreeModel** (`freemodel.in/v1`) and **AnyModel** (`anymodel.org/v1`) out of the box, plus any OpenAI-compatible base URL. Live model catalog sync from `/v1/models`, per-provider enable/disable, encrypted keys, token accounting |
 | **Agent** | Tool-calling loop (6 steps), visible plan, tool cards with arguments + results, workspace files, JS sandbox, URL fetch, web search, memory, image/video generation, connector tools, MCP tools |
 | **Coding** | Complete file creation, inline preview, HTML/SVG sandbox, download, copy, workspace editing |
-| **Studio** | Image generation by code (procedural SVG engine + native `IMAGE_MODEL` support) with PNG export; video generation as a 1280×720 canvas scene recorded to WebM in-browser |
+| **Studio** | **Native image + video** through any synced media model (per-kind model picker, automatic fallback), plus a code engine (SVG / canvas) with PNG + WebM export |
 | **Connectors** | GitHub, Vercel, Supabase, Telegram, Instagram, Notion, Linear, Figma — verified tokens, real API calls — plus **manual MCP servers** (Streamable HTTP, custom headers, tool discovery) |
 | **Automations** | Per-visitor scheduled agent runs on Vercel Cron, workspace reports, Telegram delivery, run history |
-| **Skills** | 11 built-in craft packs (web design, Tailwind, canvas video, SVG art, agent discipline, token economy, React, API integration, copy/SEO, MCP building, data viz), GitHub installer for `SKILL.md` skills, starter pack (Anthropic skills + community packs), per-skill toggle |
+| **Skills** | 15 built-in craft packs (web design, Tailwind, canvas video, SVG art, agent discipline, token economy, React, API integration, copy/SEO, MCP building, data viz, context economy, APK app/game factories, deep research), GitHub installer for `SKILL.md` skills, starter pack (Anthropic skills + curated community packs), per-skill toggle |
 | **Token economy** | Context compaction, tool-output pruning, stable system prefix, per-skill budget, live usage + savings dashboard, optional durable storage |
 | **Deploy** | Vercel-native (App Router, route handlers, cron), Supabase KV adapter, optional access gate, no database required to start |
 
@@ -72,11 +75,12 @@ A scripted version lives in `scripts/e2e.mjs` (see [Testing](#testing)).
    | `ACCESS_CODE` | public deploys | Optional shared secret; UI prompts once per browser |
    | `SUPABASE_URL` + `SUPABASE_SERVICE_ROLE_KEY` | recommended | Durable storage across cold starts |
    | `GITHUB_TOKEN` | optional | Higher GitHub limits, enables SKILL.md code search |
-   | `TAVILY_API_KEY` | optional | Agent web search |
-   | `IMAGE_MODEL` | optional | Route image generation through a native image model |
+   | `TAVILY_API_KEY` / `SERPER_API_KEY` / `GOOGLE_API_KEY` + `GOOGLE_CSE_ID` | optional | Grounded search (keyless DuckDuckGo fallback) |
+   | `IMAGE_MODEL` | optional | Fallback native image model when Studio has no selection |
+   | `VIDEO_MODEL` | optional | Fallback native video model |
 
 3. **Durable storage (optional but recommended):** create a Supabase project, run [`supabase/schema.sql`](supabase/schema.sql), then set the two Supabase envs. Without it, state lives in `/tmp` per instance — fine for a demo, not for production.
-4. **Cron:** `vercel.json` schedules `GET /api/cron` once a day (the Vercel Hobby limit). For 15-minute automation, enable the included GitHub Actions workflow (`GROKDESK_CRON_URL` + `CRON_SECRET` repo secrets) or point cron-job.org at `/api/cron` with the bearer token. Each tick runs up to 3 due schedules.
+4. **Cron:** `vercel.json` schedules `GET /api/cron` once a day (the Vercel Hobby limit). For 15-minute automation, enable the included GitHub Actions workflow (`DARLI_AI_CRON_URL` + `CRON_SECRET` repo secrets) or point cron-job.org at `/api/cron` with the bearer token. Each tick runs up to 3 due schedules.
 5. Deploy, open the URL, add your keys via Settings or env.
 
 > CLI alternative: `npm i -g vercel && vercel --prod`, then `vercel env add FREEMODEL_API_KEY`.
@@ -87,7 +91,7 @@ Full walkthrough incl. Supabase table, MCP setup and troubleshooting: [`docs/DEP
 
 ## Providers
 
-Both endpoints are OpenAI-compatible (`/chat/completions`, `/models`), so GrokDesk talks to them through one hardened client:
+Both endpoints are OpenAI-compatible (`/chat/completions`, `/models`), so Darli Ai talks to them through one hardened client:
 
 - streaming with incremental tool-call argument assembly
 - reasoning fields (`reasoning_content` / `reasoning` / `thinking`) surfaced as a collapsible trace
@@ -100,7 +104,9 @@ Keys are entered in **Settings → Providers** (stored encrypted server-side) or
 
 Proxying another gateway? Set the **Base URL** field on either provider (or add a new OpenAI-compatible provider by editing `PROVIDER_SEEDS` in `lib/providers/catalog.ts`).
 
-**Native images:** if your provider exposes `/images/generations`, set `IMAGE_MODEL`. Otherwise the studio and the `generate_image` tool fall back to the deterministic SVG engine, and the model can also hand-write SVG — the result is exportable as PNG.
+**Native media:** Studio lists only media models that actually came back from `/v1/models` (`kind: image` or `video`) and generates through `/images/generations` or the OpenAI-compatible `/videos` + `/videos/{id}` job routes. If the provider rejects the call, Darli falls back to the code engine (model-written SVG/HTML or the deterministic renderer) and tells you which path ran.
+
+**Search modes:** Google Programmable Search, Serper, Tavily, then keyless DuckDuckGo. Deep Find runs multiple query angles, reads the top pages, cross-checks and returns a cited brief. No search key is required to use the product.
 
 ---
 
@@ -114,7 +120,7 @@ Proxying another gateway? Set the **Base URL** field on either provider (or add 
 | `create_video` | Saves an HTML canvas scene that Studio records to WebM |
 | `run_javascript` | `node:vm` sandbox, 2s timeout, no network/fs, console capture |
 | `fetch_url` | Public URL → cleaned text, SSRF-guarded |
-| `web_search` | Tavily API (optional key) |
+| `web_search` / `deep_search` | Tavily → Serper → Google CSE → keyless DuckDuckGo; `deep_search` runs multiple query angles and reads top pages |
 | `remember` / `recall` | Durable per-visitor memory injected into future system prompts |
 | `github_api`, `vercel_api`, `supabase_api`, `telegram_api`, `instagram_api`, `notion_api`, `linear_graphql`, `figma_api` | Authenticated connector calls (generic + guarded) |
 | `mcp_<server>_<tool>` | One tool per discovered MCP tool, called with its own schema |
@@ -139,7 +145,9 @@ Tokens live encrypted (AES-256-GCM) in the server KV; the model only ever sees t
 | **Figma** | `GET /v1/me` | file tree, nodes, comments |
 | **MCP** | `initialize` → `tools/list` | any Model Context Protocol server, per-tool schemas, custom headers |
 
-**Adding MCP:** Connectors → *Add MCP server* → URL + optional headers JSON. GrokDesk performs the Streamable HTTP handshake, sends `notifications/initialized`, lists tools, stores tool names, and exposes each one to the agent. Private/loopback addresses are blocked (SSRF guard) unless `ALLOW_INSECURE_MCP=1` in development.
+**Skills that matter:** built-in Context Economy Pro, APK App Factory, APK Game Studio and Deep Research Operator ship enabled. The starter pack imports the first 8 skills from each curated repo: Anthropic skills, Matt Pocock's skills, Vercel agent skills, the 82-skill game-dev pack (including Game Loop), mobile app design, UX/UI design systems, the MCP servers playbook and context-engineering collections.
+
+**Adding MCP:** Connectors → *Add MCP server* → URL + optional headers JSON. Darli Ai performs the Streamable HTTP handshake, sends `notifications/initialized`, lists tools, stores tool names, and exposes each one to the agent. Private/loopback addresses are blocked (SSRF guard) unless `ALLOW_INSECURE_MCP=1` in development.
 
 OAuth-only services (e.g. Google Workspace) are intentionally not faked — use their token endpoints or an MCP server that wraps them.
 
@@ -149,12 +157,12 @@ OAuth-only services (e.g. Google Workspace) are intentionally not faked — use 
 
 Skills are instruction packs injected into the system prompt (budgeted at ~7k tokens total).
 
-Built-in: **Arena-grade Web Design**, **Tailwind v4 Craft**, **Video by Code**, **Generative Image Art**, **Agent Operating Discipline**, **Token Economy**, **React/Next Architecture**, **Connector Playbook**, **Conversion Copy & SEO**, **MCP Server Builder**, **Data Visualization**.
+Built-in: **Arena-grade Web Design**, **Tailwind v4 Craft**, **Video by Code**, **Generative Image Art**, **Agent Operating Discipline**, **Token Economy**, **React/Next Architecture**, **Connector Playbook**, **Conversion Copy & SEO**, **MCP Server Builder**, **Data Visualization**, **Context Economy Pro**, **APK App Factory**, **APK Game Studio**, **Deep Research Operator**.
 
 - Toggle per skill — the header shows the live token cost of enabled skills.
 - **Install from GitHub**: repo or `SKILL.md` URL. Parses Agent Skills frontmatter; installs up to 8 skill files; falls back to the README as a repo playbook.
 - **Discover**: real GitHub code search for `filename:SKILL.md`, enriched with stars, one-click install.
-- **Starter pack**: installs Anthropic's skills, community skill packs and the MCP servers playbook in one call (~7s).
+- **Starter pack**: installs Anthropic's skills, curated community packs, the MCP servers playbook and UX/UI design systems in one call (~20s; up to 8 `SKILL.md` files per repo).
 
 ---
 

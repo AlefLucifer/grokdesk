@@ -26,16 +26,17 @@ export function Logo({ className, mark = false }: { className?: string; mark?: b
               </linearGradient>
             </defs>
             <path
-              d="M12 3.2a8.8 8.8 0 1 0 8.4 11.4h-6.7a1.6 1.6 0 0 1 0-3.2h8.1c.4 0 .7.4.6.8A11.4 11.4 0 1 1 12 .8c2.9 0 5.5 1.1 7.5 2.9a1.6 1.6 0 0 1-2.1 2.4A8.2 8.2 0 0 0 12 3.2Z"
+              d="M6.1 2.6h5.9c5.2 0 8.9 3.8 8.9 9.4s-3.7 9.4-8.9 9.4H6.1a1.4 1.4 0 0 1-1.4-1.4V4a1.4 1.4 0 0 1 1.4-1.4Zm3.5 3.7v11.4h2.2c3 0 4.8-2.2 4.8-5.7s-1.8-5.7-4.8-5.7H9.6Z"
               fill="url(#lg)"
             />
+            <path d="M16.9 6.4l2.9 2.9-2.9 2.9" fill="none" stroke="#a5f3fc" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" opacity=".85" />
           </svg>
         </div>
       </div>
       {!mark && (
         <div className="flex min-w-0 flex-col leading-none">
-          <span className="text-[13px] font-semibold tracking-[0.14em] text-ink-100">GROKDESK</span>
-          <span className="mt-1 text-[9px] tracking-[0.18em] text-ink-400">AI WORKSPACE</span>
+          <span className="text-[13.5px] font-semibold tracking-[0.12em] text-ink-100">DARLI <span className="text-violet-300">AI</span></span>
+          <span className="mt-1 text-[8.5px] tracking-[0.2em] text-ink-400">ONE MIND. EVERY MODEL.</span>
         </div>
       )}
     </div>

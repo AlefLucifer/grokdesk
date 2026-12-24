@@ -59,7 +59,7 @@ export default function SettingsPage() {
   const providers = useMemo(() => providerData?.providers ?? [], [providerData]);
 
   const exportChats = () => {
-    downloadBlob(`grokdesk-chats-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ version: 1, threads }, null, 2), "application/json");
+    downloadBlob(`darli-ai-chats-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ version: 1, threads }, null, 2), "application/json");
     toast(t("exported") || "Exported", "success");
   };
 

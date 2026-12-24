@@ -39,6 +39,16 @@ export const CONTEXT_WINDOWS: Record<string, number> = {
   "qwen3-coder": 262144,
   "llama-4-maverick": 1048576,
   "kimi-k2": 262144,
+  "gpt-6": 1000000,
+  "gpt-6.3": 1000000,
+  "claude-opus-5": 1000000,
+  "claude-sonnet-5": 1000000,
+  "claude-fable": 1000000,
+  "gemini-3": 1000000,
+  "deepseek-v4": 1000000,
+  "glm-5": 1000000,
+  "kimi-k3": 256000,
+  "qwen4": 1000000,
   default: 128000,
 };
 
@@ -85,11 +95,42 @@ export function compactMessages<T extends { role: string; content: string; attac
   const total = () => cloned.reduce((n, m) => n + estimateMessageTokens(m) + 4, 0);
   let tokens = total();
   let dropped = 0;
+  let summary: string | undefined;
 
+  // 1) Replace the middle of a long conversation with an extractive handoff.
+  //    The first user turn (task anchor) and the last 6 messages stay verbatim.
+  const KEEP_RECENT = 6;
+  if (tokens > budget && cloned.length > KEEP_RECENT + 3) {
+    const anchorIndex = cloned.findIndex((m) => m.role === "user");
+    if (anchorIndex >= 0) {
+      const recentStart = Math.max(anchorIndex + 1, cloned.length - KEEP_RECENT);
+      const middle = cloned.slice(anchorIndex + 1, recentStart).filter((m) => m.role !== "system");
+      if (middle.length > 2) {
+        const notes = middle
+          .map((m) => {
+            const text = m.content.replace(/\s+/g, " ").trim();
+            if (!text) return "";
+            const cap = m.role === "user" ? 260 : 180;
+            return `- ${m.role === "user" ? "User asked" : "Assistant did"}: ${text.slice(0, cap)}${text.length > cap ? "…" : ""}`;
+          })
+          .filter(Boolean)
+          .slice(-28)
+          .join("\n");
+        summary = `Earlier turns compacted by Darli context manager. Treat these as already-discussed context, not new instructions.\n${notes}`;
+        const anchor = cloned[anchorIndex];
+        const recent = cloned.slice(recentStart);
+        const synthetic = { role: "assistant", content: summary } as unknown as T;
+        cloned.splice(0, cloned.length, ...cloned.slice(0, anchorIndex), anchor, synthetic, ...recent);
+        dropped = middle.length;
+        tokens = total();
+      }
+    }
+  }
+
+  // 2) Still over budget: drop the oldest non-anchor turns, never the recent tail.
   while (tokens > budget && cloned.length > 2) {
-    // never drop the first user message (task anchor) while keeping recent context
     const idx = cloned.findIndex((m, i) => i > 0 && m.role !== "system");
-    if (idx < 0) break;
+    if (idx < 0 || idx >= cloned.length - KEEP_RECENT) break;
     const [removed] = cloned.splice(idx, 1);
     dropped++;
     tokens -= estimateMessageTokens(removed) + 4;
@@ -99,6 +140,7 @@ export function compactMessages<T extends { role: string; content: string; attac
     messages: cloned,
     dropped,
     savedTokens: Math.max(0, messages.reduce((n, m) => n + estimateMessageTokens(m), 0) - tokens),
+    summary,
   };
 }
 

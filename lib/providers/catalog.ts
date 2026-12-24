@@ -23,11 +23,11 @@ export const PROVIDER_SEEDS: ProviderSeed[] = [
   {
     id: "anymodel",
     name: "AnyModel",
-    baseUrl: "https://anymodel.in/v1",
+    baseUrl: "https://anymodel.org/v1",
     kind: "openai",
     envKey: "ANYMODEL_API_KEY",
     envBase: "ANYMODEL_BASE_URL",
-    note: "Second token pool · automatic failover",
+    note: "GPT, Claude, Gemini, media + failover on one key",
   },
   {
     id: "demo",
@@ -39,40 +39,51 @@ export const PROVIDER_SEEDS: ProviderSeed[] = [
 ];
 
 export const FALLBACK_MODELS: ModelInfo[] = [
-  { id: "gpt-5", label: "GPT-5", context: 400000, vision: true, tools: true, reasoning: true },
-  { id: "gpt-5-mini", label: "GPT-5 mini", context: 400000, vision: true, tools: true },
-  { id: "gpt-4.1", label: "GPT-4.1", context: 1000000, vision: true, tools: true },
-  { id: "gpt-4o", label: "GPT-4o", context: 128000, vision: true, tools: true },
-  { id: "claude-sonnet-4.5", label: "Claude Sonnet 4.5", context: 200000, vision: true, tools: true, reasoning: true },
-  { id: "claude-opus-4.1", label: "Claude Opus 4.1", context: 200000, vision: true, tools: true, reasoning: true },
-  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", context: 1048576, vision: true, tools: true, reasoning: true },
-  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", context: 1048576, vision: true, tools: true },
-  { id: "deepseek-chat", label: "DeepSeek V3", context: 131072, tools: true },
-  { id: "deepseek-r1", label: "DeepSeek R1", context: 131072, reasoning: true },
-  { id: "qwen3-coder", label: "Qwen3 Coder", context: 262144, tools: true },
+  { id: "gpt-6.3", label: "GPT-6.3", context: 1000000, vision: true, tools: true, reasoning: true },
+  { id: "claude-opus-5", label: "Claude Opus 5", context: 1000000, vision: true, tools: true, reasoning: true },
+  { id: "claude-sonnet-5", label: "Claude Sonnet 5", context: 1000000, vision: true, tools: true, reasoning: true },
+  { id: "gemini-3-pro", label: "Gemini 3 Pro", context: 1000000, vision: true, tools: true, reasoning: true },
+  { id: "deepseek-v4", label: "DeepSeek V4", context: 1000000, tools: true, reasoning: true },
+  { id: "glm-5", label: "GLM-5", context: 1000000, tools: true, reasoning: true },
   { id: "grok-4", label: "Grok 4", context: 256000, vision: true, tools: true, reasoning: true },
-  { id: "llama-4-maverick", label: "Llama 4 Maverick", context: 1048576, vision: true, tools: true },
-  { id: "kimi-k2", label: "Kimi K2", context: 262144, tools: true },
+  { id: "kimi-k3", label: "Kimi K3", context: 256000, tools: true, reasoning: true },
+  { id: "qwen4-max", label: "Qwen4 Max", context: 1000000, tools: true, reasoning: true },
 ];
+
+const IMAGE_RE = /(^|[/_-])(flux|sdxl|stable-diffusion|seedream|recraft|ideogram|imagen|dall-e|gpt-image|midjourney|image|kolors|hidream|qwen-image|z-image)([/_.-]|$)/i;
+const VIDEO_RE = /(^|[/_-])(veo|sora|kling|runway|luma|pika|hailuo|minimax|seedance|wan|ltx|vidu|hunyuan-video|grok-imagine-video|video)([/_.-]|$)/i;
 
 const HEURISTICS: [RegExp, Partial<ModelInfo>][] = [
-  [/gpt-5|o3|o4|claude.*(opus|sonnet)|gemini.*pro|grok-4|deepseek-r/, { reasoning: true }],
-  [/vision|gpt-4o|gpt-5|claude|gemini|grok|llama-4|qwen.*vl/i, { vision: true }],
-  [/coder|codestral|qwen|deepseek|llama|mistral|gpt|claude|gemini/i, { tools: true }],
-  [/embed|whisper|tts|dall|image|stable|flux|sora|veo|rerank/i, { tools: false }],
+  [/gpt-5|o3|o4|claude.*(opus|sonnet)|gemini.*pro|grok-4|deepseek-r|thinking|reason/i, { reasoning: true }],
+  [/vision|gpt-4o|gpt-5|claude|gemini|grok|llama-4|qwen.*vl|terra/i, { vision: true }],
+  [/coder|codestral|qwen|deepseek|llama|mistral|gpt|claude|gemini|glm|kimi/i, { tools: true }],
 ];
 
-export function enrichModel(id: string): ModelInfo {
+export function modelKind(id: string, raw?: unknown): ModelInfo["kind"] {
+  const k = typeof raw === "string" ? raw.toLowerCase() : "";
+  if (/video/.test(k)) return "video";
+  if (/image|img|diffusion|media/.test(k)) return "image";
+  if (/audio|tts|speech|voice/.test(k)) return "audio";
+  if (/llm|text|chat|language|vision|multimodal/.test(k)) return "chat";
+  if (VIDEO_RE.test(id)) return "video";
+  if (IMAGE_RE.test(id)) return "image";
+  return "chat";
+}
+
+export function enrichModel(id: string, rawKind?: unknown): ModelInfo {
   const lower = id.toLowerCase();
+  const kind = modelKind(id, rawKind);
   const base: ModelInfo = {
     id,
     label: prettyModelName(id),
     context: guessContext(lower),
-    tools: true,
-    vision: /vision|gpt-4o|gpt-5|claude|gemini|grok|llama-4/i.test(lower),
+    tools: kind === "chat",
+    vision: kind === "chat" && /vision|gpt-4o|gpt-5|claude|gemini|grok|llama-4|terra/i.test(lower),
+    kind,
   };
+  if (kind !== "chat") return { ...base, reasoning: false, tools: false };
   if (/embed|whisper|tts|rerank|moderation/i.test(lower)) {
-    return { ...base, kind: "chat", tools: false, vision: false };
+    return { ...base, tools: false, vision: false };
   }
   for (const [re, patch] of HEURISTICS) if (re.test(lower)) Object.assign(base, patch);
   return base;
@@ -120,8 +131,11 @@ export function normalizeModels(raw: unknown): ModelInfo[] {
     seen.add(id);
     const e = entry as Record<string, unknown>;
     const ctx =
-      Number(e?.context_length) || Number(e?.context_window) || Number(e?.max_context_length) || undefined;
-    out.push({ ...enrichModel(id), context: ctx || enrichModel(id).context });
+      Number(e?.context_length) || Number(e?.context_window) || Number(e?.max_context_length) || Number(e?.context) || undefined;
+    const rawKind = e?.kind ?? e?.type ?? e?.modality ?? (e?.capabilities as { kind?: unknown } | undefined)?.kind;
+    const base = enrichModel(id, rawKind);
+    const kind = modelKind(id, rawKind);
+    out.push({ ...base, kind, tools: kind === "chat" ? base.tools : false, context: ctx || base.context });
   }
   return out.sort((a, b) => a.id.localeCompare(b.id));
 }
@@ -130,16 +144,17 @@ export function publicProvider(
   seed: ProviderSeed,
   opts: { apiKey?: string; models?: ModelInfo[]; enabled?: boolean; baseUrl?: string; lastError?: string; synced?: number }
 ): ProviderInfo {
+  const hasKey = seed.kind === "demo" ? true : Boolean(opts.apiKey);
   return {
     id: seed.id,
     name: seed.name,
     baseUrl: opts.baseUrl || seed.baseUrl,
     kind: seed.kind,
     enabled: opts.enabled ?? true,
-    hasKey: seed.kind === "demo" ? true : Boolean(opts.apiKey),
+    hasKey,
     envKey: Boolean(seed.envKey && process.env[seed.envKey]),
     note: seed.note,
-    models: opts.models?.length ? opts.models : seed.kind === "demo" ? FALLBACK_MODELS.slice(0, 6) : FALLBACK_MODELS,
+    models: hasKey ? (opts.models?.length ? opts.models : seed.kind === "demo" ? FALLBACK_MODELS.slice(0, 6) : []) : [],
     modelsSyncedAt: opts.synced,
     lastError: opts.lastError ?? null,
   };

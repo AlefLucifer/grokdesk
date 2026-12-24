@@ -1,13 +1,15 @@
 "use client";
 
 import { useCallback, useEffect, useRef, useState } from "react";
-import { ArrowUp, Mic, MicOff, Paperclip, Square, Sparkles, X, FileText } from "lucide-react";
+import { ArrowUp, Mic, MicOff, Paperclip, Square, X, FileText } from "lucide-react";
 import type { Attachment } from "@/lib/types";
 import { useI18n } from "@/lib/i18n";
 import { usePrefs } from "@/lib/client/store";
 import { cn, formatBytes, IMAGE_EXT, TEXT_EXT, extOf, uid } from "@/lib/utils";
 import { estimateTokens } from "@/lib/tokens";
 import { ModelPicker } from "./model-picker";
+import { ModePicker } from "./mode-picker";
+import type { Mode } from "@/lib/types";
 import { useToast } from "./toast";
 
 const MAX_TEXT = 180_000;
@@ -34,7 +36,8 @@ export function Composer({
   onAttachmentsChange: (a: Attachment[]) => void;
 }) {
   const { t, locale } = useI18n();
-  const { providerId, model, agentMode, set } = usePrefs();
+  const { providerId, model, agentMode, mode: storedMode, set } = usePrefs();
+  const mode: Mode = storedMode ?? (agentMode ? "agent" : "chat");
   const toast = useToast();
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
@@ -196,7 +199,21 @@ export function Composer({
             }
           }}
           rows={1}
-          placeholder={agentMode ? t("placeholderAgent") : t("placeholder")}
+          placeholder={
+            mode === "agent"
+              ? t("placeholderAgent")
+              : mode === "chat"
+                ? t("placeholder")
+                : mode === "think"
+                  ? locale === "fa" ? "یک مسئلهٔ سخت را مطرح کنید — گزینه‌ها و ریسک‌ها را می‌سنجم…" : "Pose a hard problem — I'll weigh options and risks…"
+                  : mode === "deep"
+                    ? locale === "fa" ? "چه چیزی را عمیق پژوهش کنم؟ چند منبع را می‌خوانم و مستند می‌نویسم…" : "What should I research deeply? I'll read multiple sources and cite them…"
+                    : mode === "google"
+                      ? locale === "fa" ? "جست‌وجوی گوگل برای چه چیزی؟" : "What should I find on Google?"
+                      : mode === "code"
+                        ? locale === "fa" ? "چه چیزی بسازم یا درست کنم؟" : "What should I build or fix?"
+                        : locale === "fa" ? "از وب زنده چه می‌خواهید بدانید؟" : "What do you need from the live web?"
+          }
           className="block max-h-[220px] w-full resize-none bg-transparent px-4 pb-1 pt-3.5 text-[14px] leading-relaxed text-ink-100 outline-none placeholder:text-ink-400/80"
         />
 
@@ -220,22 +237,7 @@ export function Composer({
             <Paperclip className="size-4" />
           </button>
 
-          <button
-            onClick={() => set({ agentMode: !agentMode })}
-            className={cn(
-              "flex items-center gap-1.5 rounded-lg px-2 py-1.5 text-[11px] font-medium transition-all",
-              agentMode
-                ? "border border-violet-400/30 bg-violet-500/15 text-violet-200"
-                : "border border-transparent text-ink-400 hover:bg-white/[0.05] hover:text-ink-200"
-            )}
-            title={agentMode ? t("agentOn") : t("agentOff")}
-          >
-            <Sparkles className={cn("size-3.5", agentMode && "text-violet-300")} />
-            {t("agentMode")}
-            <span className={cn("ms-0.5 h-3 w-5 rounded-full p-0.5 transition-colors", agentMode ? "bg-violet-500/70" : "bg-white/10")}>
-              <span className={cn("block size-2 rounded-full bg-white transition-transform", agentMode && "translate-x-2 rtl:-translate-x-2")} />
-            </span>
-          </button>
+          <ModePicker />
 
           <ModelPicker
             providerId={providerId}

@@ -103,7 +103,7 @@ export function CodeBlock({ code, language = "text" }: { code: string; language?
             {copied ? "Copied" : "Copy"}
           </button>
           <button
-            onClick={() => downloadBlob(`grokdesk-${Date.now()}.${ext}`, code, "text/plain")}
+            onClick={() => downloadBlob(`darli-ai-${Date.now()}.${ext}`, code, "text/plain")}
             className="rounded p-1 text-ink-300 hover:bg-white/10 hover:text-ink-100"
             aria-label="Download"
           >

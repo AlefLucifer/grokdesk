@@ -2,6 +2,10 @@ export type Role = "user" | "assistant" | "system" | "tool";
 
 export type ProviderKind = "openai" | "demo";
 
+export type Mode = "chat" | "agent" | "think" | "search" | "deep" | "google" | "code";
+
+export type ModelKind = "chat" | "image" | "video" | "audio";
+
 export interface ModelInfo {
   id: string;
   label?: string;
@@ -9,7 +13,8 @@ export interface ModelInfo {
   vision?: boolean;
   tools?: boolean;
   reasoning?: boolean;
-  kind?: "chat" | "image" | "video" | "audio";
+  kind?: ModelKind;
+  pricing?: number;
 }
 
 export interface ProviderInfo {
@@ -83,6 +88,7 @@ export interface Thread {
   providerId: string;
   model: string;
   agentMode: boolean;
+  mode?: Mode;
   pinned?: boolean;
   folder?: string;
 }
@@ -179,7 +185,7 @@ export interface UsageEvent {
 }
 
 export type StreamEvent =
-  | { type: "start"; model: string; providerId: string; step?: number }
+  | { type: "start"; model: string; providerId: string; step?: number; mode?: Mode }
   | { type: "reasoning"; delta: string }
   | { type: "text"; delta: string }
   | { type: "tool_start"; call: ToolCall; step: number }
@@ -199,6 +205,7 @@ export interface ChatRequest {
   temperature?: number;
   maxTokens?: number;
   agentMode?: boolean;
+  mode?: Mode;
   skillIds?: string[];
   threadId?: string;
 }

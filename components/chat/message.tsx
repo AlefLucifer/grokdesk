@@ -106,7 +106,7 @@ export function MessageView({
       </div>
       <div className="min-w-0 flex-1">
         <div className="mb-1.5 flex flex-wrap items-center gap-2 text-[11px] text-ink-400">
-          <span className="font-medium tracking-[0.1em] text-ink-300">GROKDESK</span>
+          <span className="font-medium tracking-[0.1em] text-ink-300">DARLI AI</span>
           {message.model && (
             <span className="rounded-md border border-white/[0.07] bg-white/[0.03] px-1.5 py-0.5 font-mono text-[9.5px] text-ink-300">
               {message.model}

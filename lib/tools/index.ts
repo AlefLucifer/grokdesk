@@ -18,6 +18,7 @@ import { generateImage as providerImage } from "@/lib/providers/client";
 import { proceduralSvg } from "./art";
 import { pruneToolOutput } from "@/lib/tokens";
 import { langFromPath, truncate } from "@/lib/utils";
+import { deepSearch, formatSearchResponse, searchWeb } from "@/lib/search";
 
 export interface ToolContext {
   sid: string;
@@ -80,8 +81,12 @@ const builtinSchemas: ToolSchema[] = [
     type: "function",
     function: {
       name: "read_file",
-      description: "Read a workspace file (text, SVG, HTML). Use before editing.",
-      parameters: req({ path: { type: "string" } }, ["path"]),
+      description:
+        "Read a workspace file, optionally a line range. Use the smallest slice you need — reading a whole large file wastes context.",
+      parameters: req(
+        { path: { type: "string" }, startLine: { type: "number" }, endLine: { type: "number" } },
+        ["path"]
+      ),
     },
   },
   {
@@ -154,8 +159,33 @@ const builtinSchemas: ToolSchema[] = [
     type: "function",
     function: {
       name: "web_search",
-      description: "Web search via Tavily (requires TAVILY_API_KEY). Returns titles, URLs and snippets.",
+      description:
+        "Search the live web. Works with Google CSE, Serper, Tavily, or keyless DuckDuckGo (automatic fallback). Returns titles, URLs and snippets.",
+      parameters: req(
+        {
+          query: { type: "string" },
+          count: { type: "number" },
+          engine: { type: "string", enum: ["auto", "google", "serper", "tavily", "ddg"] },
+        },
+        ["query"]
+      ),
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "google_search",
+      description: "Google-grounded search (Programmable Search / Serper). Use in Google Search mode and always cite the returned URLs.",
       parameters: req({ query: { type: "string" }, count: { type: "number" } }, ["query"]),
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: "deep_search",
+      description:
+        "Multi-query deep research: searches several angles, deduplicates sources, reads the top pages and returns extracted evidence. Use for Deep Find mode.",
+      parameters: req({ query: { type: "string" }, maxPages: { type: "number" } }, ["query"]),
     },
   },
   {
@@ -272,7 +302,15 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
       if (file.content.startsWith("data:")) {
         return { content: `[binary image data URL, ${file.size} bytes] Use its workspace preview instead.` };
       }
-      return { content: `# ${file.path}\n\n${file.content.slice(0, 30000)}${file.content.length > 30000 ? "\n…[truncated]" : ""}` };
+      const allLines = file.content.split("\n");
+      const start = Math.max(1, Number(args.startLine) || 1);
+      const end = Math.min(allLines.length, Number(args.endLine) || allLines.length);
+      if (start > 1 || end < allLines.length) {
+        const slice = allLines.slice(start - 1, end).join("\n");
+        return { content: `# ${file.path} · lines ${start}-${end} of ${allLines.length}\n\n${slice}` };
+      }
+      const max = Number(args.maxChars) || 24000;
+      return { content: `# ${file.path}\n\n${file.content.slice(0, max)}${file.content.length > max ? `\n…[truncated at ${max} chars — request a line range]` : ""}` };
     }
     case "write_file": {
       const path = normalizePath(String(args.path ?? ""));
@@ -383,7 +421,7 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
       try {
         const safe = await assertPublicUrl(url, process.env.ALLOW_INSECURE_FETCH === "1");
         const res = await fetch(safe, {
-          headers: { "User-Agent": "GrokDesk/1.0", Accept: "text/html,application/json,text/plain,*/*" },
+          headers: { "User-Agent": "Darli Ai/1.0", Accept: "text/html,application/json,text/plain,*/*" },
           signal: AbortSignal.timeout(20000),
           cache: "no-store",
         });
@@ -397,29 +435,40 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
       }
     }
     case "web_search": {
-      const key = process.env.TAVILY_API_KEY;
-      if (!key) return { content: "web_search is not configured. Set TAVILY_API_KEY, or use fetch_url for a known URL." };
       try {
-        const res = await fetch("https://api.tavily.com/search", {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            api_key: key,
-            query: String(args.query ?? ""),
-            max_results: Math.min(10, Number(args.count) || 5),
-            search_depth: "advanced",
-            include_answer: true,
-          }),
-          signal: AbortSignal.timeout(25000),
+        const found = await searchWeb({
+          query: String(args.query ?? ""),
+          count: Number(args.count) || 6,
+          engine: String(args.engine || "auto"),
         });
-        if (!res.ok) return { content: `Search failed (${res.status}).` };
-        const data = (await res.json()) as { answer?: string; results?: { title: string; url: string; content: string }[] };
-        const lines = (data.results || [])
-          .map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${truncate(r.content, 320)}`)
-          .join("\n\n");
-        return { content: `${data.answer ? `Summary: ${data.answer}\n\n` : ""}${lines || "No results."}` };
+        return { content: formatSearchResponse(found), meta: { engine: found.engine, sources: found.results.map((r) => r.url).slice(0, 8) } };
       } catch (err) {
         return { content: `Search failed: ${(err as Error).message}` };
+      }
+    }
+    case "google_search": {
+      try {
+        const found = await searchWeb({ query: String(args.query ?? ""), count: Number(args.count) || 6, engine: "google" });
+        return { content: formatSearchResponse(found), meta: { engine: found.engine } };
+      } catch (err) {
+        return { content: `Google search failed: ${(err as Error).message}` };
+      }
+    }
+    case "deep_search": {
+      try {
+        const digest = await deepSearch({ query: String(args.query ?? ""), maxPages: Number(args.maxPages) || 3 });
+        const results = digest.results
+          .map((r, i) => `${i + 1}. ${r.title}\n   ${r.url}\n   ${truncate(r.snippet, 220)}`)
+          .join("\n\n");
+        const pages = digest.pages
+          .map((page, i) => `### Source ${i + 1}: ${page.title}\n${page.url}\n${truncate(page.text, 3400)}`)
+          .join("\n\n");
+        return {
+          content: `Queries: ${digest.queries.join(" | ")}\nEngines: ${digest.engines.join(", ") || "none"}\n\n## Results\n${results || "No results."}\n\n## Extracted evidence\n${pages || "No page could be read — rely on the snippets and say so."}`,
+          meta: { sources: digest.results.map((r) => r.url).slice(0, 12) },
+        };
+      } catch (err) {
+        return { content: `Deep search failed: ${(err as Error).message}` };
       }
     }
     case "remember": {

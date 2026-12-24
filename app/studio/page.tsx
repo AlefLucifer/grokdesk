@@ -1,9 +1,13 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import {
+  AlertTriangle,
   Clapperboard,
+  Cpu,
   Download,
+  ExternalLink,
   Image as ImageIcon,
   Loader2,
   Play,
@@ -17,6 +21,8 @@ import {
 import { useI18n } from "@/lib/i18n";
 import { usePrefs } from "@/lib/client/store";
 import { api } from "@/lib/client/api";
+import { useResource } from "@/lib/client/hooks";
+import type { ProviderInfo } from "@/lib/types";
 import { useToast } from "@/components/toast";
 import { PageHeader, PageShell } from "@/components/page-header";
 import { ModelPicker } from "@/components/model-picker";
@@ -36,6 +42,11 @@ export default function StudioPage() {
   const [note, setNote] = useState("");
   const [busy, setBusy] = useState(false);
   const [showCode, setShowCode] = useState(false);
+  const [source, setSource] = useState<"model" | "code">("model");
+  const [mediaProviderId, setMediaProviderId] = useState("");
+  const [mediaModel, setMediaModel] = useState("");
+  const [mediaUrl, setMediaUrl] = useState("");
+  const [native, setNative] = useState(false);
   const [recording, setRecording] = useState(false);
   const [elapsed, setElapsed] = useState(0);
   const iframeRef = useRef<HTMLIFrameElement>(null);
@@ -43,13 +54,25 @@ export default function StudioPage() {
   const timerRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const chunksRef = useRef<Blob[]>([]);
   const autoStopRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const { data: providerData, refresh: refreshProviders } = useResource<{ providers: ProviderInfo[] }>("/api/providers");
+  const mediaModels = useMemo(
+    () =>
+      (providerData?.providers ?? [])
+        .filter((p) => p.id !== "demo" && p.hasKey && p.enabled)
+        .flatMap((p) => p.models.filter((m) => (m.kind ?? "chat") === tab).map((m) => ({ provider: p, model: m }))),
+    [providerData, tab]
+  );
+  const nativeVideoUrl = tab === "video" && native && mediaUrl ? mediaUrl : "";
+  const nativeImageUrl = tab === "image" && native && mediaUrl ? mediaUrl : "";
 
   const imageSrc = useMemo(() => {
+    if (nativeImageUrl) return nativeImageUrl;
     if (!appliedCode) return "";
     if (appliedCode.startsWith("data:image/")) return appliedCode;
+    if (/^https?:\/\//.test(appliedCode)) return appliedCode;
     if (appliedCode.trim().startsWith("<svg")) return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(appliedCode)}`;
     return "";
-  }, [appliedCode]);
+  }, [appliedCode, nativeImageUrl]);
 
   useEffect(() => {
     return () => {
@@ -64,14 +87,33 @@ export default function StudioPage() {
     setBusy(true);
     setNote("");
     try {
-      const data = await api<{ code: string; engine: string; note?: string }>("/api/studio", {
+      const data = await api<{
+        code: string;
+        url?: string;
+        engine: string;
+        note?: string;
+        native?: boolean;
+        mediaKind?: string;
+      }>("/api/studio", {
         method: "POST",
-        body: JSON.stringify({ kind: tab, prompt, providerId, model, aspect }),
+        body: JSON.stringify({
+          kind: tab,
+          prompt,
+          providerId,
+          model,
+          aspect,
+          engine: source,
+          mediaProviderId: mediaProviderId || undefined,
+          mediaModel: mediaModel || undefined,
+        }),
       });
-      setCode(data.code);
-      setAppliedCode(data.code);
+      setCode(data.code || "");
+      setAppliedCode(data.code || "");
+      setMediaUrl(data.url || (data.code.startsWith("data:image/") || data.code.startsWith("data:video/") ? data.code : "") || "");
+      setNative(Boolean(data.native));
       setEngine(data.engine);
       setNote(data.note || "");
+      void refreshProviders();
       toast(locale === "fa" ? "ساخته شد" : "Generated", "success");
     } catch (err) {
       toast((err as Error).message, "error");
@@ -81,11 +123,19 @@ export default function StudioPage() {
   };
 
   const saveToWorkspace = async () => {
-    if (!appliedCode) return;
-    const ext = tab === "image" ? (appliedCode.startsWith("data:image/") ? "png" : "svg") : "html";
+    if (!appliedCode && !mediaUrl) return;
     const slug = prompt.trim().slice(0, 32).replace(/[^a-zA-Z0-9\u0600-\u06FF]+/g, "-").replace(/^-|-$/g, "") || tab;
-    const path = `studio/${slug}-${Date.now().toString(36)}.${ext}`;
+    const stamp = Date.now().toString(36);
     try {
+      if (nativeVideoUrl || (native && mediaUrl && !appliedCode)) {
+        const path = `studio/${slug}-${stamp}.md`;
+        const manifest = `# ${prompt.slice(0, 120)}\n\n- Kind: ${tab}\n- Engine: ${engine}\n- Native: yes\n- Provider URL: ${mediaUrl}\n- Created: ${new Date().toISOString()}\n\n> This is a hosted media link. Download the file from the preview to keep a permanent copy.\n`;
+        await api("/api/workspace", { method: "POST", body: JSON.stringify({ path, content: manifest, kind: "text" }) });
+        toast(`${t("saved")} · ${path}`, "success");
+        return;
+      }
+      const ext = tab === "image" ? (appliedCode.startsWith("data:image/") ? "png" : "svg") : native ? "mp4" : "html";
+      const path = `studio/${slug}-${stamp}.${ext}`;
       await api("/api/workspace", {
         method: "POST",
         body: JSON.stringify({ path, content: appliedCode, kind: tab === "image" ? (ext === "png" ? "image" : "svg") : "html" }),
@@ -118,7 +168,7 @@ export default function StudioPage() {
         const url = URL.createObjectURL(blob);
         const a = document.createElement("a");
         a.href = url;
-        a.download = `grokdesk-${Date.now()}.png`;
+        a.download = `darli-${Date.now()}.png`;
         a.click();
         setTimeout(() => URL.revokeObjectURL(url), 1500);
       }, "image/png");
@@ -150,7 +200,7 @@ export default function StudioPage() {
       const url = URL.createObjectURL(blob);
       const a = document.createElement("a");
       a.href = url;
-      a.download = `grokdesk-${Date.now()}.webm`;
+      a.download = `darli-${Date.now()}.webm`;
       a.click();
       setTimeout(() => URL.revokeObjectURL(url), 2000);
       setRecording(false);
@@ -173,8 +223,12 @@ export default function StudioPage() {
   };
 
   const downloadCode = () => {
+    if (nativeVideoUrl || (native && mediaUrl && !appliedCode)) {
+      window.open(mediaUrl, "_blank", "noopener,noreferrer");
+      return;
+    }
     if (!appliedCode) return;
-    downloadBlob(`grokdesk-${Date.now()}.${tab === "image" ? "svg" : "html"}`, appliedCode, "text/plain");
+    downloadBlob(`darli-${Date.now()}.${tab === "image" ? (appliedCode.startsWith("data:image/") ? "png" : "svg") : "html"}`, appliedCode, "text/plain");
   };
 
   return (
@@ -184,9 +238,11 @@ export default function StudioPage() {
         title={t("studioTitle")}
         subtitle={t("studioSub")}
         actions={
-          <div className="flex items-center gap-2">
-            <ModelPicker providerId={providerId} model={model} onChange={(p, m) => set({ providerId: p, model: m })} align="end" />
-          </div>
+          source === "code" ? (
+            <div className="flex items-center gap-2">
+              <ModelPicker providerId={providerId} model={model} onChange={(p, m) => set({ providerId: p, model: m })} align="end" />
+            </div>
+          ) : undefined
         }
       />
 
@@ -197,6 +253,11 @@ export default function StudioPage() {
             setCode("");
             setAppliedCode("");
             setEngine("");
+            setMediaUrl("");
+            setNative(false);
+            setNote("");
+            setMediaModel("");
+            setMediaProviderId("");
           }}
           className={cn("flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] transition-colors", tab === "image" ? "bg-white/[0.08] text-ink-100" : "text-ink-400 hover:text-ink-200")}
         >
@@ -208,6 +269,11 @@ export default function StudioPage() {
             setCode("");
             setAppliedCode("");
             setEngine("");
+            setMediaUrl("");
+            setNative(false);
+            setNote("");
+            setMediaModel("");
+            setMediaProviderId("");
           }}
           className={cn("flex items-center gap-1.5 rounded-lg px-3 py-1.5 text-[12px] transition-colors", tab === "video" ? "bg-white/[0.08] text-ink-100" : "text-ink-400 hover:text-ink-200")}
         >
@@ -238,6 +304,75 @@ export default function StudioPage() {
             />
           </div>
 
+          <div>
+            <label className="mb-1.5 block text-[10.5px] font-medium uppercase tracking-[0.12em] text-ink-400">
+              {locale === "fa" ? "موتور" : "Engine"}
+            </label>
+            <div className="grid grid-cols-2 gap-1.5">
+              <button
+                onClick={() => setSource("model")}
+                className={cn(
+                  "flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[11px] transition-colors",
+                  source === "model" ? "border-violet-400/40 bg-violet-500/10 text-violet-200" : "border-white/[0.08] text-ink-400 hover:text-ink-200"
+                )}
+              >
+                <Sparkles className="size-3.5" /> {locale === "fa" ? "مدل Native" : "Native model"}
+              </button>
+              <button
+                onClick={() => setSource("code")}
+                className={cn(
+                  "flex items-center justify-center gap-1.5 rounded-lg border px-2 py-2 text-[11px] transition-colors",
+                  source === "code" ? "border-cyan-400/40 bg-cyan-500/10 text-cyan-200" : "border-white/[0.08] text-ink-400 hover:text-ink-200"
+                )}
+              >
+                <Code2 className="size-3.5" /> {locale === "fa" ? "موتور کد" : "Code engine"}
+              </button>
+            </div>
+          </div>
+
+          {source === "model" && (
+            <div>
+              <div className="mb-1.5 flex items-center justify-between">
+                <label className="block text-[10.5px] font-medium uppercase tracking-[0.12em] text-ink-400">
+                  {tab === "image" ? (locale === "fa" ? "مدل تصویر" : "Image model") : locale === "fa" ? "مدل ویدیو" : "Video model"}
+                </label>
+                <Link href="/settings" className="text-[9.5px] text-violet-300 hover:underline">
+                  {t("syncModels")}
+                </Link>
+              </div>
+              <ModelPicker
+                providerId={mediaProviderId}
+                model={mediaModel}
+                onChange={(p, m) => {
+                  setMediaProviderId(p);
+                  setMediaModel(m);
+                }}
+                kinds={[tab]}
+                includeDemo={false}
+                align="start"
+                emptyHint={
+                  locale === "fa"
+                    ? `هیچ مدل ${tab === "image" ? "تصویر" : "ویدیوی"} همگام‌شده‌ای ندارید. در تنظیمات AnyModel را همگام کنید.`
+                    : `No synced ${tab} models yet. Add a key and sync in Settings.`
+                }
+              />
+              {mediaModels.length === 0 ? (
+                <p className="mt-2 flex items-start gap-1.5 rounded-lg border border-amber-400/20 bg-amber-400/[0.06] px-2 py-1.5 text-[10px] leading-relaxed text-amber-200/90">
+                  <AlertTriangle className="mt-0.5 size-3 shrink-0" />
+                  {locale === "fa"
+                    ? "مدل Native فعلاً در دسترس نیست؛ خروجی با موتور کد ساخته می‌شود. برای تصویر/ویدیوی واقعی، AnyModel را در تنظیمات همگام کنید."
+                    : "No native media model is available yet. Generation will use the code engine until you sync one in Settings."}
+                </p>
+              ) : (
+                <p className="mt-2 text-[10px] leading-relaxed text-ink-400">
+                  {locale === "fa"
+                    ? "مدل از کاتالوگ واقعی provider انتخاب می‌شود؛ اگر مدیا پشتیبانی نکند، خودکار به موتور کد برمی‌گردد."
+                    : "Chosen from the live provider catalog. If the model rejects media, Darli falls back to the code engine."}
+                </p>
+              )}
+            </div>
+          )}
+
           {tab === "image" ? (
             <div>
               <label className="mb-1.5 block text-[10.5px] font-medium uppercase tracking-[0.12em] text-ink-400">{t("aspect")}</label>
@@ -264,7 +399,11 @@ export default function StudioPage() {
 
           <button onClick={generate} disabled={busy || !prompt.trim()} className="btn btn-primary w-full justify-center !py-2.5">
             {busy ? <Loader2 className="size-4 animate-spin" /> : <Wand2 className="size-4" />}
-            {busy ? t("generatingCode") : t("generate")}
+            {busy
+              ? locale === "fa" ? "در حال ساخت…" : "Generating…"
+              : tab === "video" && source === "model"
+                ? locale === "fa" ? "ساخت ویدیو (۱ تا ۳ دقیقه)" : "Generate video (1–3 min)"
+                : t("generate")}
           </button>
 
           {engine && (
@@ -282,17 +421,21 @@ export default function StudioPage() {
                 <Download className="size-3.5" /> {t("exportPng")}
               </button>
             )}
-            {tab === "video" && (
+            {tab === "video" && (nativeVideoUrl ? (
+              <a href={nativeVideoUrl} target="_blank" rel="noopener noreferrer" className="btn !py-1.5 !text-[11px]">
+                <ExternalLink className="size-3.5" /> {locale === "fa" ? "باز کردن MP4" : "Open MP4"}
+              </a>
+            ) : (
               <button onClick={recording ? stopRecording : startRecording} disabled={!appliedCode} className={cn("btn !py-1.5 !text-[11px]", recording && "border-rose-400/40 bg-rose-500/15 text-rose-200")}>
                 {recording ? <Square className="size-3 fill-current" /> : <Play className="size-3.5" />}
                 {recording ? `${t("stopRecording")} · ${elapsed}s` : t("record")}
               </button>
-            )}
-            <button onClick={saveToWorkspace} disabled={!appliedCode} className="btn !py-1.5 !text-[11px]">
+            ))}
+            <button onClick={saveToWorkspace} disabled={!appliedCode && !mediaUrl} className="btn !py-1.5 !text-[11px]">
               <Save className="size-3.5" /> {t("save")}
             </button>
-            <button onClick={downloadCode} disabled={!appliedCode} className="btn !py-1.5 !text-[11px]">
-              <Download className="size-3.5" /> {tab === "image" ? "SVG" : "HTML"}
+            <button onClick={downloadCode} disabled={!appliedCode && !mediaUrl} className="btn !py-1.5 !text-[11px]">
+              <Download className="size-3.5" /> {nativeVideoUrl ? "MP4" : tab === "image" ? (native ? "PNG" : "SVG") : "HTML"}
             </button>
           </div>
         </div>
@@ -308,7 +451,7 @@ export default function StudioPage() {
             </button>
           </div>
           <div className="relative flex min-h-0 flex-1 items-center justify-center overflow-auto bg-[radial-gradient(circle_at_50%_40%,#12121c,#07070c_70%)] p-4">
-            {!appliedCode ? (
+            {!appliedCode && !nativeVideoUrl && !nativeImageUrl ? (
               <div className="max-w-sm text-center">
                 <div className="mx-auto mb-3 grid size-12 place-items-center rounded-2xl border border-white/[0.08] bg-white/[0.03]">
                   {tab === "image" ? <ImageIcon className="size-5 text-cyan-300" /> : <Film className="size-5 text-rose-300" />}
@@ -320,7 +463,16 @@ export default function StudioPage() {
               </div>
             ) : tab === "image" && imageSrc ? (
               <img src={imageSrc} alt={prompt} className="max-h-[70vh] w-auto max-w-full rounded-xl border border-white/[0.08] shadow-[0_30px_80px_-30px_rgba(0,0,0,.9)]" />
-            ) : tab === "video" ? (
+            ) : nativeVideoUrl ? (
+              <video
+                src={nativeVideoUrl}
+                controls
+                autoPlay
+                loop
+                playsInline
+                className="aspect-video w-full max-w-[900px] rounded-xl border border-white/[0.08] bg-black"
+              />
+            ) : tab === "video" && appliedCode ? (
               <iframe
                 ref={iframeRef}
                 key={appliedCode}

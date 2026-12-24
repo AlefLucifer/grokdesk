@@ -333,6 +333,22 @@ export async function complete(opts: StreamOptions & { maxTokens?: number }): Pr
   return { text, reasoning, usage };
 }
 
+async function inlineRemote(url: string, maxBytes = 6_000_000): Promise<string> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(60_000), cache: "no-store" });
+    if (!res.ok) return url;
+    const type = res.headers.get("content-type") || "image/png";
+    if (!type.startsWith("image/")) return url;
+    const length = Number(res.headers.get("content-length") || 0);
+    if (length > maxBytes) return url;
+    const buffer = Buffer.from(await res.arrayBuffer());
+    if (buffer.byteLength > maxBytes) return url;
+    return `data:${type};base64,${buffer.toString("base64")}`;
+  } catch {
+    return url;
+  }
+}
+
 export async function generateImage(opts: {
   baseUrl: string;
   apiKey: string;
@@ -341,27 +357,147 @@ export async function generateImage(opts: {
   size?: string;
 }): Promise<string> {
   const url = `${assertUrl(opts.baseUrl).replace(/\/$/, "")}/images/generations`;
-  const res = await fetch(url, {
-    method: "POST",
-    headers: {
-      "Content-Type": "application/json",
-      ...(opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {}),
-    },
-    body: JSON.stringify({
-      model: opts.model,
-      prompt: opts.prompt,
-      n: 1,
-      size: opts.size || "1024x1024",
-      response_format: "b64_json",
-    }),
-    signal: AbortSignal.timeout(120000),
-  });
-  const text = await res.text();
+  const attempt = async (withFormat: boolean) => {
+    const res = await fetch(url, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        ...(opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {}),
+      },
+      body: JSON.stringify({
+        model: opts.model,
+        prompt: opts.prompt,
+        n: 1,
+        size: opts.size || "1024x1024",
+        ...(withFormat ? { response_format: "b64_json" } : {}),
+      }),
+      signal: AbortSignal.timeout(150000),
+    });
+    const text = await res.text();
+    return { res, text };
+  };
+  let { res, text } = await attempt(true);
+  if (res.status === 400 && /response_format|unknown|unsupported/i.test(text)) {
+    ({ res, text } = await attempt(false));
+  }
   if (!res.ok) throw new ProviderError(friendly(res.status, text), res.status, text);
   const json = JSON.parse(text);
-  const b64 = json.data?.[0]?.b64_json;
-  const remote = json.data?.[0]?.url;
-  if (b64) return `data:image/png;base64,${b64}`;
-  if (remote) return remote as string;
+  const b64 = json.data?.[0]?.b64_json || json.b64_json;
+  const remote = json.data?.[0]?.url || json.url;
+  if (b64) return `data:${json.data?.[0]?.mime_type || "image/png"};base64,${b64}`;
+  if (remote) return inlineRemote(String(remote));
   throw new ProviderError("Provider returned no image data", 502, text.slice(0, 400));
+}
+
+export interface VideoResult {
+  url?: string;
+  dataUrl?: string;
+  raw?: string;
+  engineNote?: string;
+}
+
+function videoFromPayload(json: unknown): VideoResult | null {
+  if (!json || typeof json !== "object") return null;
+  const obj = json as Record<string, unknown>;
+  const data = Array.isArray(obj.data) ? (obj.data[0] as Record<string, unknown> | undefined) : undefined;
+  const output = Array.isArray(obj.output) ? (obj.output[0] as unknown) : undefined;
+  const b64 = (data?.b64_json as string | undefined) || (obj.b64_json as string | undefined);
+  if (b64) return { dataUrl: `data:video/mp4;base64,${b64}` };
+  const url =
+    (data?.url as string | undefined) ||
+    (obj.url as string | undefined) ||
+    (obj.video_url as string | undefined) ||
+    (typeof output === "string" ? output : (output as { url?: string } | undefined)?.url) ||
+    ((obj.video as { url?: string } | undefined)?.url);
+  if (url && /^https?:\/\//.test(url)) return { url };
+  return null;
+}
+
+/**
+ * Native video generation over OpenAI-compatible routes. Providers differ:
+ * some answer synchronously, some return a job id that must be polled.
+ * Supports /videos/generations (JSON) and /videos (multipart, OpenAI style).
+ */
+export async function generateVideo(opts: {
+  baseUrl: string;
+  apiKey: string;
+  model: string;
+  prompt: string;
+  size?: string;
+  seconds?: number;
+}): Promise<VideoResult> {
+  const base = assertUrl(opts.baseUrl).replace(/\/$/, "");
+  const headers = { ...(opts.apiKey ? { Authorization: `Bearer ${opts.apiKey}` } : {}) };
+  const size = opts.size || "1280x720";
+  const seconds = opts.seconds || 8;
+  const failures: string[] = [];
+  let jobId: string | undefined;
+
+  // 1) OpenAI-compatible create call. JSON first, multipart is accepted too.
+  try {
+    const res = await fetch(`${base}/videos/generations`, {
+      method: "POST",
+      headers: { ...headers, "Content-Type": "application/json" },
+      body: JSON.stringify({ model: opts.model, prompt: opts.prompt, size, seconds, duration: seconds, n: 1 }),
+      signal: AbortSignal.timeout(60000),
+    });
+    const text = await res.text();
+    if (res.ok) {
+      const json = JSON.parse(text);
+      const immediate = videoFromPayload(json);
+      if (immediate) return immediate;
+      jobId = (json as { id?: string; task_id?: string }).id || (json as { task_id?: string }).task_id;
+    } else if (![404, 405, 501].includes(res.status)) {
+      failures.push(`videos/generations ${res.status}: ${text.slice(0, 180)}`);
+    }
+  } catch (err) {
+    failures.push(`videos/generations: ${(err as Error).message}`);
+  }
+
+  if (!jobId) {
+    try {
+      const form = new FormData();
+      form.set("model", opts.model);
+      form.set("prompt", opts.prompt);
+      form.set("size", size);
+      form.set("seconds", String(seconds));
+      const res = await fetch(`${base}/videos`, { method: "POST", headers, body: form, signal: AbortSignal.timeout(60000) });
+      const text = await res.text();
+      if (res.ok) {
+        const json = JSON.parse(text);
+        const immediate = videoFromPayload(json);
+        if (immediate) return immediate;
+        jobId = (json as { id?: string; task_id?: string }).id || (json as { task_id?: string }).task_id;
+      } else if (![404, 405, 501].includes(res.status)) {
+        failures.push(`videos ${res.status}: ${text.slice(0, 180)}`);
+      }
+    } catch (err) {
+      failures.push(`videos: ${(err as Error).message}`);
+    }
+  }
+
+  if (jobId) {
+    for (let i = 0; i < 36; i++) {
+      await new Promise((r) => setTimeout(r, i < 3 ? 2500 : 4000));
+      try {
+        const res = await fetch(`${base}/videos/${encodeURIComponent(jobId)}`, { headers, signal: AbortSignal.timeout(30000), cache: "no-store" });
+        if (!res.ok) continue;
+        const json = (await res.json()) as Record<string, unknown>;
+        const status = String(json.status || "").toLowerCase();
+        if (["failed", "error", "cancelled", "canceled"].includes(status)) {
+          failures.push(`job ${jobId} ${status}: ${JSON.stringify(json.error || json).slice(0, 200)}`);
+          break;
+        }
+        const found = videoFromPayload(json);
+        if (found) return { ...found, engineNote: `job ${jobId}` };
+      } catch {
+        /* keep polling */
+      }
+    }
+  }
+
+  throw new ProviderError(
+    `Native video endpoint unavailable or timed out for ${opts.model}.${failures.length ? ` ${failures.join(" · ")}` : ""}`,
+    502
+  );
 }

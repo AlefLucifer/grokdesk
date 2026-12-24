@@ -1,8 +1,8 @@
 {
-  "name": "grokdesk-ai",
+  "name": "darli-ai",
   "version": "1.0.0",
   "private": true,
-  "description": "GROKDESK — a multi-model AI workspace with agents, code, studio, connectors and MCP",
+  "description": "DARLI AI — a multi-model AI workspace with agents, code, studio, connectors and MCP",
   "scripts": {
     "dev": "next dev -H 0.0.0.0 -p 3000",
     "build": "next build",

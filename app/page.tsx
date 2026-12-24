@@ -2,6 +2,7 @@
 
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowRight,
   Clapperboard,
@@ -16,9 +17,11 @@ import {
   Workflow,
   Zap,
 } from "lucide-react";
-import type { Attachment, ChatMessage, StreamEvent, Usage } from "@/lib/types";
+import type { Attachment, ChatMessage, Mode, StreamEvent, Usage } from "@/lib/types";
 import { useI18n } from "@/lib/i18n";
 import { usePrefs, useThreads } from "@/lib/client/store";
+import { useResource } from "@/lib/client/hooks";
+import type { ProviderInfo } from "@/lib/types";
 import { streamChat } from "@/lib/client/api";
 import { useThrottled } from "@/lib/client/hooks";
 import { cn, formatClock, uid, downloadBlob } from "@/lib/utils";
@@ -27,6 +30,8 @@ import { speak } from "@/lib/client/speech";
 import { Composer } from "@/components/composer";
 import { MessageView, type DisplayMessage } from "@/components/chat/message";
 import { ModelPicker } from "@/components/model-picker";
+import { ModePicker } from "@/components/mode-picker";
+import { modeMeta } from "@/lib/modes";
 import { ArtifactPanel } from "@/components/artifact-panel";
 import { useToast } from "@/components/toast";
 import { Logo } from "@/components/brand";
@@ -34,7 +39,9 @@ import { Logo } from "@/components/brand";
 export default function ChatPage() {
   const { t, locale } = useI18n();
   const toast = useToast();
-  const { providerId, model, agentMode, temperature, maxTokens, autoSpeak, customSystem, set } = usePrefs();
+  const { providerId, model, agentMode, mode: storedMode, temperature, maxTokens, autoSpeak, customSystem, set } = usePrefs();
+  const mode: Mode = storedMode ?? (agentMode ? "agent" : "chat");
+  const router = useRouter();
   const [panelOpen, setPanelOpen] = useState(false);
   const { threads, activeId, create, addMessage, updateMessage, truncateAfter, update } = useThreads();
 
@@ -44,6 +51,8 @@ export default function ChatPage() {
   const [draft, setDraft] = useState<DisplayMessage | null>(null);
   const [streaming, setStreaming] = useState(false);
   const [refreshKey, setRefreshKey] = useState(0);
+  const { data: providerData } = useResource<{ providers: ProviderInfo[] }>("/api/providers");
+  const hasRealProvider = Boolean(providerData?.providers.some((p) => p.id !== "demo" && p.hasKey && p.enabled));
   const [focusPath, setFocusPath] = useState<string | null>(null);
   const [streamThreadId, setStreamThreadId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
@@ -53,6 +62,10 @@ export default function ChatPage() {
     const wide = window.matchMedia("(min-width: 1024px)").matches;
     if (wide && usePrefs.getState().artifactOpen) setPanelOpen(true);
   }, []);
+
+  useEffect(() => {
+    if (storedMode === "code") router.replace("/code");
+  }, [storedMode, router]);
   const abortRef = useRef<AbortController | null>(null);
   const stickRef = useRef(true);
   const draftRef = useRef<DisplayMessage | null>(null);
@@ -95,7 +108,7 @@ export default function ChatPage() {
   };
 
   const runTurn = useCallback(
-    async (history: ChatMessage[], threadId: string, attachmentsPayload: Attachment[], opts: { agent: boolean; provider: string; model: string }) => {
+    async (history: ChatMessage[], threadId: string, attachmentsPayload: Attachment[], opts: { agent: boolean; provider: string; model: string; mode: Mode }) => {
       setStreaming(true);
       setStreamThreadId(threadId);
       streamThreadRef.current = threadId;
@@ -124,6 +137,7 @@ export default function ChatPage() {
             providerId: opts.provider,
             model: opts.model,
             agentMode: opts.agent,
+            mode: opts.mode,
             temperature,
             maxTokens,
             system: customSystem || undefined,
@@ -154,7 +168,6 @@ export default function ChatPage() {
                 setFocusPath(event.path);
                 setRefreshKey((k) => k + 1);
                 if (window.matchMedia("(min-width: 1024px)").matches) {
-                  setPanelOpen(true);
                   setPanelOpen(true);
                 }
               } else if (event.type === "plan") {
@@ -230,19 +243,19 @@ export default function ChatPage() {
     };
     let threadId = activeId;
     if (!threadId || !thread) {
-      const created = create({ providerId, model, agentMode });
+      const created = create({ providerId, model, agentMode: mode !== "chat", mode });
       threadId = created.id;
       addMessage(created.id, userMessage);
       setInput("");
       setAttachments([]);
-      void runTurn([userMessage], created.id, attachmentsPayload, { agent: agentMode, provider: providerId, model });
+      void runTurn([userMessage], created.id, attachmentsPayload, { agent: mode !== "chat", provider: providerId, model, mode });
       return;
     }
     addMessage(threadId, userMessage);
-    update(threadId, { providerId, model, agentMode });
+    update(threadId, { providerId, model, agentMode: mode !== "chat", mode });
     setInput("");
     setAttachments([]);
-    void runTurn([...messages, userMessage], threadId, attachmentsPayload, { agent: agentMode, provider: providerId, model });
+    void runTurn([...messages, userMessage], threadId, attachmentsPayload, { agent: mode !== "chat", provider: providerId, model, mode });
   };
 
   const stop = () => {
@@ -265,6 +278,7 @@ export default function ChatPage() {
       agent: thread.agentMode ?? agentMode,
       provider: thread.providerId || providerId,
       model: thread.model || model,
+      mode: thread.mode ?? mode,
     });
   };
 
@@ -278,7 +292,7 @@ export default function ChatPage() {
   const exportThread = () => {
     if (!thread) return;
     const md = thread.messages
-      .map((m) => `## ${m.role === "user" ? "You" : "GrokDesk"}\n\n${m.content}${m.files?.length ? `\n\nFiles: ${m.files.map((f) => f.path).join(", ")}` : ""}`)
+      .map((m) => `## ${m.role === "user" ? "You" : "Darli Ai"}\n\n${m.content}${m.files?.length ? `\n\nFiles: ${m.files.map((f) => f.path).join(", ")}` : ""}`)
       .join("\n\n---\n\n");
     downloadBlob(`${thread.title.replace(/[^\w\u0600-\u06FF -]/g, "")}.md`, `# ${thread.title}\n\n${md}`);
   };
@@ -301,11 +315,7 @@ export default function ChatPage() {
                 <Zap className="size-3" /> {t("demoBadge")} · {t("addKey")}
               </Link>
             )}
-            {agentMode && (
-              <span className="hidden items-center gap-1 rounded-full border border-violet-400/20 bg-violet-500/10 px-2 py-1 text-[10px] font-medium text-violet-300 md:flex">
-                <Sparkles className="size-3" /> {t("agentMode")}
-              </span>
-            )}
+            <ModePicker className="hidden sm:block" />
           </div>
 
           <div className="ms-auto flex items-center gap-0.5">
@@ -336,7 +346,7 @@ export default function ChatPage() {
         <div ref={scrollRef} className="scroll min-h-0 flex-1 overflow-y-auto overscroll-contain">
           <div className="mx-auto w-full max-w-[850px] px-4 pb-6 pt-5 sm:px-6">
             {showWelcome ? (
-              <Welcome onPick={setInput} />
+              <Welcome mode={mode} onPick={setInput} hasReal={hasRealProvider} />
             ) : (
               <div className="flex flex-col gap-6">
                 {messages.map((message, i) => (
@@ -413,19 +423,29 @@ function TypingPlaceholder() {
   );
 }
 
-function Welcome({ onPick }: { onPick: (text: string) => void }) {
+function Welcome({ mode, onPick, hasReal }: { mode: Mode; onPick: (text: string) => void; hasReal: boolean }) {
   const { t, locale } = useI18n();
-  const ideas = [
-    { icon: Wand2, key: "idea1" as const, tint: "from-violet-500/20 to-fuchsia-500/5", iconColor: "text-violet-300" },
-    { icon: Clapperboard, key: "idea2" as const, tint: "from-cyan-500/20 to-blue-500/5", iconColor: "text-cyan-300" },
-    { icon: ImageIcon, key: "idea3" as const, tint: "from-rose-500/20 to-orange-500/5", iconColor: "text-rose-300" },
-    { icon: Workflow, key: "idea4" as const, tint: "from-emerald-500/20 to-teal-500/5", iconColor: "text-emerald-300" },
-  ];
+  const meta = modeMeta(mode);
+  const curated: Record<Mode, { en: string[]; fa: string[]; titleEn: string; titleFa: string; subEn: string; subFa: string }> = {
+    agent: { en: [t("idea1"), t("idea2"), t("idea3"), t("idea4")], fa: [t("idea1"), t("idea2"), t("idea3"), t("idea4")], titleEn: "What should we build today?", titleFa: "امروز چه چیزی بسازیم؟", subEn: t("welcomeSub"), subFa: t("welcomeSub") },
+    chat: { en: ["Explain a hard idea in plain language", "Rewrite this to sound human and direct", "Compare two options with a clear recommendation", "Turn rough notes into a polished brief"], fa: ["یک ایدهٔ پیچیده را ساده توضیح بده", "این متن را انسانی و مستقیم بازنویسی کن", "دو گزینه را با پیشنهاد روشن مقایسه کن", "یادداشت‌های خام را به گزارش تمیز تبدیل کن"], titleEn: "Think out loud. Get a clear answer.", titleFa: "بلند فکر کن، پاسخ روشن بگیر.", subEn: "No tools, no detours — just the model and the conversation.", subFa: "بدون ابزار و حاشیه؛ فقط مدل و گفتگو." },
+    think: { en: ["Design the architecture for a multi-tenant SaaS", "Stress-test this business plan for hidden risks", "Plan a 30-day launch with dependencies", "Find the flaw in this reasoning"], fa: ["معماری یک SaaS چندمستاجری را طراحی کن", "این طرح کسب‌وکار را برای ریسک‌های پنهان بسنج", "یک لانچ ۳۰ روزه با وابستگی‌ها بچین", "اشکال این استدلال را پیدا کن"], titleEn: "Hard problem. Deliberate answer.", titleFa: "مسئلهٔ سخت، پاسخ سنجیده.", subEn: "Deep Think weighs alternatives, edge cases and evidence before it commits.", subFa: "تفکر عمیق گزینه‌ها، حالت‌های مرزی و شواهد را می‌سنجد." },
+    search: { en: ["What changed in AI this week?", "Find current pricing for managed Postgres", "Who won the latest F1 race?", "Latest stable versions of Next.js and React"], fa: ["این هفته در هوش مصنوعی چه تغییر کرد؟", "قیمت فعلی Postgres مدیریت‌شده را پیدا کن", "آخرین مسابقهٔ F1 را چه کسی برد؟", "آخرین نسخهٔ پایدار Next.js و React"], titleEn: "Ask the live web.", titleFa: "از وب زنده بپرس.", subEn: "Every answer is grounded in sources you can open and verify.", subFa: "هر پاسخ مستند به منابعی است که می‌توانید باز کنید." },
+    deep: { en: ["Research the best stack for a fintech MVP", "Build a competitive brief on two AI gateways", "Investigate a market before we enter it", "Find the real consensus on a contested claim"], fa: ["بهترین استک برای MVP فین‌تک را پژوهش کن", "گزارش رقابتی دربارهٔ دو درگاه هوش مصنوعی بساز", "پیش از ورود، بازار را بررسی کن", "دربارهٔ یک ادعای بحث‌برانگیز به اجماع واقعی برس"], titleEn: "Deep Find. Cited brief.", titleFa: "جست‌وجوی عمیق، گزارش مستند.", subEn: "Multi-query research, source reading, cross-checking — not a single search.", subFa: "پژوهش چندمرحله‌ای، خواندن منابع و راستی‌آزمایی." },
+    google: { en: ["Search Google for the official API docs", "Find the exact error message and its fix", "Compare Google results for a product query", "Look up a company's current leadership"], fa: ["مستندات رسمی API را در گوگل پیدا کن", "پیام خطا و راه‌حل دقیقش را پیدا کن", "نتایج گوگل برای یک محصول را مقایسه کن", "مدیریت فعلی یک شرکت را پیدا کن"], titleEn: "Google-grounded answers.", titleFa: "پاسخ مستند با گوگل.", subEn: "Programmable Search with citations. Falls back to Serper or Tavily if no Google key.", subFa: "جست‌وجوی برنامه‌پذیر با منبع؛ در نبود کلید گوگل به Serper یا Tavily برمی‌گردد." },
+    code: { en: ["Scaffold a mobile app and run it", "Fix the failing build in this project", "Add auth to my Next.js app", "Review this repo and propose a refactor"], fa: ["یک اپ موبایل بساز و اجرا کن", "بیلد خراب این پروژه را درست کن", "به اپ Next.js من احراز هویت اضافه کن", "این مخزن را بازبینی و بازسازی پیشنهاد بده"], titleEn: "Ship code, not snippets.", titleFa: "کد تحویل بده، نه تکه‌کد.", subEn: "Darli Code reads files, writes patches, verifies output and keeps a plan.", subFa: "دارلی کد فایل‌ها را می‌خواند، پچ می‌نویسد، خروجی را بررسی می‌کند." },
+  };
+  const cfg = curated[mode];
+  const lines = locale === "fa" ? cfg.fa : cfg.en;
+  const icons = [Wand2, Clapperboard, ImageIcon, Workflow];
+  const tints = ["from-violet-500/20 to-fuchsia-500/5", "from-cyan-500/20 to-blue-500/5", "from-rose-500/20 to-orange-500/5", "from-emerald-500/20 to-teal-500/5"];
+  const colorList = ["text-violet-300", "text-cyan-300", "text-rose-300", "text-emerald-300"];
+  const ideas = lines.map((line, i) => ({ icon: icons[i % icons.length], text: line, tint: tints[i % tints.length], iconColor: colorList[i % colorList.length] }));
   const caps = [
     { icon: Sparkles, label: locale === "fa" ? "ایجنت با ابزار" : "Agent + tools" },
-    { icon: Clapperboard, label: locale === "fa" ? "استودیو رسانه" : "Media studio" },
+    { icon: Clapperboard, label: locale === "fa" ? "تصویر و ویدیوی Native" : "Native image + video" },
     { icon: Plug, label: locale === "fa" ? "۹ کانکتور واقعی" : "9 real connectors" },
-    { icon: FolderOpen, label: locale === "fa" ? "فضای کاری فایل" : "File workspace" },
+    { icon: FolderOpen, label: locale === "fa" ? "کد، اپ و بازی" : "Code, apps & games" },
   ];
 
   return (
@@ -433,36 +453,34 @@ function Welcome({ onPick }: { onPick: (text: string) => void }) {
       <div className="mb-6 hidden sm:block">
         <Logo mark />
       </div>
-      <span className="mb-5 inline-flex items-center gap-1.5 rounded-full border border-white/10 bg-white/[0.03] px-3 py-1 text-[10.5px] text-ink-300">
+      <span className={cn("mb-5 inline-flex items-center gap-1.5 rounded-full border px-3 py-1 text-[10.5px] text-ink-200", meta.ring)}>
         <span className="size-1.5 rounded-full bg-emerald-400" />
-        {t("tagline")} · GrokDesk 1.0
+        {locale === "fa" ? meta.labelFa : meta.label} · Darli Ai 1.0
       </span>
-      <h1 className="max-w-[16ch] text-[clamp(28px,5vw,44px)] font-semibold leading-[1.12] tracking-[-0.03em] text-ink-100">
-        {locale === "fa" ? (
-          <>
-            امروز چه چیزی <span className="gradient-text">بسازیم</span>؟
-          </>
-        ) : (
-          <>
-            What should we <span className="gradient-text">build</span> today?
-          </>
-        )}
+      <h1 className="max-w-[18ch] text-[clamp(28px,5vw,44px)] font-semibold leading-[1.12] tracking-[-0.03em] text-ink-100" dir="auto">
+        {(() => {
+          const title = locale === "fa" ? cfg.titleFa : cfg.titleEn;
+          const parts = title.split(" ");
+          return parts.map((word, i) => (
+            <span key={`${word}-${i}`}>{i === parts.length - 1 ? <span className="gradient-text">{word}</span> : `${word} `}</span>
+          ));
+        })()}
       </h1>
-      <p className="mt-3 max-w-[52ch] text-[13.5px] leading-relaxed text-ink-400">{t("welcomeSub")}</p>
+      <p className="mt-3 max-w-[54ch] text-[13.5px] leading-relaxed text-ink-400">{locale === "fa" ? cfg.subFa : cfg.subEn}</p>
 
       <div className="mt-7 grid w-full max-w-[680px] grid-cols-1 gap-2.5 sm:grid-cols-2">
         {ideas.map((idea) => {
           const Icon = idea.icon;
           return (
             <button
-              key={idea.key}
-              onClick={() => onPick(t(idea.key))}
+              key={idea.text}
+              onClick={() => onPick(idea.text)}
               className="group relative flex items-start gap-3 overflow-hidden rounded-xl border border-white/[0.07] bg-white/[0.02] p-3.5 text-start transition-all hover:-translate-y-0.5 hover:border-white/[0.14] hover:bg-white/[0.04]"
             >
               <div className={cn("grid size-8 shrink-0 place-items-center rounded-lg bg-gradient-to-br ring-1 ring-white/10", idea.tint)}>
                 <Icon className={cn("size-4", idea.iconColor)} />
               </div>
-              <span className="flex-1 text-[12.5px] leading-relaxed text-ink-200">{t(idea.key)}</span>
+              <span className="flex-1 text-[12.5px] leading-relaxed text-ink-200">{idea.text}</span>
               <ArrowRight className="mt-1 size-3.5 shrink-0 text-ink-400/40 transition-transform group-hover:translate-x-0.5 group-hover:text-ink-300 rtl:rotate-180 rtl:group-hover:-translate-x-0.5" />
             </button>
           );
@@ -479,8 +497,10 @@ function Welcome({ onPick }: { onPick: (text: string) => void }) {
       </div>
 
       <div className="mt-7 flex items-center gap-2 text-[10.5px] text-ink-400/70">
-        <span className="size-1 rounded-full bg-emerald-400" />
-        {locale === "fa" ? "حالت دمو فعال است — برای مدل‌های واقعی کلید اضافه کنید" : "Demo engine active — add a provider key for real models"}
+        <span className={cn("size-1 rounded-full", hasReal ? "bg-emerald-400" : "bg-amber-400")} />
+        {hasReal
+          ? locale === "fa" ? "کاتالوگ زندهٔ provider شما فعال است" : "Your live provider catalog is active"
+          : locale === "fa" ? "حالت دمو فعال است — برای مدل‌های واقعی کلید اضافه کنید" : "Demo engine active — add a provider key for real models"}
         <Link href="/settings" className="text-violet-300 hover:underline">
           {t("settings")}
         </Link>

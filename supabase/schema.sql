@@ -1,4 +1,4 @@
--- GrokDesk durable storage
+-- Darli Ai durable storage
 -- Run this in the Supabase SQL editor, then set SUPABASE_URL +
 -- SUPABASE_SERVICE_ROLE_KEY in Vercel. Without it, state lives in /tmp.
 

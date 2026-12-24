@@ -1,6 +1,6 @@
-# Deploying GrokDesk
+# Deploying Darli Ai
 
-GrokDesk is a Next.js 16 App Router app. It needs no database to boot, but a
+Darli Ai is a Next.js 16 App Router app. It needs no database to boot, but a
 Supabase table makes state durable and an access code keeps a public URL from
 becoming an open proxy to your token quota.
 
@@ -100,7 +100,7 @@ select cron.schedule(
 
 **Hobby plan:** Vercel only allows one cron run per day, so `vercel.json` ships a daily schedule. Alternatives for a 15-minute cadence:
 
-- the bundled GitHub Actions workflow `.github/workflows/grokdesk-cron.yml` — set repo secrets `GROKDESK_CRON_URL` (e.g. `https://grokdesk.vercel.app`) and `CRON_SECRET` (the same value as the Vercel env var), or
+- the bundled GitHub Actions workflow `.github/workflows/darli-ai-cron.yml` — set repo secrets `DARLI_AI_CRON_URL` (e.g. `https://grokdesk.vercel.app`) and `CRON_SECRET` (the same value as the Vercel env var), or
 - an external scheduler (cron-job.org, EasyCron) hitting `/api/cron` with `Authorization: Bearer $CRON_SECRET`.
 
 On a VPS, call the endpoint every 15 minutes with systemd/cron:
@@ -111,12 +111,13 @@ On a VPS, call the endpoint every 15 minutes with systemd/cron:
 
 ## 4. Provider notes
 
-- Both `freemodel.in/v1` and `anymodel.in/v1` are OpenAI-compatible. Use the **Base URL** field if the provider gives you a regional or proxy URL.
+- Both `freemodel.in/v1` and `anymodel.org/v1` are OpenAI-compatible. Use the **Base URL** field if the provider gives you a regional or proxy URL.
 - **Automatic failover** retries on the second provider for 429/5xx/network failures before anything is streamed. A `status` warning appears in the UI when it happens.
 - **Sync models** hits `/v1/models`. If a provider only exposes chat completions, leave the curated fallback catalog — requests still work by typing a model id.
 - Some gateways reject `stream_options` or `tool_choice`; the client retries once automatically without them.
 - Microsoft/Claude reasoning fields are shown as a collapsible "Reasoning" trace.
-- Image generation uses `/v1/images/generations` only when `IMAGE_MODEL` is set and the provider key exists. Otherwise GrokDesk falls back to its SVG engine (model-written or procedural), which always works.
+- Studio picks image/video models from the synced `/v1/models` catalog and calls `/v1/images/generations` or `/v1/videos` (with job polling). `IMAGE_MODEL` / `VIDEO_MODEL` are optional fallbacks. If the provider rejects media, the code engine (model SVG/HTML or procedural) takes over and the response says so.
+- Search works keyless through DuckDuckGo, and upgrades automatically to Tavily, Serper or Google Programmable Search (`GOOGLE_API_KEY` + `GOOGLE_CSE_ID`).
 
 ## 5. MCP servers
 
@@ -127,7 +128,7 @@ URL:     https://your-mcp-host/mcp
 Headers: {"Authorization":"Bearer sk-…"}
 ```
 
-GrokDesk performs:
+Darli Ai performs:
 
 1. `POST initialize` (protocol `2025-03-26`)
 2. `notifications/initialized`

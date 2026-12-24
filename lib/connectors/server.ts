@@ -11,7 +11,7 @@ export interface CallResult {
   meta?: Record<string, unknown>;
 }
 
-const UA = "GrokDesk/1.0 (+https://github.com/AlefLucifer/grokdesk)";
+const UA = "Darli Ai/1.0 (+https://github.com/AlefLucifer/grokdesk)";
 
 /* ───────────────────────────── verification ───────────────────────────── */
 
@@ -306,7 +306,7 @@ async function mcpInit(cfg: Record<string, string>) {
     params: {
       protocolVersion: "2025-03-26",
       capabilities: { tools: {}, sampling: {} },
-      clientInfo: { name: "grokdesk", version: "1.0.0" },
+      clientInfo: { name: "darli-ai", version: "1.0.0" },
     },
   });
   const session: McpSession = {

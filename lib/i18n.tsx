@@ -5,12 +5,14 @@ import { createContext, useContext, useEffect, useMemo, useState, type ReactNode
 export type Locale = "en" | "fa";
 
 const en = {
-  brand: "GROKDESK",
+  brand: "DARLI AI",
   tagline: "Multi-model AI workspace",
   newChat: "New chat",
   search: "Search",
   chats: "Chats",
   studio: "Studio",
+  build: "Build",
+  mode: "Mode",
   workspace: "Workspace",
   skills: "Skills",
   connectors: "Connectors",
@@ -223,12 +225,14 @@ const en = {
 type Dict = typeof en;
 
 const fa: Dict = {
-  brand: "گراک‌دسک",
+  brand: "دارلی ای‌آی",
   tagline: "فضای کاری هوش مصنوعی چندمدلی",
   newChat: "گفتگوی جدید",
   search: "جستجو",
   chats: "گفتگوها",
   studio: "استودیو",
+  build: "ساخت",
+  mode: "حالت",
   workspace: "فضای کاری",
   skills: "مهارت‌ها",
   connectors: "اتصال‌ها",

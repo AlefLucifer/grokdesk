@@ -4,13 +4,16 @@ import { Providers } from "@/components/providers";
 import { AppShell } from "@/components/app-shell";
 
 export const metadata: Metadata = {
-  title: "GrokDesk — Multi-model AI workspace",
+  title: "Darli Ai — one mind, every model",
   description:
     "Chat, code, agent mode, code-generated images and video, real connectors (GitHub, Vercel, Supabase, Telegram, Instagram, Notion, Linear, Figma, MCP) and 24/7 automations on your own token providers.",
-  applicationName: "GrokDesk",
-  keywords: ["AI workspace", "agents", "MCP", "FreeModel", "AnyModel", "Vercel", "Supabase"],
+  applicationName: "Darli Ai",
+  manifest: "/manifest.webmanifest",
+  appleWebApp: { capable: true, title: "Darli Ai", statusBarStyle: "black-translucent" },
+  icons: { icon: "/icon.svg", apple: "/icon.svg", shortcut: "/icon.svg" },
+  keywords: ["Darli Ai", "AI workspace", "agents", "MCP", "FreeModel", "AnyModel", "image generation", "video generation", "Vercel", "Supabase"],
   openGraph: {
-    title: "GrokDesk — Multi-model AI workspace",
+    title: "Darli Ai — one mind, every model",
     description: "One workspace for every frontier model: agents, code, studio, connectors, automations.",
     type: "website",
   },
@@ -22,6 +25,8 @@ export const viewport: Viewport = {
   width: "device-width",
   initialScale: 1,
   maximumScale: 5,
+  viewportFit: "cover",
+  interactiveWidget: "resizes-content",
 };
 
 export default function RootLayout({ children }: { children: React.ReactNode }) {

@@ -1,18 +1,20 @@
 "use client";
 
 import { useEffect, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
-import { Menu, Plus } from "lucide-react";
+import { usePathname, useRouter } from "next/navigation";
+import { Clapperboard, Code2, Home, Menu, MoreHorizontal, Plus, Smartphone } from "lucide-react";
 import { usePrefs, useThreads } from "@/lib/client/store";
 import { Sidebar } from "./sidebar";
 import { CommandPalette } from "./command-palette";
 import { Logo } from "./brand";
+import { cn } from "@/lib/utils";
 
 export function AppShell({ children }: { children: ReactNode }) {
   const [paletteOpen, setPaletteOpen] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const router = useRouter();
-  const { providerId, model, agentMode } = usePrefs();
+  const pathname = usePathname();
+  const { providerId, model, agentMode, mode } = usePrefs();
   const create = useThreads((s) => s.create);
   const setActive = useThreads((s) => s.setActive);
 
@@ -24,7 +26,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       router.push("/");
       return;
     }
-    create({ providerId, model, agentMode });
+    create({ providerId, model, agentMode, mode });
     router.push("/");
   };
 
@@ -38,7 +40,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       if (meta && event.key.toLowerCase() === "j") {
         event.preventDefault();
         setActive(null);
-        create({ providerId, model, agentMode });
+        create({ providerId, model, agentMode, mode });
         router.push("/");
       }
     };
@@ -69,8 +71,46 @@ export function AppShell({ children }: { children: ReactNode }) {
             <Plus className="size-4" />
           </button>
         </div>
-        <main className="min-h-0 flex-1 overflow-hidden">{children}</main>
+        <main className="min-h-0 flex-1 overflow-hidden pb-[calc(56px+env(safe-area-inset-bottom))] lg:pb-0">{children}</main>
       </div>
+
+      {/* Mobile app bar — keeps the five primary destinations one thumb away. */}
+      <nav className="fixed inset-x-0 bottom-0 z-40 flex h-[calc(56px+env(safe-area-inset-bottom))] items-start gap-0.5 border-t border-white/[0.07] bg-[#07070c]/95 px-1.5 pt-1 backdrop-blur-xl lg:hidden">
+        {([
+          { href: "/", label: "Chat", icon: Home },
+          { href: "/code", label: "Code", icon: Code2 },
+          { href: "/studio", label: "Studio", icon: Clapperboard },
+          { href: "/build", label: "Build", icon: Smartphone },
+        ] as const).map((item) => {
+          const active = pathname === item.href;
+          const Icon = item.icon;
+          return (
+            <button
+              key={item.href}
+              onClick={() => router.push(item.href)}
+              className={cn(
+                "flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1.5 text-[9.5px] transition-colors",
+                active ? "text-violet-200" : "text-ink-400"
+              )}
+            >
+              <span className={cn("grid size-7 place-items-center rounded-lg", active && "bg-violet-500/15")}>
+                <Icon className="size-4" />
+              </span>
+              {item.label}
+            </button>
+          );
+        })}
+        <button
+          onClick={() => setMobileOpen(true)}
+          className="flex flex-1 flex-col items-center gap-0.5 rounded-lg py-1.5 text-[9.5px] text-ink-400"
+        >
+          <span className="grid size-7 place-items-center rounded-lg">
+            <MoreHorizontal className="size-4" />
+          </span>
+          More
+        </button>
+      </nav>
+
       <CommandPalette open={paletteOpen} onClose={() => setPaletteOpen(false)} onNewChat={newChat} />
     </div>
   );

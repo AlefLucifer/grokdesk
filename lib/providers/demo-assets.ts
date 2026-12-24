@@ -57,7 +57,7 @@ function frame(now) {
   x.globalAlpha = p;
   x.fillStyle = '#ffffff';
   x.font = '700 92px Inter, system-ui, sans-serif';
-  x.fillText('GROKDESK', 0, -18);
+  x.fillText('DARLI AI', 0, -18);
   x.globalAlpha = p * 0.7;
   x.fillStyle = '#a5f3fc';
   x.font = '500 26px Inter, system-ui, sans-serif';
@@ -137,7 +137,7 @@ export const DEMO_LANDING_HTML = `<!doctype html>
     <div class="card"><div class="ico">⌘</div><h3>Agentic by default</h3><p>An agent that reads your repo, runs the tests and opens the PR while you sleep.</p></div>
     <div class="card"><div class="ico">∞</div><h3>Your whole stack</h3><p>Vercel, Supabase, GitHub and MCP servers wired in with real tokens.</p></div>
   </section>
-  <footer><span>© 2026 Nova Labs</span><span>Built with GrokDesk</span></footer>
+  <footer><span>© 2026 Nova Labs</span><span>Built with Darli Ai</span></footer>
 </div>
 </body>
 </html>`;

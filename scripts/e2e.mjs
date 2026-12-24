@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 /**
- * GrokDesk smoke test — exercises the real HTTP surface in Demo mode.
+ * Darli Ai smoke test — exercises the real HTTP surface in Demo mode.
  * Usage: node scripts/e2e.mjs [baseUrl]
  * If the deployment uses ACCESS_CODE, pass it as ACCESS_CODE in the env.
  */
@@ -92,7 +92,7 @@ async function test(name, fn) {
   }
 }
 
-console.log(`\n\x1b[1mGrokDesk smoke test\x1b[0m → ${BASE}\n`);
+console.log(`\n\x1b[1mDarli Ai smoke test\x1b[0m → ${BASE}\n`);
 
 await test("health endpoint", async () => {
   const { res, json } = await req("/api/health");
@@ -113,7 +113,10 @@ await test("providers", async () => {
   assert(res.ok, `HTTP ${res.status}`);
   const ids = json.providers.map((p) => p.id);
   assert(ids.includes("freemodel") && ids.includes("anymodel"), `unexpected providers: ${ids}`);
-  ok("providers", `${json.providers.length} configured · storage=${json.storage}`);
+  for (const p of json.providers) {
+    if (!p.hasKey) assert(p.models.length === 0, `${p.id} exposed models without a key`);
+  }
+  ok("providers", `${json.providers.length} configured · no fake model lists · storage=${json.storage}`);
 });
 
 await test("studio image", async () => {
@@ -134,6 +137,77 @@ await test("studio video", async () => {
   assert(res.ok, `HTTP ${res.status}`);
   assert(/<canvas/i.test(json.code), "expected canvas html");
   ok("studio video", `${json.engine} · ${json.code.length} bytes`);
+});
+
+await test("manifest + pages", async () => {
+  const manifest = await req("/manifest.webmanifest");
+  assert(manifest.res.ok, `manifest HTTP ${manifest.res.status}`);
+  assert(manifest.json.name.includes("Darli Ai"), "manifest name is not Darli Ai");
+  const code = await fetch(`${BASE}/code`).then((r) => r.text());
+  assert(/Darli Code/.test(code), "code page missing");
+  const build = await fetch(`${BASE}/build`).then((r) => r.text());
+  assert(/Build apps/.test(build), "build page missing");
+  const home = await fetch(`${BASE}/`).then((r) => r.text());
+  assert(/Darli/.test(home), "home page missing brand");
+  ok("manifest + pages", "Darli Ai · /code · /build");
+});
+
+await test("scaffold + ZIP", async () => {
+  const name = `E2E Quest ${Date.now().toString(36)}`;
+  const { res, json } = await req("/api/scaffold", {
+    method: "POST",
+    body: JSON.stringify({ template: "canvas-game", name }),
+  });
+  assert(res.ok, `scaffold HTTP ${res.status}`);
+  assert(json.files.length >= 4, `expected files, got ${json.files?.length}`);
+  const zip = await fetch(`${BASE}/api/workspace/zip`, { headers: { "x-gd-session": SID } });
+  assert(zip.ok, `zip HTTP ${zip.status}`);
+  const buf = Buffer.from(await zip.arrayBuffer());
+  assert(buf.subarray(0, 2).toString() === "PK", "ZIP signature missing");
+  assert(buf.includes(Buffer.from(json.prefix + "index.html")), "project file missing from ZIP");
+  ok("scaffold + ZIP", `${json.files.length} files · ${Math.round(buf.length / 1024)}KB`);
+});
+
+async function chatMode(prompt, mode, stopAfter = 0) {
+  const controller = new AbortController();
+  const res = await fetch(`${BASE}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-gd-session": SID, ...(ACCESS ? { "x-gd-access": ACCESS } : {}) },
+    body: JSON.stringify({ providerId: "demo", model: "demo-engine", agentMode: true, mode, messages: [{ role: "user", content: prompt }] }),
+    signal: controller.signal,
+  });
+  if (!res.ok) throw new Error(`HTTP ${res.status}`);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const events = [];
+  try {
+    while (true) {
+      const { value, done } = await reader.read();
+      if (done) break;
+      buffer += decoder.decode(value, { stream: true });
+      const lines = buffer.split("\n");
+      buffer = lines.pop() || "";
+      for (const line of lines) {
+        if (!line.trim()) continue;
+        try { events.push(JSON.parse(line)); } catch { /* ignore */ }
+        if (stopAfter && events.length >= stopAfter) { await reader.cancel(); return events; }
+      }
+    }
+  } catch {
+    /* cancelled */
+  }
+  return events;
+}
+
+await test("modes: think + search", async () => {
+  const think = await chatMode("Compare two architectures", "think");
+  const start = think.find((e) => e.type === "start");
+  assert(start?.mode === "think", `unexpected mode ${start?.mode}`);
+  assert(think.some((e) => e.type === "done"), "think stream did not finish");
+  const search = await chatMode("latest AI news", "search", 1);
+  assert(search[0]?.mode === "search", `unexpected search mode ${search[0]?.mode}`);
+  ok("modes: think + search", "start.mode correct");
 });
 
 let imagePath = "";

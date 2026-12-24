@@ -3,8 +3,14 @@
 import { useEffect, useMemo, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import {
+  Brain,
   Clapperboard,
+  Code2,
   FolderOpen,
+  Globe2,
+  Search,
+  Smartphone,
+  Telescope,
   Languages,
   MessageSquare,
   Plug,
@@ -40,6 +46,11 @@ export function CommandPalette({
   const router = useRouter();
   const { threads, setActive } = useThreads();
   const { agentMode, set } = usePrefs();
+  const chooseMode = (mode: "agent" | "think" | "deep" | "google" | "code" | "search" | "chat") => {
+    set({ mode, agentMode: mode !== "chat" });
+    if (mode === "code") router.push("/code");
+    onClose();
+  };
   const [query, setQuery] = useState("");
   const [index, setIndex] = useState(0);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -65,7 +76,13 @@ export function CommandPalette({
           onClose();
         },
       },
+      { id: "mode-think", label: "Mode: Deep Think", icon: Brain, run: () => chooseMode("think") },
+      { id: "mode-deep", label: "Mode: Deep Find", icon: Telescope, run: () => chooseMode("deep") },
+      { id: "mode-google", label: "Mode: Google Search", icon: Globe2, run: () => chooseMode("google") },
+      { id: "mode-search", label: "Mode: Web Search", icon: Search, run: () => chooseMode("search") },
       { id: "studio", label: t("studio"), icon: Clapperboard, run: () => { router.push("/studio"); onClose(); } },
+      { id: "code", label: "Darli Code", icon: Code2, run: () => { chooseMode("code"); } },
+      { id: "build", label: t("build"), icon: Smartphone, run: () => { router.push("/build"); onClose(); } },
       { id: "workspace", label: t("workspace"), icon: FolderOpen, run: () => { router.push("/workspace"); onClose(); } },
       { id: "skills", label: t("skills"), icon: WandSparkles, run: () => { router.push("/skills"); onClose(); } },
       { id: "connectors", label: t("connectors"), icon: Plug, run: () => { router.push("/connectors"); onClose(); } },

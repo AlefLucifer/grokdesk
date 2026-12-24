@@ -102,7 +102,7 @@ export function proceduralSvg(prompt: string, aspect: "square" | "landscape" | "
     <rect x="${Math.round(w * 0.07)}" y="${Math.round(h * 0.1)}" width="${Math.round(w * 0.12)}" height="2" fill="${a2}" opacity="0.9"/>
     <text x="${Math.round(w * 0.07)}" y="${Math.round(h * 0.1) - 14}" font-size="${Math.round(w * 0.018)}" letter-spacing="${Math.round(w * 0.006)}" fill="#ffffff" opacity="0.62">${escapeXml(kicker.toUpperCase())}</text>
     <text x="${Math.round(w * 0.07)}" y="${lineY}" font-size="${fontSize}" font-weight="700" letter-spacing="${-fontSize * 0.03}">${titleText}</text>
-    <text x="${Math.round(w * 0.07)}" y="${lineY + Math.round(fontSize * 1.15)}" font-size="${Math.round(fontSize * 0.3)}" fill="#b9b9d4" letter-spacing="${Math.round(w * 0.004)}">GROKDESK · GENERATIVE SERIES ${String(seed % 1000).padStart(3, "0")}</text>
+    <text x="${Math.round(w * 0.07)}" y="${lineY + Math.round(fontSize * 1.15)}" font-size="${Math.round(fontSize * 0.3)}" fill="#b9b9d4" letter-spacing="${Math.round(w * 0.004)}">DARLI AI · GENERATIVE SERIES ${String(seed % 1000).padStart(3, "0")}</text>
     <line x1="${Math.round(w * 0.07)}" y1="${Math.round(h * 0.87)}" x2="${Math.round(w * 0.93)}" y2="${Math.round(h * 0.87)}" stroke="#ffffff" stroke-opacity="0.16"/>
     <text x="${Math.round(w * 0.07)}" y="${Math.round(h * 0.92)}" font-size="${Math.round(w * 0.016)}" fill="#ffffff" opacity="0.45" letter-spacing="${Math.round(w * 0.003)}">RENDERED FROM CODE · ${aspect.toUpperCase()}</text>
   </g>

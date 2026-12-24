@@ -51,7 +51,16 @@ export async function POST(req: NextRequest) {
       });
     }
     if (body.action === "install-starter") {
-      const starter = ["anthropics/skills", "mattpocock/skills", "modelcontextprotocol/servers"];
+      const starter = [
+        "anthropics/skills",
+        "mattpocock/skills",
+        "vercel-labs/agent-skills",
+        "AlefLucifer/awesome-gamedev-agent-skills",
+        "awesome-skills/mobile-app-design",
+        "muratcankoylan/Agent-Skills-for-Context-Engineering",
+        "plugin87/ux-ui-agent-skills",
+        "modelcontextprotocol/servers",
+      ];
       const installed: string[] = [];
       const failed: string[] = [];
       for (const repo of starter) {

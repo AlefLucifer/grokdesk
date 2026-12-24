@@ -8,7 +8,7 @@ function ghHeaders(raw = false) {
   return {
     Accept: raw ? "application/vnd.github.raw+json" : "application/vnd.github+json",
     "X-GitHub-Api-Version": "2022-11-28",
-    "User-Agent": "GrokDesk/1.0",
+    "User-Agent": "Darli Ai/1.0",
     ...(process.env.GITHUB_TOKEN ? { Authorization: `Bearer ${process.env.GITHUB_TOKEN}` } : {}),
   };
 }
@@ -43,8 +43,18 @@ interface TreeEntry {
   size?: number;
 }
 
+async function ghFetch(url: string, init: RequestInit) {
+  try {
+    return await fetch(url, { ...init, cache: "no-store" });
+  } catch (err) {
+    throw new Error(
+      `GitHub is unreachable from this server (${(err as Error).message || "network error"}). Check egress/TLS or set GITHUB_TOKEN.`
+    );
+  }
+}
+
 async function ghJson<T>(path: string): Promise<T> {
-  const res = await fetch(`${API}${path}`, { headers: ghHeaders(), cache: "no-store" });
+  const res = await ghFetch(`${API}${path}`, { headers: ghHeaders() });
   const text = await res.text();
   if (!res.ok) {
     if (res.status === 403 || res.status === 429) throw new Error("GitHub rate limit reached. Add GITHUB_TOKEN to raise it.");
@@ -55,7 +65,7 @@ async function ghJson<T>(path: string): Promise<T> {
 }
 
 async function ghRaw(path: string): Promise<string> {
-  const res = await fetch(`${API}${path}`, { headers: ghHeaders(true), cache: "no-store" });
+  const res = await ghFetch(`${API}${path}`, { headers: ghHeaders(true) });
   if (!res.ok) throw new Error(`GitHub file fetch failed (${res.status})`);
   return res.text();
 }
@@ -194,8 +204,12 @@ const CURATED: DiscoveredRepo[] = [
   { fullName: "modelcontextprotocol/servers", description: "Reference MCP servers: files, git, fetch, memory.", stars: null, url: "https://github.com/modelcontextprotocol/servers", owner: "modelcontextprotocol" },
   { fullName: "punkpeye/awesome-mcp-servers", description: "The largest index of MCP servers.", stars: null, url: "https://github.com/punkpeye/awesome-mcp-servers", owner: "punkpeye" },
   { fullName: "Shubhamsaboo/awesome-llm-apps", description: "Production LLM app patterns with agents and RAG.", stars: null, url: "https://github.com/Shubhamsaboo/awesome-llm-apps", owner: "Shubhamsaboo" },
-  { fullName: "vercel/ai", description: "AI SDK — streaming, tools and provider adapters.", stars: null, url: "https://github.com/vercel/ai", owner: "vercel" },
-  { fullName: "dair-ai/Prompt-Engineering-Guide", description: "Prompting, context engineering and agent guides.", stars: null, url: "https://github.com/dair-ai/Prompt-Engineering-Guide", owner: "dair-ai" },
+  { fullName: "vercel-labs/agent-skills", description: "Vercel's official agent skills: React, Next.js and product engineering.", stars: 36329, url: "https://github.com/vercel-labs/agent-skills", owner: "vercel-labs" },
+  { fullName: "AlefLucifer/awesome-gamedev-agent-skills", description: "82 game-dev skills for Godot, Unity, Phaser, three.js + Game Loop.", stars: null, url: "https://github.com/AlefLucifer/awesome-gamedev-agent-skills", owner: "AlefLucifer" },
+  { fullName: "awesome-skills/mobile-app-design", description: "Mobile app UI/UX design skill: iOS, Android, accessibility, React Native.", stars: 123, url: "https://github.com/awesome-skills/mobile-app-design", owner: "awesome-skills" },
+  { fullName: "plugin87/ux-ui-agent-skills", description: "26 design-system skills, DTCG tokens, WCAG 2.2 and build gates.", stars: 3348, url: "https://github.com/plugin87/ux-ui-agent-skills", owner: "plugin87" },
+  { fullName: "muratcankoylan/Agent-Skills-for-Context-Engineering", description: "Context engineering, token economy and multi-agent architecture skills.", stars: 18572, url: "https://github.com/muratcankoylan/Agent-Skills-for-Context-Engineering", owner: "muratcankoylan" },
+  { fullName: "dair-ai/Prompt-Engineering-Guide", description: "Prompting, context engineering and agent guides.", stars: 81005, url: "https://github.com/dair-ai/Prompt-Engineering-Guide", owner: "dair-ai" },
   { fullName: "microsoft/ai-agents-for-beginners", description: "12 lessons on building agentic systems.", stars: null, url: "https://github.com/microsoft/ai-agents-for-beginners", owner: "microsoft" },
 ];
 

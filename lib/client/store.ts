@@ -2,13 +2,14 @@
 
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
-import type { ChatMessage, Thread } from "@/lib/types";
+import type { ChatMessage, Mode, Thread } from "@/lib/types";
 import { titleFrom, uid } from "@/lib/utils";
 
 interface PrefsState {
   providerId: string;
   model: string;
   agentMode: boolean;
+  mode: Mode;
   temperature: number;
   maxTokens: number;
   autoSpeak: boolean;
@@ -25,6 +26,7 @@ export const usePrefs = create<PrefsState>()(
       providerId: "demo",
       model: "demo-engine",
       agentMode: true,
+      mode: "agent",
       temperature: 0.7,
       maxTokens: 4096,
       autoSpeak: false,
@@ -69,6 +71,7 @@ export const useThreads = create<ThreadsState>()(
           providerId: init.providerId || "demo",
           model: init.model || "demo-engine",
           agentMode: init.agentMode ?? true,
+          mode: init.mode ?? "agent",
           ...init,
         };
         set((s) => ({ threads: [thread, ...s.threads].slice(0, 120), activeId: thread.id }));

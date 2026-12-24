@@ -22,6 +22,7 @@ import { buildAgentTools, runTool } from "@/lib/tools";
 import { compactMessages, contextWindow, estimateTokens } from "@/lib/tokens";
 import { basePrompt } from "@/lib/prompt";
 import { isPersian, truncate } from "@/lib/utils";
+import { usesTools } from "@/lib/modes";
 import type { ChatMessage } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -103,6 +104,8 @@ export async function POST(req: NextRequest) {
 
   const model = body.model || (isDemo ? "demo-engine" : "gpt-5");
   const agentMode = Boolean(body.agentMode);
+  const mode = body.mode ?? (agentMode ? "agent" : "chat");
+  const toolsOn = agentMode || usesTools(mode);
   const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
   const persian = isPersian(lastUser?.content || "");
 
@@ -117,7 +120,8 @@ export async function POST(req: NextRequest) {
   const system = basePrompt({
     model,
     providerName: provider.name,
-    agent: agentMode,
+    agent: toolsOn,
+    mode,
     demo: isDemo,
     persian,
     files,
@@ -128,7 +132,7 @@ export async function POST(req: NextRequest) {
   });
 
   let schemas: ToolSchema[] = [];
-  if (agentMode) {
+  if (toolsOn) {
     const built = await buildAgentTools({
       sid,
       provider: { baseUrl: provider.baseUrl, apiKey: provider.apiKey, kind: provider.kind, id: provider.id },
@@ -185,7 +189,7 @@ export async function POST(req: NextRequest) {
       let sentAny = false;
 
       try {
-        send({ type: "start", model, providerId: provider.id });
+        send({ type: "start", model, providerId: provider.id, mode });
         if (droppedNotice) {
           send({
             type: "status",
@@ -212,7 +216,7 @@ export async function POST(req: NextRequest) {
             | { type: "usage"; prompt: number; completion: number }
             | { type: "finish"; reason: string }
           > = isDemo
-            ? demoCompletion({ messages: wire, tools: schemas, agentMode })
+            ? demoCompletion({ messages: wire, tools: schemas, agentMode: toolsOn, mode })
             : streamCompletion({
                 baseUrl: activeProvider.baseUrl,
                 apiKey: activeProvider.apiKey,
@@ -263,7 +267,7 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
-          if (!toolCalls.length || !agentMode) {
+          if (!toolCalls.length || !toolsOn) {
             finishReason = finish || "stop";
             totalText = assistantText;
             break;

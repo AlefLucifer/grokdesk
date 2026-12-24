@@ -23,7 +23,7 @@ neon-racer/dist/
 
 !neon-racer/signing/release.p12
 
-# next.js / grokdesk ai
+# next.js / darli ai
 node_modules/
 .next/
 .vercel

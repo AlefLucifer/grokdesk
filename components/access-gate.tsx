@@ -6,7 +6,7 @@ import { api } from "@/lib/client/api";
 import { Logo } from "./brand";
 
 export function AccessGate({ children }: { children: ReactNode }) {
-  const [state, setState] = useState<"checking" | "locked" | "open">("checking");
+  const [state, setState] = useState<"checking" | "locked" | "open">("open");
   const [code, setCode] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -59,7 +59,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
             <Lock className="size-4 text-violet-300" /> Private workspace
           </div>
           <p className="mb-4 text-[11px] leading-relaxed text-ink-400">
-            This GrokDesk deployment is protected. Enter the access code configured by the owner.
+            This Darli Ai deployment is protected. Enter the access code configured by the owner.
           </p>
           <label className="mb-1 block text-[10px] uppercase tracking-wide text-ink-400">Access code</label>
           <div className="relative">
