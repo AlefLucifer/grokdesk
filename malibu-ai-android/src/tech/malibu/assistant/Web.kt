@@ -26,7 +26,7 @@ object Web {
         connectTimeout: Int = 20_000,
         readTimeout: Int = 60_000
     ): Resp {
-        val c = URL(url) as HttpURLConnection
+        val c = URL(url).openConnection() as HttpURLConnection
         c.requestMethod = method
         c.connectTimeout = connectTimeout
         c.readTimeout = readTimeout

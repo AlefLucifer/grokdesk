@@ -86,7 +86,7 @@ object Api {
         body: String?,
         extraHeaders: Map<String, String>?
     ): HttpURLConnection {
-        val c = URL(url) as HttpURLConnection
+        val c = URL(url).openConnection() as HttpURLConnection
         c.requestMethod = method
         c.connectTimeout = 20_000
         c.readTimeout = 300_000
