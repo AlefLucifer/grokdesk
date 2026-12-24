@@ -21,8 +21,9 @@ command -v java >/dev/null || { echo "FATAL: java not found"; exit 1; }
 command -v keytool >/dev/null || { echo "FATAL: keytool not found"; exit 1; }
 
 AAPT2="$TC/aapt/node_modules/aaptjs3/bin/x64/linux/aapt2"
-KOTLINC="$TC/kotlin/node_modules/kotlin-compiler/bin/kotlinc"
-STDLIB="$TC/kotlin/node_modules/kotlin-compiler/lib/kotlin-stdlib.jar"
+# Kotlin 1.9.25: its stdlib is (almost) free of invokedynamic, which dx cannot desugar
+KOTLINC="$TC/kotlin19/node_modules/kotlin-compiler/bin/kotlinc"
+STDLIB="$TC/kotlin19/node_modules/kotlin-compiler/lib/kotlin-stdlib.jar"
 ANDROID_JAR="$TC/lib/android.jar"
 ECJ="$TC/lib/ecj.jar"
 DX="$TC/lib/dx.jar"
@@ -62,6 +63,7 @@ echo "[4/8] kotlinc"
 KOTLINC_SOURCES=$(find "$SRC" -name '*.kt')
 [ -n "$KOTLINC_SOURCES" ] || { echo "FATAL: no .kt sources"; exit 1; }
 "$KOTLINC" -jvm-target 1.8 -nowarn \
+  -Xlambdas=class -Xsam-conversions=class -Xstring-concat=inline \
   -classpath "$ANDROID_JAR:$OUT/classes" \
   -d "$OUT/classes" $KOTLINC_SOURCES
 
@@ -81,6 +83,38 @@ print('stdlib filtered ->', dst)
 PY
 java -cp "$DX" com.android.dx.command.Main --dex --min-sdk-version 26 \
   --output="$OUT/classes.dex" "$OUT/classes" "$OUT/stdlib-dex.jar"
+
+echo "[5b/8] assert: our classes are indy-free (dx cannot desugar invokedynamic)"
+python3 - "$OUT/classes" "$OUT/stdlib-dex.jar" <<'PY'
+import sys, zipfile, os
+classes_dir, stdlib = sys.argv[1], sys.argv[2]
+# 1) our own classes: zero tolerance
+bad_ours = []
+for root, _, files in os.walk(classes_dir):
+    for f in files:
+        if f.endswith('.class'):
+            p = os.path.join(root, f)
+            d = open(p, 'rb').read()
+            if b'LambdaMetafactory' in d or b'StringConcatFactory' in d:
+                bad_ours.append(p)
+if bad_ours:
+    print('FATAL: our classes contain indy:', bad_ours)
+    sys.exit(1)
+# 2) stdlib: allow only the two known 1.9-era classes (unused by this app)
+ALLOWED = {b'kotlin/comparisons/ComparisonsKt__ComparisonsKt.class',
+           b'kotlin/streams/jdk8/StreamsKt.class'}
+bad_std = []
+with zipfile.ZipFile(stdlib) as z:
+    for n in z.namelist():
+        if n.endswith('.class'):
+            d = z.read(n)
+            if (b'LambdaMetafactory' in d or b'StringConcatFactory' in d) and n.encode() not in ALLOWED:
+                bad_std.append(n)
+if bad_std:
+    print('FATAL: unexpected indy in stdlib:', bad_std)
+    sys.exit(1)
+print('indy check passed (ours=0, stdlib allowlist only) ✓')
+PY
 
 echo "[6/8] package dex into apk"
 python3 - "$OUT/base.apk" "$OUT/classes.dex" "$OUT/packed.apk" <<'PY'

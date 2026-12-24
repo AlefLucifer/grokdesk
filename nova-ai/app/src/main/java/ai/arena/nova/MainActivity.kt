@@ -10,6 +10,7 @@ import android.view.Gravity
 import android.view.View
 import android.widget.FrameLayout
 import android.widget.LinearLayout
+import android.widget.ScrollView
 import android.widget.TextView
 import ai.arena.nova.ui.C
 import ai.arena.nova.ui.Screens
@@ -31,7 +32,46 @@ class MainActivity : Activity() {
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        try {
+            buildUi()
+        } catch (t: Throwable) {
+            setContentView(fatalView(t))
+        }
+    }
 
+    /** Render an in-app crash report instead of dying silently (for diagnosis without a PC). */
+    private fun fatalView(t: Throwable): View {
+        val sw = java.io.StringWriter()
+        t.printStackTrace(java.io.PrintWriter(sw))
+        val trace = "$sw\n\n${android.os.Build.FINGERPRINT}\nNova 0.1.0"
+        val root = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setBackgroundColor(T.BG)
+            val p = T.dp(this@MainActivity, 20)
+            setPadding(p, T.dp(this@MainActivity, 36), p, p)
+        }
+        root.addView(T.tv(this, "⚠️  خطای راه‌اندازی", 19f, T.DANGER, bold = true))
+        root.addView(C.vspace(this, 8))
+        root.addView(T.tv(this, "این متن را کپی و بفرست تا رفع شود:", 13f, T.TEXT2))
+        root.addView(C.vspace(this, 12))
+        root.addView(ScrollView(this).apply {
+            background = T.rounded(this@MainActivity, T.SURFACE, 12, 1, T.BORDER)
+            val p = T.dp(this@MainActivity, 12)
+            setPadding(p, p, p, p)
+            addView(T.mono(this@MainActivity, trace, 11f, T.TEXT))
+        }, LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, 0, 1f))
+        root.addView(C.vspace(this, 14))
+        root.addView(C.primaryBtn(this, "📋  کپی خطا").apply {
+            setOnClickListener {
+                val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("nova-crash", trace))
+                android.widget.Toast.makeText(this@MainActivity, "کپی شد ✓", android.widget.Toast.LENGTH_SHORT).show()
+            }
+        })
+        return root
+    }
+
+    private fun buildUi() {
         val root = FrameLayout(this).apply {
             setBackgroundColor(T.BG)
             layoutDirection = View.LAYOUT_DIRECTION_RTL
