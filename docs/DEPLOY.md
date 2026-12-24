@@ -75,7 +75,30 @@ Settings → Deployment & runtime should show **Durable (Supabase)**.
 curl -H "Authorization: Bearer $CRON_SECRET" http://localhost:3000/api/cron
 ```
 
-**Hobby plan:** Vercel only allows one cron run per day, so `vercel.json` ships a daily schedule. For a 15-minute cadence use either:
+### 15-minute cron without a Pro plan (Supabase pg_cron)
+
+Supabase can tick the deployment for you. In the SQL editor:
+
+```sql
+create extension if not exists pg_cron with schema extensions;
+create extension if not exists pg_net with schema extensions;
+
+select cron.schedule(
+  'grokdesk-automations',
+  '*/15 * * * *',
+  $$
+  select net.http_get(
+    url := 'https://YOUR-APP.vercel.app/api/cron',
+    headers := jsonb_build_object('Authorization', 'Bearer YOUR_CRON_SECRET'),
+    timeout_milliseconds := 60000
+  );
+  $$
+);
+```
+
+`select * from cron.job;` confirms it is scheduled and `select * from net._http_response order by id desc limit 5;` shows the responses. The cron endpoint returns `{ ok, ran, results }`.
+
+**Hobby plan:** Vercel only allows one cron run per day, so `vercel.json` ships a daily schedule. Alternatives for a 15-minute cadence:
 
 - the bundled GitHub Actions workflow `.github/workflows/grokdesk-cron.yml` — set repo secrets `GROKDESK_CRON_URL` (e.g. `https://grokdesk.vercel.app`) and `CRON_SECRET` (the same value as the Vercel env var), or
 - an external scheduler (cron-job.org, EasyCron) hitting `/api/cron` with `Authorization: Bearer $CRON_SECRET`.

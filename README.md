@@ -171,7 +171,7 @@ Recording is client-side by design: no ffmpeg, no server render farm, works on V
 ## 24/7 automations
 
 - Create per-visitor schedules (`15 min` → `24 h`) with a prompt, provider and model.
-- `GET /api/cron` (Vercel Cron daily on Hobby, or any external scheduler) runs due schedules, up to 3 per invocation.
+- `GET /api/cron` (Vercel Cron daily on Hobby, plus a 15-minute Supabase pg_cron tick — see `docs/DEPLOY.md`) runs due schedules, up to 3 per invocation.
 - Each run writes `automations/<slug>-<date>.md` to the workspace, stores the last result, increments counters, and pushes a Telegram message if a bot is connected.
 - `Run now` executes immediately from the UI.
 - Protect the endpoint with `CRON_SECRET` (Vercel automatically sends `Authorization: Bearer $CRON_SECRET`).
