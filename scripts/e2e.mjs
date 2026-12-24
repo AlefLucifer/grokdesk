@@ -1,0 +1,220 @@
+#!/usr/bin/env node
+/**
+ * GrokDesk smoke test — exercises the real HTTP surface in Demo mode.
+ * Usage: node scripts/e2e.mjs [baseUrl]
+ * If the deployment uses ACCESS_CODE, pass it as ACCESS_CODE in the env.
+ */
+
+const BASE = (process.argv[2] || process.env.BASE_URL || "http://localhost:3000").replace(/\/$/, "");
+const SID = `e2e_${Date.now().toString(36)}_${Math.random().toString(36).slice(2, 8)}`;
+const ACCESS = process.env.ACCESS_CODE || "";
+
+let pass = 0;
+let fail = 0;
+const failures = [];
+
+function ok(name, detail = "") {
+  pass++;
+  console.log(`  \x1b[32m✓\x1b[0m ${name}${detail ? ` \x1b[90m— ${detail}\x1b[0m` : ""}`);
+}
+function bad(name, error) {
+  fail++;
+  failures.push(`${name}: ${error}`);
+  console.log(`  \x1b[31m✗\x1b[0m ${name} \x1b[31m— ${error}\x1b[0m`);
+}
+function assert(cond, message) {
+  if (!cond) throw new Error(message);
+}
+
+async function req(path, options = {}) {
+  const res = await fetch(`${BASE}${path}`, {
+    ...options,
+    headers: {
+      "x-gd-session": SID,
+      ...(ACCESS ? { "x-gd-access": ACCESS } : {}),
+      ...(options.body ? { "Content-Type": "application/json" } : {}),
+      ...(options.headers || {}),
+    },
+  });
+  const text = await res.text();
+  let json = null;
+  try {
+    json = text ? JSON.parse(text) : null;
+  } catch {
+    json = text;
+  }
+  return { res, json, text };
+}
+
+async function chat(prompt, agentMode = true) {
+  const res = await fetch(`${BASE}/api/chat`, {
+    method: "POST",
+    headers: {
+      "Content-Type": "application/json",
+      "x-gd-session": SID,
+      ...(ACCESS ? { "x-gd-access": ACCESS } : {}),
+    },
+    body: JSON.stringify({
+      providerId: "demo",
+      model: "demo-engine",
+      agentMode,
+      messages: [{ role: "user", content: prompt }],
+    }),
+  });
+  if (!res.ok) throw new Error(`chat HTTP ${res.status}: ${(await res.text()).slice(0, 200)}`);
+  const reader = res.body.getReader();
+  const decoder = new TextDecoder();
+  let buffer = "";
+  const events = [];
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (done) break;
+    buffer += decoder.decode(value, { stream: true });
+    const lines = buffer.split("\n");
+    buffer = lines.pop() || "";
+    for (const line of lines) {
+      if (!line.trim()) continue;
+      try {
+        events.push(JSON.parse(line));
+      } catch {
+        /* ignore */
+      }
+    }
+  }
+  return events;
+}
+
+async function test(name, fn) {
+  try {
+    await fn();
+  } catch (err) {
+    bad(name, err.message);
+  }
+}
+
+console.log(`\n\x1b[1mGrokDesk smoke test\x1b[0m → ${BASE}\n`);
+
+await test("health endpoint", async () => {
+  const { res, json } = await req("/api/health");
+  assert(res.ok, `HTTP ${res.status}`);
+  assert(json.ok === true, "ok flag missing");
+  ok("health endpoint", `storage=${json.storage}, providers=${json.providers.length}`);
+});
+
+await test("auth gate", async () => {
+  const { res, json } = await req("/api/auth");
+  assert(res.ok, `HTTP ${res.status}`);
+  if (json.required && !ACCESS) throw new Error("deployment needs ACCESS_CODE env to run the suite");
+  ok("auth gate", json.required ? "access code accepted" : "open deployment");
+});
+
+await test("providers", async () => {
+  const { res, json } = await req("/api/providers");
+  assert(res.ok, `HTTP ${res.status}`);
+  const ids = json.providers.map((p) => p.id);
+  assert(ids.includes("freemodel") && ids.includes("anymodel"), `unexpected providers: ${ids}`);
+  ok("providers", `${json.providers.length} configured · storage=${json.storage}`);
+});
+
+await test("studio image", async () => {
+  const { res, json } = await req("/api/studio", {
+    method: "POST",
+    body: JSON.stringify({ kind: "image", prompt: "neon tiger poster", providerId: "demo", aspect: "square" }),
+  });
+  assert(res.ok, `HTTP ${res.status}`);
+  assert(json.code.includes("<svg"), "expected SVG output");
+  ok("studio image", `${json.engine} · ${json.code.length} bytes`);
+});
+
+await test("studio video", async () => {
+  const { res, json } = await req("/api/studio", {
+    method: "POST",
+    body: JSON.stringify({ kind: "video", prompt: "AI teaser", providerId: "demo" }),
+  });
+  assert(res.ok, `HTTP ${res.status}`);
+  assert(/<canvas/i.test(json.code), "expected canvas html");
+  ok("studio video", `${json.engine} · ${json.code.length} bytes`);
+});
+
+let imagePath = "";
+await test("agent loop → image tool", async () => {
+  const events = await chat("Generate a poster image for a synthwave coffee brand");
+  const toolStart = events.find((e) => e.type === "tool_start" && e.call.name === "generate_image");
+  const fileEvent = events.find((e) => e.type === "file");
+  const done = events.find((e) => e.type === "done");
+  assert(toolStart, "generate_image was not called");
+  assert(fileEvent, "no file event emitted");
+  assert(done && done.finish !== "error", "stream did not finish");
+  imagePath = fileEvent.path;
+  ok("agent loop → image tool", `${toolStart.call.name} → ${fileEvent.path}`);
+});
+
+await test("agent loop → file tool", async () => {
+  const events = await chat("Design a landing page and save it as an artifact");
+  const fileEvent = events.find((e) => e.type === "file");
+  assert(fileEvent, "no artifact created");
+  assert(events.some((e) => e.type === "done"), "stream did not finish");
+  ok("agent loop → file tool", fileEvent.path);
+});
+
+await test("workspace + binary serving", async () => {
+  const { res, json } = await req("/api/workspace");
+  assert(res.ok, `HTTP ${res.status}`);
+  assert(json.files.length >= 2, `expected files, got ${json.files.length}`);
+  const raw = await fetch(`${BASE}/api/workspace?path=${encodeURIComponent(imagePath)}&raw=1&sid=${encodeURIComponent(SID)}`);
+  assert(raw.ok, `raw HTTP ${raw.status}`);
+  const type = raw.headers.get("content-type") || "";
+  assert(type.includes("svg"), `unexpected content-type ${type}`);
+  ok("workspace + binary serving", `${json.files.length} files · ${type.split(";")[0]}`);
+});
+
+await test("skills library", async () => {
+  const { res, json } = await req("/api/skills");
+  assert(res.ok, `HTTP ${res.status}`);
+  assert(json.skills.length >= 11, `expected 11 built-ins, got ${json.skills.length}`);
+  assert(json.skills.some((s) => s.id === "token-optimizer" && s.enabled), "token optimizer not enabled");
+  ok("skills library", `${json.skills.length} installed`);
+});
+
+await test("skills discovery (GitHub)", async () => {
+  const { res, json } = await req("/api/skills/discover?q=web%20design");
+  assert(res.ok, `HTTP ${res.status}`);
+  assert(json.repos.length > 0, "no repositories returned");
+  ok("skills discovery", `${json.source} · ${json.repos[0].fullName}`);
+});
+
+let taskId = "";
+await test("automations", async () => {
+  const create = await req("/api/tasks", {
+    method: "POST",
+    body: JSON.stringify({ name: "E2E check", prompt: "Summarize the workspace", everyMinutes: 60, providerId: "demo", model: "demo-engine" }),
+  });
+  assert(create.res.ok, `create HTTP ${create.res.status}`);
+  taskId = create.json.task.id;
+  const run = await req("/api/tasks", { method: "POST", body: JSON.stringify({ action: "run", id: taskId }) });
+  assert(run.res.ok, `run HTTP ${run.res.status}`);
+  assert(run.json.task.lastStatus === "ok", `run status ${run.json.task.lastStatus}`);
+  ok("automations", `run ok · ${run.json.task.runs} total`);
+});
+
+await test("usage ledger", async () => {
+  const { res, json } = await req("/api/usage");
+  assert(res.ok, `HTTP ${res.status}`);
+  assert(json.events.length >= 2, "no usage events recorded");
+  ok("usage ledger", `${json.today.requests} today · ${json.today.total} tokens`);
+});
+
+await test("cleanup", async () => {
+  if (taskId) {
+    const { res } = await req(`/api/tasks?id=${taskId}`, { method: "DELETE" });
+    assert(res.ok, `HTTP ${res.status}`);
+  }
+  ok("cleanup", "test task removed");
+});
+
+console.log(`\n\x1b[1m${pass} passed, ${fail} failed\x1b[0m`);
+if (fail) {
+  console.log("\nFailures:");
+  for (const f of failures) console.log(`  - ${f}`);
+  process.exit(1);
+}

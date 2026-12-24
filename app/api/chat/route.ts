@@ -1,0 +1,390 @@
+import { NextRequest } from "next/server";
+import type { ChatRequest, StreamEvent, ToolCall, Usage } from "@/lib/types";
+import { json, authorized, unauthorized } from "@/lib/server/session";
+import { sessionId } from "@/lib/server/session";
+import {
+  getConnectors,
+  getMemories,
+  getSkills,
+  getWorkspace,
+  listProviders,
+  logUsage,
+  resolveProvider,
+} from "@/lib/server/state";
+import {
+  ProviderError,
+  streamCompletion,
+  type ToolSchema,
+  type WireMessage,
+} from "@/lib/providers/client";
+import { demoCompletion } from "@/lib/providers/demo";
+import { buildAgentTools, runTool } from "@/lib/tools";
+import { compactMessages, contextWindow, estimateTokens } from "@/lib/tokens";
+import { basePrompt } from "@/lib/prompt";
+import { isPersian, truncate } from "@/lib/utils";
+import type { ChatMessage } from "@/lib/types";
+
+export const runtime = "nodejs";
+export const maxDuration = 300;
+export const dynamic = "force-dynamic";
+
+const CONCURRENCY = new Map<string, { count: number; reset: number }>();
+function rateLimited(sid: string) {
+  const now = Date.now();
+  const rec = CONCURRENCY.get(sid);
+  if (!rec || now > rec.reset) {
+    CONCURRENCY.set(sid, { count: 1, reset: now + 60_000 });
+    return false;
+  }
+  rec.count++;
+  return rec.count > 40;
+}
+
+function wireFromHistory(messages: ChatRequest["messages"]): WireMessage[] {
+  return messages.map((m) => {
+    if (m.role === "user" && m.attachments?.length) {
+      const images = m.attachments.filter((a) => a.dataUrl && a.mime.startsWith("image/"));
+      const parts: Array<Record<string, unknown>> = [];
+      if (m.content?.trim()) parts.push({ type: "text", text: m.content });
+      for (const a of m.attachments) {
+        if (a.text) parts.push({ type: "text", text: `--- ${a.name} ---\n${a.text}` });
+      }
+      for (const img of images) {
+        parts.push({ type: "image_url", image_url: { url: img.dataUrl, detail: "auto" } });
+      }
+      return { role: "user", content: parts.length ? parts : [{ type: "text", text: m.content || "" }] };
+    }
+    return { role: m.role === "tool" ? "assistant" : m.role, content: m.content || "" } as WireMessage;
+  });
+}
+
+type ProviderList = Awaited<ReturnType<typeof listProviders>>;
+
+function pickFallback(
+  list: ProviderList,
+  tried: Set<string>,
+  requested: string
+): { provider: ProviderList[number]; model: string } | null {
+  const candidates = list.filter((p) => p.enabled && p.kind !== "demo" && p.hasKey && !tried.has(p.id));
+  if (!candidates.length) return null;
+  const match = candidates.find((p) => (p.models || []).some((m) => m.id === requested)) || candidates[0];
+  const ids = (match.models || []).map((m) => m.id);
+  const model = ids.includes(requested) ? requested : ids[0];
+  if (!model) return null;
+  return { provider: match, model };
+}
+
+export async function POST(req: NextRequest) {
+  if (!authorized(req)) return unauthorized();
+  const sid = sessionId(req);
+  if (rateLimited(sid)) return json({ error: "Too many requests — wait a minute." }, { status: 429 });
+
+  let body: ChatRequest;
+  try {
+    body = (await req.json()) as ChatRequest;
+  } catch {
+    return json({ error: "Invalid JSON body" }, { status: 400 });
+  }
+  if (!Array.isArray(body.messages) || !body.messages.length) {
+    return json({ error: "messages[] is required" }, { status: 400 });
+  }
+
+  const provider = await resolveProvider(sid, body.providerId || "freemodel");
+  const isDemo = provider.kind === "demo";
+  if (!isDemo && !provider.apiKey) {
+    return json(
+      {
+        error: `No API key for ${provider.name}. Add it in Settings → Providers, or switch to Demo Engine.`,
+        code: "missing_key",
+      },
+      { status: 400 }
+    );
+  }
+
+  const model = body.model || (isDemo ? "demo-engine" : "gpt-5");
+  const agentMode = Boolean(body.agentMode);
+  const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
+  const persian = isPersian(lastUser?.content || "");
+
+  const [files, skills, memories, connectors, providers] = await Promise.all([
+    getWorkspace(sid).then((ws) => Object.values(ws)),
+    getSkills(sid).then((all) => all.filter((s) => s.enabled)),
+    getMemories(sid),
+    getConnectors(sid).then((all) => all.filter((c) => c.status === "connected")),
+    listProviders(sid),
+  ]);
+
+  const system = basePrompt({
+    model,
+    providerName: provider.name,
+    agent: agentMode,
+    demo: isDemo,
+    persian,
+    files,
+    skills,
+    memories,
+    connectors,
+    extra: body.system,
+  });
+
+  let schemas: ToolSchema[] = [];
+  if (agentMode) {
+    const built = await buildAgentTools({
+      sid,
+      provider: { baseUrl: provider.baseUrl, apiKey: provider.apiKey, kind: provider.kind, id: provider.id },
+      connectors,
+      model,
+    });
+    schemas = built.schemas;
+  }
+
+  const win = contextWindow(model);
+  const reserve = Math.min(8000, Math.max(2000, body.maxTokens || 4000));
+  const compacted = compactMessages(
+    body.messages.map((m) => ({ role: m.role, content: m.content, attachments: m.attachments })),
+    { budget: Math.min(win, 200_000), reserve }
+  );
+  const droppedNotice = compacted.dropped > 0;
+
+  const wire: WireMessage[] = [
+    { role: "system", content: system },
+    ...wireFromHistory(compacted.messages as ChatRequest["messages"]),
+  ];
+
+  const encoder = new TextEncoder();
+  const stream = new ReadableStream<Uint8Array>({
+    async start(controller) {
+      let closed = false;
+      const send = (event: StreamEvent) => {
+        if (closed) return;
+        try {
+          controller.enqueue(encoder.encode(`${JSON.stringify(event)}\n`));
+        } catch {
+          closed = true;
+        }
+      };
+      const finish = () => {
+        if (!closed) {
+          closed = true;
+          try {
+            controller.close();
+          } catch {
+            /* already closed */
+          }
+        }
+      };
+
+      const usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0, savedTokens: compacted.savedTokens };
+      let steps = 0;
+      let totalText = "";
+      const startedAt = Date.now();
+
+      let activeProvider = provider;
+      let activeModel = model;
+      const tried = new Set<string>([provider.id]);
+      let sentAny = false;
+
+      try {
+        send({ type: "start", model, providerId: provider.id });
+        if (droppedNotice) {
+          send({
+            type: "status",
+            message: `Context compacted · ${compacted.dropped} old turns dropped · ~${compacted.savedTokens} tokens saved`,
+            level: "info",
+          });
+        }
+
+        const MAX_STEPS = 6;
+        let finishReason = "stop";
+
+        while (steps < MAX_STEPS) {
+          if (req.signal.aborted) throw new ProviderError("Stopped", 499);
+          steps++;
+          let assistantText = "";
+          let reasoningText = "";
+          let toolCalls: ToolCall[] = [];
+          let finish = "stop";
+
+          const iterable: AsyncGenerator<
+            | { type: "text"; delta: string }
+            | { type: "reasoning"; delta: string }
+            | { type: "tool_calls"; calls: ToolCall[] }
+            | { type: "usage"; prompt: number; completion: number }
+            | { type: "finish"; reason: string }
+          > = isDemo
+            ? demoCompletion({ messages: wire, tools: schemas, agentMode })
+            : streamCompletion({
+                baseUrl: activeProvider.baseUrl,
+                apiKey: activeProvider.apiKey,
+                model: activeModel,
+                messages: wire,
+                tools: schemas.length ? schemas : undefined,
+                temperature: body.temperature,
+                maxTokens: body.maxTokens,
+                signal: req.signal,
+              });
+
+          try {
+            for await (const chunk of iterable) {
+              if (chunk.type === "text") {
+                assistantText += chunk.delta;
+                sentAny = true;
+                send({ type: "text", delta: chunk.delta });
+              } else if (chunk.type === "reasoning") {
+                reasoningText += chunk.delta;
+                send({ type: "reasoning", delta: chunk.delta });
+              } else if (chunk.type === "usage") {
+                usage.promptTokens += chunk.prompt;
+                usage.completionTokens += chunk.completion;
+              } else if (chunk.type === "tool_calls") {
+                toolCalls = chunk.calls;
+                sentAny = true;
+              } else if (chunk.type === "finish") {
+                finish = chunk.reason;
+              }
+            }
+          } catch (streamErr) {
+            const pe = streamErr as ProviderError;
+            const retryable =
+              pe instanceof ProviderError && [429, 500, 502, 503, 504].includes(pe.status) && !req.signal.aborted;
+            const fallback = retryable && !sentAny ? pickFallback(providers, tried, model) : null;
+            if (!fallback) throw streamErr;
+            const resolved = await resolveProvider(sid, fallback.provider.id).catch(() => null);
+            if (!resolved?.apiKey) throw streamErr;
+            send({
+              type: "status",
+              message: `${activeProvider.name} is unavailable — retrying on ${fallback.provider.name}`,
+              level: "warn",
+            });
+            activeProvider = resolved;
+            activeModel = fallback.model;
+            tried.add(fallback.provider.id);
+            steps--;
+            continue;
+          }
+
+          if (!toolCalls.length || !agentMode) {
+            finishReason = finish || "stop";
+            totalText = assistantText;
+            break;
+          }
+
+          // assistant turn that requests tools
+          wire.push({
+            role: "assistant",
+            content: assistantText || null,
+            tool_calls: toolCalls.map((c) => ({
+              id: c.id,
+              type: "function" as const,
+              function: { name: c.name, arguments: JSON.stringify(c.args ?? {}) },
+            })),
+          });
+
+          for (const call of toolCalls) {
+            if (req.signal.aborted) break;
+            send({ type: "tool_start", call, step: steps });
+            const t0 = Date.now();
+            let outcome;
+            try {
+              outcome = await runTool(call.name, call.args || {}, {
+                sid,
+                provider: { ...provider, id: provider.id },
+                connectors,
+                model,
+              });
+            } catch (err) {
+              outcome = { content: `Tool crashed: ${(err as Error).message}` };
+            }
+            const elapsed = Date.now() - t0;
+            send({
+              type: "tool_result",
+              call,
+              step: steps,
+              result: {
+                id: call.id,
+                name: call.name,
+                ok: !outcome.content.startsWith("✗") && !outcome.content.startsWith("Unknown tool"),
+                content: truncate(outcome.content, 5000),
+                elapsedMs: elapsed,
+              },
+            });
+            for (const f of outcome.files || []) send({ type: "file", path: f.path, kind: f.kind });
+            const plan = outcome.meta?.plan;
+            if (Array.isArray(plan)) {
+              send({
+                type: "plan",
+                steps: plan.map((p) => ({
+                  title: String((p as { title?: string }).title ?? ""),
+                  status: String((p as { status?: string }).status ?? "pending"),
+                })),
+              });
+            }
+            wire.push({
+              role: "tool",
+              tool_call_id: call.id,
+              name: call.name,
+              content: truncate(outcome.content, 14000),
+            });
+          }
+
+          if (steps >= MAX_STEPS) {
+            finishReason = "step_limit";
+            send({ type: "status", message: "Step limit reached — wrapping up.", level: "warn" });
+            break;
+          }
+        }
+
+        usage.totalTokens = usage.promptTokens + usage.completionTokens;
+        if (!usage.totalTokens) {
+          usage.promptTokens = wire.reduce(
+            (n, m) => n + estimateTokens(typeof m.content === "string" ? m.content : JSON.stringify(m.content)),
+            0
+          );
+          usage.completionTokens = estimateTokens(totalText);
+          usage.totalTokens = usage.promptTokens + usage.completionTokens;
+        }
+        send({ type: "usage", usage });
+        send({ type: "done", finish: finishReason, steps, usage });
+
+        await logUsage(sid, {
+          at: Date.now(),
+          providerId: activeProvider.id,
+          model: activeModel,
+          promptTokens: usage.promptTokens,
+          completionTokens: usage.completionTokens,
+          savedTokens: usage.savedTokens || 0,
+        }).catch(() => {});
+      } catch (err) {
+        const e = err as ProviderError;
+        if (e.message === "Stopped" || req.signal.aborted) {
+          send({ type: "done", finish: "aborted", steps });
+        } else if (e instanceof ProviderError) {
+          send({ type: "error", message: e.message });
+          send({ type: "done", finish: "error", steps });
+        } else {
+          send({ type: "error", message: (err as Error).message || "Unexpected error" });
+          send({ type: "done", finish: "error", steps });
+        }
+      } finally {
+        void startedAt;
+        finish();
+      }
+    },
+    cancel() {
+      /* client aborted */
+    },
+  });
+
+  return new Response(stream, {
+    headers: {
+      "Content-Type": "application/x-ndjson; charset=utf-8",
+      "Cache-Control": "no-cache, no-transform",
+      "X-Accel-Buffering": "no",
+      Connection: "keep-alive",
+    },
+  });
+}
+
+export async function GET() {
+  return json({ error: "Use POST" }, { status: 405 });
+}

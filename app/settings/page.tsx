@@ -1,0 +1,494 @@
+"use client";
+
+import { useMemo, useRef, useState } from "react";
+import {
+  AlertCircle,
+  CheckCircle2,
+  ChevronRight,
+  Cpu,
+  Database,
+  Download,
+  ExternalLink,
+  Globe,
+  HardDrive,
+  Key,
+  Languages,
+  Loader2,
+  Lock,
+  RefreshCw,
+  Rocket,
+  Save,
+  Settings as SettingsIcon,
+  ShieldCheck,
+  Sparkles,
+  Trash2,
+  Upload,
+  Volume2,
+  Wand2,
+  Zap,
+} from "lucide-react";
+import { useI18n } from "@/lib/i18n";
+import { usePrefs, useThreads } from "@/lib/client/store";
+import { useResource } from "@/lib/client/hooks";
+import { api } from "@/lib/client/api";
+import type { ProviderInfo } from "@/lib/types";
+import { PageHeader, PageShell } from "@/components/page-header";
+import { useToast } from "@/components/toast";
+import { cn, cxNumber, downloadBlob, formatNumber, timeAgo } from "@/lib/utils";
+
+export default function SettingsPage() {
+  const { t, locale, setLocale } = useI18n();
+  const toast = useToast();
+  const prefs = usePrefs();
+  const { threads, clearAll, importThreads } = useThreads();
+  const { data: providerData, refresh: refreshProviders } = useResource<{ providers: ProviderInfo[]; storage: string }>("/api/providers");
+  const { data: usage, refresh: refreshUsage } = useResource<{
+    events: { at: number; providerId: string; model: string; promptTokens: number; completionTokens: number; savedTokens: number }[];
+    today: { requests: number; promptTokens: number; completionTokens: number; savedTokens: number; total: number };
+    allTime: { requests: number; promptTokens: number; completionTokens: number; savedTokens: number };
+  }>("/api/usage");
+  const { data: health, refresh: refreshHealth } = useResource<{
+    storage: string;
+    providersReady: number;
+    keys: Record<string, boolean>;
+    cron: boolean;
+    version: string;
+  }>("/api/health");
+  const importRef = useRef<HTMLInputElement>(null);
+
+  const providers = useMemo(() => providerData?.providers ?? [], [providerData]);
+
+  const exportChats = () => {
+    downloadBlob(`grokdesk-chats-${new Date().toISOString().slice(0, 10)}.json`, JSON.stringify({ version: 1, threads }, null, 2), "application/json");
+    toast(t("exported") || "Exported", "success");
+  };
+
+  const importChats = async (file: File) => {
+    try {
+      const data = JSON.parse(await file.text());
+      const list = Array.isArray(data) ? data : data.threads;
+      if (!Array.isArray(list)) throw new Error("Invalid file");
+      importThreads(list);
+      toast(`${list.length} chats imported`, "success");
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
+
+  return (
+    <PageShell>
+      <PageHeader
+        icon={<SettingsIcon className="size-4" />}
+        title={t("settings")}
+        subtitle={locale === "fa" ? "ارائه‌دهنده‌ها، مدل‌ها، ظاهر، داده و استقرار — همه در یک جا." : "Providers, models, appearance, data and deployment — all in one place."}
+        actions={
+          <button
+            onClick={() => {
+              refreshProviders();
+              refreshUsage();
+              refreshHealth();
+            }}
+            className="btn !py-1.5 !text-[11.5px]"
+          >
+            <RefreshCw className="size-3.5" /> {t("refresh")}
+          </button>
+        }
+      />
+
+      <Section icon={<Key className="size-4" />} title={locale === "fa" ? "ارائه‌دهنده‌های توکن" : "Token providers"} subtitle={locale === "fa" ? "کلید FreeModel و AnyModel را وارد کنید؛ درخواست‌ها سمت سرور به این دو مسیر می‌روند." : "Add your FreeModel and AnyModel keys. Requests are proxied server-side to these OpenAI-compatible endpoints."}>
+        <div className="grid gap-3 md:grid-cols-2">
+          {providers.map((provider) => (
+            <ProviderCard
+              key={provider.id}
+              provider={provider}
+              onChanged={async () => {
+                await refreshProviders();
+                await refreshHealth();
+              }}
+            />
+          ))}
+        </div>
+        <div className="mt-3 flex items-start gap-2.5 rounded-xl border border-amber-500/15 bg-amber-500/[0.04] px-3 py-2.5 text-[10.5px] leading-relaxed text-amber-200/80">
+          <Sparkles className="mt-0.5 size-3.5 shrink-0" />
+          <p>
+            {locale === "fa"
+              ? "تا وقتی کلید ندارید، Demo Engine همه بخش‌ها را کار می‌اندازد. بعد از ذخیره کلید، «Sync models» فهرست واقعی مدل‌ها را از /v1/models می‌گیرد. کلیدها AES-256-GCM رمزنگاری و فقط سمت سرور استفاده می‌شوند."
+              : "Until a key exists, the Demo Engine keeps every feature alive. After saving, Sync models pulls the live catalog from /v1/models. Keys are AES-256-GCM encrypted and used server-side only."}
+          </p>
+        </div>
+      </Section>
+
+      <Section icon={<Wand2 className="size-4" />} title={locale === "fa" ? "رفتار مدل" : "Model behaviour"} subtitle={locale === "fa" ? "پیش‌فرض‌های هر گفتگو — قابل تغییر از کامپوزر." : "Defaults for every new turn — still adjustable from the composer."}>
+        <div className="grid gap-4 sm:grid-cols-2">
+          <div>
+            <div className="mb-1 flex items-center justify-between">
+              <label className="text-[11px] text-ink-300">{t("temperature")}</label>
+              <span className="font-mono text-[10.5px] text-ink-400">{prefs.temperature.toFixed(2)}</span>
+            </div>
+            <input
+              type="range"
+              min={0}
+              max={1.5}
+              step={0.05}
+              value={prefs.temperature}
+              onChange={(e) => prefs.set({ temperature: Number(e.target.value) })}
+              className="w-full accent-violet-500"
+            />
+            <p className="mt-1 text-[9.5px] text-ink-400/70">
+              {locale === "fa" ? "کم = دقیق و کدی؛ زیاد = خلاق" : "Low = precise/code, high = creative"}
+            </p>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-ink-300">{t("maxTokens")}</label>
+            <input
+              type="number"
+              min={256}
+              max={32000}
+              step={256}
+              value={prefs.maxTokens}
+              onChange={(e) => prefs.set({ maxTokens: Number(e.target.value) || 4096 })}
+              className="input"
+            />
+            <p className="mt-1 text-[9.5px] text-ink-400/70">{locale === "fa" ? "سقف خروجی هر پاسخ" : "Per-response output ceiling"}</p>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-col gap-2">
+          <Toggle
+            icon={<Sparkles className="size-3.5" />}
+            label={t("agentMode")}
+            hint={locale === "fa" ? "ابزارها، فایل‌ها، کانکتورها و پلن به‌صورت پیش‌فرض فعال باشند" : "Tools, files, connectors and plans on by default"}
+            checked={prefs.agentMode}
+            onChange={(v) => prefs.set({ agentMode: v })}
+          />
+          <Toggle
+            icon={<Volume2 className="size-3.5" />}
+            label={t("autoSpeak")}
+            hint={locale === "fa" ? "پاسخ‌ها با Web Speech خوانده شوند" : "Read answers with the browser speech engine"}
+            checked={prefs.autoSpeak}
+            onChange={(v) => prefs.set({ autoSpeak: v })}
+          />
+          <Toggle
+            icon={<Zap className="size-3.5" />}
+            label={t("compactContext")}
+            hint={locale === "fa" ? "هرس خروجی ابزارها و حذف نوبت‌های قدیمی هنگام پر شدن زمینه" : "Prune tool output and drop old turns when context fills"}
+            checked={prefs.compact}
+            onChange={(v) => prefs.set({ compact: v })}
+          />
+        </div>
+        <div className="mt-3">
+          <label className="mb-1 block text-[11px] text-ink-300">{t("systemPrompt")}</label>
+          <textarea
+            value={prefs.customSystem}
+            onChange={(e) => prefs.set({ customSystem: e.target.value })}
+            rows={3}
+            placeholder={locale === "fa" ? "مثلاً: همیشه پاسخ‌ها را کوتاه و فنی بنویس و کد را کامل بده." : "e.g. Always answer technically, keep prose short and output complete code."}
+            className="textarea !text-[11.5px]"
+          />
+          <p className="mt-1 text-[9.5px] text-ink-400/70">
+            {locale === "fa" ? "به‌عنوان بخش «دستور کاربر» به سیستم‌پرامپت اضافه می‌شود." : "Appended as a user-instructions section to the system prompt."}
+          </p>
+        </div>
+      </Section>
+
+      <Section icon={<Languages className="size-4" />} title={locale === "fa" ? "زبان و ظاهر" : "Language & appearance"} subtitle={locale === "fa" ? "رابط دو زبانه با پشتیبانی کامل RTL." : "Bilingual interface with full RTL support."}>
+        <div className="flex flex-wrap items-center gap-2">
+          {(["en", "fa"] as const).map((l) => (
+            <button
+              key={l}
+              onClick={() => setLocale(l)}
+              className={cn(
+                "flex items-center gap-2 rounded-xl border px-3 py-2 text-[12px] transition-colors",
+                locale === l ? "border-violet-400/40 bg-violet-500/10 text-violet-200" : "border-white/[0.08] text-ink-300 hover:bg-white/[0.04]"
+              )}
+            >
+              <Globe className="size-3.5" /> {l === "en" ? "English (LTR)" : "فارسی (RTL)"}
+              {locale === l && <CheckCircle2 className="size-3.5" />}
+            </button>
+          ))}
+          <div className="ms-auto flex items-center gap-2 text-[10px] text-ink-400">
+            <span className="size-3 rounded-full bg-[#8b5cf6]" />
+            <span className="size-3 rounded-full bg-[#22d3ee]" />
+            <span className="size-3 rounded-full bg-[#fb7185]" />
+            <span>Violet / Cyan / Rose</span>
+          </div>
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button onClick={() => prefs.set({ sidebarCollapsed: !prefs.sidebarCollapsed })} className="btn !text-[11px]">
+            {prefs.sidebarCollapsed ? "Expand sidebar" : "Collapse sidebar"}
+          </button>
+          <button onClick={() => prefs.set({ artifactOpen: !prefs.artifactOpen })} className="btn !text-[11px]">
+            {prefs.artifactOpen ? "Hide artifact panel" : "Show artifact panel"}
+          </button>
+        </div>
+      </Section>
+
+      <Section icon={<Database className="size-4" />} title={locale === "fa" ? "داده و استفاده" : "Data & usage"} subtitle={locale === "fa" ? "گفتگوها در مرورگر شما می‌مانند؛ فایل‌ها سمت سرور." : "Chats live in your browser; workspace files live server-side."}>
+        <div className="grid gap-2.5 sm:grid-cols-4">
+          <Stat label={locale === "fa" ? "درخواست امروز" : "Requests today"} value={String(usage?.today.requests || 0)} />
+          <Stat label={locale === "fa" ? "توکن امروز" : "Tokens today"} value={formatNumber(usage?.today.total || 0)} />
+          <Stat label={locale === "fa" ? "صرفه‌جویی" : "Saved"} value={formatNumber(usage?.today.savedTokens || 0)} />
+          <Stat label={locale === "fa" ? "گفتگوها" : "Chats"} value={String(threads.length)} />
+        </div>
+        <div className="mt-3 flex flex-wrap gap-2">
+          <button onClick={exportChats} className="btn !text-[11px]"><Download className="size-3.5" /> {t("exportData")}</button>
+          <button onClick={() => importRef.current?.click()} className="btn !text-[11px]"><Upload className="size-3.5" /> {t("import")}</button>
+          <input
+            ref={importRef}
+            type="file"
+            accept="application/json"
+            hidden
+            onChange={(e) => {
+              const file = e.target.files?.[0];
+              if (file) void importChats(file);
+              e.target.value = "";
+            }}
+          />
+          <button
+            onClick={() => {
+              if (window.confirm(t("confirm"))) {
+                clearAll();
+                toast(t("deleted"), "success");
+              }
+            }}
+            className="btn !text-[11px] !text-rose-300 hover:!bg-rose-500/10"
+          >
+            <Trash2 className="size-3.5" /> {t("clearChats")}
+          </button>
+        </div>
+        {!!usage?.events.length && (
+          <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.06]">
+            <table className="w-full text-[10.5px]">
+              <thead className="bg-white/[0.02] text-ink-400">
+                <tr>
+                  <th className="px-3 py-1.5 text-start font-medium">{t("provider")}</th>
+                  <th className="px-3 py-1.5 text-start font-medium">{t("model")}</th>
+                  <th className="px-3 py-1.5 text-end font-medium">prompt</th>
+                  <th className="px-3 py-1.5 text-end font-medium">completion</th>
+                  <th className="px-3 py-1.5 text-end font-medium">{locale === "fa" ? "زمان" : "when"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usage.events.slice(0, 8).map((e, i) => (
+                  <tr key={i} className="border-t border-white/[0.04] text-ink-300">
+                    <td className="px-3 py-1.5">{e.providerId}</td>
+                    <td className="max-w-[160px] truncate px-3 py-1.5 font-mono text-[10px]">{e.model}</td>
+                    <td className="px-3 py-1.5 text-end tabular-nums">{cxNumber(e.promptTokens)}</td>
+                    <td className="px-3 py-1.5 text-end tabular-nums">{cxNumber(e.completionTokens)}</td>
+                    <td className="px-3 py-1.5 text-end text-ink-400">{timeAgo(e.at, locale)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </Section>
+
+      <Section icon={<Rocket className="size-4" />} title={locale === "fa" ? "استقرار و زیرساخت" : "Deployment & runtime"} subtitle={locale === "fa" ? "روی ورسل بالا بیاورید؛ برای ماندگاری داده Supabase وصل کنید." : "Ship it on Vercel; attach Supabase for durable storage."}>
+        <div className="grid gap-2.5 sm:grid-cols-3">
+          <RuntimeCard icon={<HardDrive className="size-3.5" />} label={t("storage")} value={health?.storage === "supabase" ? t("durable") : t("ephemeral")} good={health?.storage === "supabase"} />
+          <RuntimeCard icon={<Cpu className="size-3.5" />} label={t("providerStatus")} value={`${health?.providersReady ?? 0} ${t("ready")}`} good={(health?.providersReady ?? 0) > 0} />
+          <RuntimeCard icon={<ShieldCheck className="size-3.5" />} label={t("keys")} value={`${Object.values(health?.keys || {}).filter(Boolean).length} set`} good={Boolean(health?.keys?.secret)} />
+        </div>
+        <div className="mt-3 grid gap-2 sm:grid-cols-2">
+          <a href="https://vercel.com/new/clone?repository-url=https://github.com/AlefLucifer/grokdesk" target="_blank" rel="noreferrer" className="btn justify-center !py-2 !text-[11.5px]">
+            <Rocket className="size-3.5" /> {t("deployVercel")} <ExternalLink className="size-3" />
+          </a>
+          <a href="https://github.com/AlefLucifer/grokdesk#readme" target="_blank" rel="noreferrer" className="btn justify-center !py-2 !text-[11.5px]">
+            <ChevronRight className="size-3.5" /> {t("docs")}
+          </a>
+        </div>
+        <div className="mt-3 rounded-xl border border-white/[0.06] bg-black/30 p-3">
+          <p className="mb-1.5 flex items-center gap-1.5 text-[10px] uppercase tracking-wide text-ink-400"><Lock className="size-3" /> Environment</p>
+          <pre className="scroll overflow-x-auto text-[10px] leading-relaxed text-ink-300">
+{`FREEMODEL_API_KEY=...
+ANYMODEL_API_KEY=...
+APP_SECRET=${"<openssl rand -hex 32>"}
+CRON_SECRET=...
+# optional durable storage
+SUPABASE_URL=https://xxx.supabase.co
+SUPABASE_SERVICE_ROLE_KEY=...`}
+          </pre>
+        </div>
+        <div className="mt-2 flex items-center gap-2 text-[9.5px] text-ink-400/70">
+          <span className={cn("size-1.5 rounded-full", health?.cron ? "bg-emerald-400" : "bg-amber-400")} />
+          {health?.cron ? "Cron endpoint secured with CRON_SECRET" : "CRON_SECRET not set — add it before exposing /api/cron"}
+          <span className="ms-auto">v{health?.version || "1.0.0"}</span>
+        </div>
+      </Section>
+
+      {(usage?.events?.length ?? 0) > 0 && (
+        <div className="pb-4 text-center text-[9.5px] text-ink-400/50">
+          <Globe className="mx-auto mb-1 size-3" />
+          {t("poweredBy")}
+        </div>
+      )}
+    </PageShell>
+  );
+}
+
+function ProviderCard({ provider, onChanged }: { provider: ProviderInfo; onChanged: () => Promise<void> }) {
+  const { t, locale } = useI18n();
+  const toast = useToast();
+  const [apiKey, setApiKey] = useState("");
+  const [baseUrl, setBaseUrl] = useState(provider.baseUrl);
+  const [busy, setBusy] = useState<"save" | "sync" | null>(null);
+  const [error, setError] = useState<string | null>(provider.lastError || null);
+
+  const sync = async (mode: "save" | "sync") => {
+    setBusy(mode);
+    setError(null);
+    try {
+      if (mode === "save" && apiKey.trim()) {
+        await api("/api/providers", { method: "POST", body: JSON.stringify({ action: "save", id: provider.id, apiKey: apiKey.trim(), baseUrl }) });
+        setApiKey("");
+      }
+      const result = await api<{ message: string; providers: ProviderInfo[] }>("/api/providers", {
+        method: "POST",
+        body: JSON.stringify({ action: "test", id: provider.id, apiKey: apiKey.trim() || undefined, baseUrl }),
+      });
+      toast(result.message, "success");
+      await onChanged();
+    } catch (err) {
+      const message = (err as Error).message;
+      setError(message);
+      toast(message, "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const toggle = async () => {
+    try {
+      await api("/api/providers", { method: "POST", body: JSON.stringify({ action: "toggle", id: provider.id, enabled: !provider.enabled }) });
+      await onChanged();
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
+
+  const ready = provider.hasKey && provider.enabled;
+
+  return (
+    <div className="rounded-xl border border-white/[0.07] bg-white/[0.015] p-3.5">
+      <div className="flex items-start justify-between gap-2">
+        <div className="flex items-center gap-2">
+          <span className={cn("grid size-8 place-items-center rounded-lg", ready ? "bg-emerald-500/10 text-emerald-300" : "bg-white/[0.05] text-ink-400")}>
+            <Zap className="size-4" />
+          </span>
+          <div>
+            <h3 className="text-[12.5px] font-medium text-ink-100">{provider.name}</h3>
+            <p className="text-[9.5px] text-ink-400">{provider.note}</p>
+          </div>
+        </div>
+        <div className="flex items-center gap-1.5">
+          <span className={cn("rounded-full px-1.5 py-0.5 text-[9px]", ready ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300")}>
+            {ready ? t("ready") : t("needsKey")}
+          </span>
+          <button onClick={toggle} className={cn("relative h-4 w-7 rounded-full p-0.5 transition-colors", provider.enabled ? "bg-violet-500/70" : "bg-white/10")} aria-label="Toggle provider">
+            <span className={cn("block size-3 rounded-full bg-white transition-transform", provider.enabled && "translate-x-3 rtl:-translate-x-3")} />
+          </button>
+        </div>
+      </div>
+
+      <div className="mt-3 flex flex-col gap-2">
+        <div>
+          <label className="mb-1 flex items-center justify-between text-[9.5px] uppercase tracking-wide text-ink-400">
+            {t("apiKey")} {provider.hasKey && <span className="text-emerald-400/80">•••• saved</span>}
+          </label>
+          <input
+            type="password"
+            value={apiKey}
+            onChange={(e) => setApiKey(e.target.value)}
+            placeholder={provider.hasKey ? "•••••••••••• (leave blank to keep)" : "sk-… / token"}
+            className="input font-mono !py-1.5 !text-[11px]"
+            autoComplete="off"
+          />
+        </div>
+        <div>
+          <label className="mb-1 block text-[9.5px] uppercase tracking-wide text-ink-400">{t("baseUrl")}</label>
+          <input value={baseUrl} onChange={(e) => setBaseUrl(e.target.value)} className="input font-mono !py-1.5 !text-[11px]" spellCheck={false} />
+        </div>
+      </div>
+
+      <div className="mt-2.5 flex items-center gap-1.5">
+        <button onClick={() => void sync("save")} disabled={busy !== null} className="btn btn-primary flex-1 justify-center !py-1.5 !text-[10.5px]">
+          {busy ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />} {t("save")} & sync
+        </button>
+        <button onClick={() => void sync("sync")} disabled={busy !== null || !provider.hasKey} className="btn !py-1.5 !text-[10.5px]" title={t("syncModels")}>
+          <RefreshCw className={cn("size-3", busy === "sync" && "animate-spin")} />
+        </button>
+      </div>
+
+      {error && (
+        <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-rose-500/20 bg-rose-500/[0.05] px-2 py-1.5 text-[9.5px] leading-relaxed text-rose-200/90">
+          <AlertCircle className="mt-0.5 size-3 shrink-0" />
+          <span>{error}</span>
+        </div>
+      )}
+
+      <div className="mt-2.5">
+        <p className="mb-1 flex items-center justify-between text-[9.5px] text-ink-400">
+          <span>{t("models")}</span>
+          <span>{provider.models.length}{provider.modelsSyncedAt ? ` · ${timeAgo(provider.modelsSyncedAt, locale)}` : ""}</span>
+        </p>
+        <div className="flex flex-wrap gap-1">
+          {provider.models.slice(0, 6).map((m) => (
+            <span key={m.id} className="chip !py-0.5 font-mono !text-[8.5px]">{m.id}</span>
+          ))}
+          {provider.models.length > 6 && <span className="chip !py-0.5 !text-[8.5px]">+{provider.models.length - 6}</span>}
+        </div>
+      </div>
+    </div>
+  );
+}
+
+function Section({ icon, title, subtitle, children }: { icon: React.ReactNode; title: string; subtitle: string; children: React.ReactNode }) {
+  return (
+    <section className="mb-7">
+      <div className="mb-3 flex items-start gap-2.5">
+        <span className="mt-0.5 grid size-7 place-items-center rounded-lg border border-white/[0.07] bg-white/[0.03] text-violet-200">{icon}</span>
+        <div>
+          <h2 className="text-[13.5px] font-medium text-ink-100">{title}</h2>
+          <p className="mt-0.5 max-w-[80ch] text-[10.5px] leading-relaxed text-ink-400">{subtitle}</p>
+        </div>
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function Toggle({ icon, label, hint, checked, onChange }: { icon: React.ReactNode; label: string; hint: string; checked: boolean; onChange: (v: boolean) => void }) {
+  return (
+    <div className="flex items-center gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.015] px-3 py-2">
+      <span className="text-ink-400">{icon}</span>
+      <div className="min-w-0 flex-1">
+        <p className="text-[11.5px] text-ink-200">{label}</p>
+        <p className="text-[9.5px] text-ink-400/70">{hint}</p>
+      </div>
+      <button onClick={() => onChange(!checked)} className={cn("relative h-[18px] w-8 shrink-0 rounded-full p-0.5 transition-colors", checked ? "bg-violet-500/80" : "bg-white/10")} aria-pressed={checked}>
+        <span className={cn("block size-3.5 rounded-full bg-white shadow transition-transform", checked && "translate-x-3.5 rtl:-translate-x-3.5")} />
+      </button>
+    </div>
+  );
+}
+
+function Stat({ label, value }: { label: string; value: string }) {
+  return (
+    <div className="rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
+      <p className="text-[9px] uppercase tracking-[0.1em] text-ink-400">{label}</p>
+      <p className="mt-0.5 text-[16px] font-semibold text-ink-100">{value}</p>
+    </div>
+  );
+}
+
+function RuntimeCard({ icon, label, value, good }: { icon: React.ReactNode; label: string; value: string; good: boolean }) {
+  return (
+    <div className="flex items-center gap-2.5 rounded-xl border border-white/[0.06] bg-white/[0.02] px-3 py-2.5">
+      <span className={cn("grid size-7 place-items-center rounded-lg", good ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300")}>{icon}</span>
+      <div>
+        <p className="text-[9px] uppercase tracking-[0.1em] text-ink-400">{label}</p>
+        <p className="text-[11.5px] text-ink-100">{value}</p>
+      </div>
+    </div>
+  );
+}

@@ -1,0 +1,146 @@
+import type { ModelInfo, ProviderInfo } from "@/lib/types";
+
+export interface ProviderSeed {
+  id: string;
+  name: string;
+  baseUrl: string;
+  kind: "openai" | "demo";
+  note?: string;
+  envKey?: string;
+  envBase?: string;
+}
+
+export const PROVIDER_SEEDS: ProviderSeed[] = [
+  {
+    id: "freemodel",
+    name: "FreeModel",
+    baseUrl: "https://freemodel.in/v1",
+    kind: "openai",
+    envKey: "FREEMODEL_API_KEY",
+    envBase: "FREEMODEL_BASE_URL",
+    note: "High-quota token pool · OpenAI-compatible",
+  },
+  {
+    id: "anymodel",
+    name: "AnyModel",
+    baseUrl: "https://anymodel.in/v1",
+    kind: "openai",
+    envKey: "ANYMODEL_API_KEY",
+    envBase: "ANYMODEL_BASE_URL",
+    note: "Second token pool · automatic failover",
+  },
+  {
+    id: "demo",
+    name: "Demo Engine",
+    baseUrl: "demo://local",
+    kind: "demo",
+    note: "Zero-key offline engine — full UI tour",
+  },
+];
+
+export const FALLBACK_MODELS: ModelInfo[] = [
+  { id: "gpt-5", label: "GPT-5", context: 400000, vision: true, tools: true, reasoning: true },
+  { id: "gpt-5-mini", label: "GPT-5 mini", context: 400000, vision: true, tools: true },
+  { id: "gpt-4.1", label: "GPT-4.1", context: 1000000, vision: true, tools: true },
+  { id: "gpt-4o", label: "GPT-4o", context: 128000, vision: true, tools: true },
+  { id: "claude-sonnet-4.5", label: "Claude Sonnet 4.5", context: 200000, vision: true, tools: true, reasoning: true },
+  { id: "claude-opus-4.1", label: "Claude Opus 4.1", context: 200000, vision: true, tools: true, reasoning: true },
+  { id: "gemini-2.5-pro", label: "Gemini 2.5 Pro", context: 1048576, vision: true, tools: true, reasoning: true },
+  { id: "gemini-2.5-flash", label: "Gemini 2.5 Flash", context: 1048576, vision: true, tools: true },
+  { id: "deepseek-chat", label: "DeepSeek V3", context: 131072, tools: true },
+  { id: "deepseek-r1", label: "DeepSeek R1", context: 131072, reasoning: true },
+  { id: "qwen3-coder", label: "Qwen3 Coder", context: 262144, tools: true },
+  { id: "grok-4", label: "Grok 4", context: 256000, vision: true, tools: true, reasoning: true },
+  { id: "llama-4-maverick", label: "Llama 4 Maverick", context: 1048576, vision: true, tools: true },
+  { id: "kimi-k2", label: "Kimi K2", context: 262144, tools: true },
+];
+
+const HEURISTICS: [RegExp, Partial<ModelInfo>][] = [
+  [/gpt-5|o3|o4|claude.*(opus|sonnet)|gemini.*pro|grok-4|deepseek-r/, { reasoning: true }],
+  [/vision|gpt-4o|gpt-5|claude|gemini|grok|llama-4|qwen.*vl/i, { vision: true }],
+  [/coder|codestral|qwen|deepseek|llama|mistral|gpt|claude|gemini/i, { tools: true }],
+  [/embed|whisper|tts|dall|image|stable|flux|sora|veo|rerank/i, { tools: false }],
+];
+
+export function enrichModel(id: string): ModelInfo {
+  const lower = id.toLowerCase();
+  const base: ModelInfo = {
+    id,
+    label: prettyModelName(id),
+    context: guessContext(lower),
+    tools: true,
+    vision: /vision|gpt-4o|gpt-5|claude|gemini|grok|llama-4/i.test(lower),
+  };
+  if (/embed|whisper|tts|rerank|moderation/i.test(lower)) {
+    return { ...base, kind: "chat", tools: false, vision: false };
+  }
+  for (const [re, patch] of HEURISTICS) if (re.test(lower)) Object.assign(base, patch);
+  return base;
+}
+
+function guessContext(lower: string) {
+  if (/gemini|llama-4|gpt-4\.1/.test(lower)) return 1000000;
+  if (/gpt-5|o4|qwen|kimi/.test(lower)) return 400000;
+  if (/claude|grok/.test(lower)) return 200000;
+  if (/deepseek/.test(lower)) return 131072;
+  return 128000;
+}
+
+export function prettyModelName(id: string) {
+  const tail = id.includes("/") ? id.split("/").pop()! : id;
+  return tail
+    .replace(/[-_]/g, " ")
+    .replace(/\b(gpt|llm|v\d)\b/gi, (m) => m.toUpperCase())
+    .replace(/\b\w/g, (c) => c.toUpperCase())
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+export function normalizeModels(raw: unknown): ModelInfo[] {
+  if (!raw || typeof raw !== "object") return [];
+  const root = raw as Record<string, unknown>;
+  const list = Array.isArray(root.data)
+    ? root.data
+    : Array.isArray(root.models)
+      ? root.models
+      : Array.isArray(root)
+        ? (root as unknown[])
+        : [];
+  const seen = new Set<string>();
+  const out: ModelInfo[] = [];
+  for (const entry of list) {
+    const id =
+      typeof entry === "string"
+        ? entry
+        : (entry as { id?: string; name?: string; model?: string })?.id ||
+          (entry as { name?: string })?.name ||
+          (entry as { model?: string })?.model;
+    if (!id || typeof id !== "string" || seen.has(id)) continue;
+    if (/embed|whisper|rerank|moderation|tts-1|dall-e-2/i.test(id)) continue;
+    seen.add(id);
+    const e = entry as Record<string, unknown>;
+    const ctx =
+      Number(e?.context_length) || Number(e?.context_window) || Number(e?.max_context_length) || undefined;
+    out.push({ ...enrichModel(id), context: ctx || enrichModel(id).context });
+  }
+  return out.sort((a, b) => a.id.localeCompare(b.id));
+}
+
+export function publicProvider(
+  seed: ProviderSeed,
+  opts: { apiKey?: string; models?: ModelInfo[]; enabled?: boolean; baseUrl?: string; lastError?: string; synced?: number }
+): ProviderInfo {
+  return {
+    id: seed.id,
+    name: seed.name,
+    baseUrl: opts.baseUrl || seed.baseUrl,
+    kind: seed.kind,
+    enabled: opts.enabled ?? true,
+    hasKey: seed.kind === "demo" ? true : Boolean(opts.apiKey),
+    envKey: Boolean(seed.envKey && process.env[seed.envKey]),
+    note: seed.note,
+    models: opts.models?.length ? opts.models : seed.kind === "demo" ? FALLBACK_MODELS.slice(0, 6) : FALLBACK_MODELS,
+    modelsSyncedAt: opts.synced,
+    lastError: opts.lastError ?? null,
+  };
+}

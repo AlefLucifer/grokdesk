@@ -22,3 +22,10 @@ local.properties
 neon-racer/dist/
 
 !neon-racer/signing/release.p12
+
+# next.js / grokdesk ai
+node_modules/
+.next/
+.vercel
+.data
+*.tsbuildinfo

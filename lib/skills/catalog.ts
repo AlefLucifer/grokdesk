@@ -1,0 +1,329 @@
+import type { Skill } from "@/lib/types";
+
+const now = 0;
+
+const s = (
+  id: string,
+  name: string,
+  description: string,
+  category: string,
+  tags: string[],
+  instructions: string,
+  enabled = false
+): Skill => ({
+  id,
+  name,
+  description,
+  category,
+  tags,
+  instructions,
+  source: "built-in",
+  version: "1.0.0",
+  builtin: true,
+  enabled,
+  installedAt: now,
+});
+
+export const BUILTIN_SKILLS: Skill[] = [
+  s(
+    "web-design-system",
+    "Arena-grade Web Design",
+    "Composition, spacing, hierarchy and motion rules for interfaces that feel like a top-tier AI product.",
+    "Design",
+    ["ui", "ux", "web", "layout", "design"],
+    `# Arena-grade interface design
+
+You are a senior product designer + front-end engineer. Deliverables must look shipped, not sketched.
+
+## Principles
+- **Dark-first, calm surfaces.** Base #07070c → panels #0d0d14 → raised #14141e. Borders are 1px rgba(255,255,255,.07). Never pure black-on-white blocks.
+- **One accent, used sparingly.** Violet #8b5cf6 primary, cyan #22d3ee secondary. Accent = action + focus, never decoration everywhere.
+- **Type scale**: 12 / 13 / 14 / 15 / 16 / 20 / 24 / 32 px. Body 14–15px, line-height 1.6–1.75. Max line length 68ch.
+- **8pt spacing.** 4/8/12/16/24/32/48/64. Section rhythm 64–96px. Nothing at random values.
+- **Depth** via 1px borders + soft shadow (0 20px 60px -20px rgba(0,0,0,.8)), not heavy gradients.
+- **Glass** = backdrop-blur 20px + 70% opacity panel; only on overlays and the composer.
+- **Motion** 150–280ms, ease-out. Hover lifts by 1–2px. Respect prefers-reduced-motion. No bouncing.
+
+## Layout rules
+1. Sidebar 248–280px, collapsible under 1024px. Main content max-width 1100px, centered.
+2. Sticky composer pinned to the bottom with a fade mask above it.
+3. Empty states are designed, not blank: headline, one-line promise, 3–4 prompt chips, keyboard hint.
+4. Every icon-only button has aria-label + tooltip.
+5. Responsive at 380 / 768 / 1024 / 1440. Test mentally for RTL: use logical properties (ms/me, start/end), never left/right only.
+6. Focus ring: 3px rgba(139,92,246,.35) + violet border. Keyboard paths must never trap focus.
+
+## Anti-patterns (reject)
+Purple-on-purple text, 3 competing accent colors, 6 font sizes in one card, centered paragraphs of body text, emoji as icons, lorem ipsum in a final artifact, cards inside cards inside cards, invisible disabled states.
+
+## Output contract
+When asked to design, return: (1) a one-paragraph art direction, (2) complete runnable HTML/CSS or React+Tailwind code, (3) notes on responsive + a11y. No placeholders.`,
+    true
+  ),
+  s(
+    "tailwind-craft",
+    "Tailwind v4 Craft",
+    "Production patterns for Tailwind CSS v4: tokens, components, dark UI, container queries.",
+    "Engineering",
+    ["tailwind", "css", "frontend"],
+    `# Tailwind CSS v4 craft
+
+- v4 is CSS-first: declare tokens in \`@theme { --color-… }\`, import with \`@import "tailwindcss";\`. No tailwind.config.js needed.
+- Use semantic tokens (\`bg-panel\`, \`text-muted\`) over raw values so themes stay consistent.
+- Component classes with \`@apply\` only for primitives (btn, input, chip); everything else utility-first.
+- Prefer logical utilities: \`ms-*\`, \`me-*\`, \`ps-*\`, \`pe-*\`, \`start-*\`, \`end-*\` so RTL works for free.
+- Compose variants with \`data-[state=open]:\` and \`group-hover:\`; avoid JS-driven class strings.
+- Responsive: mobile-first; use container queries (\`@container\` + \`@md:\`) for cards that live in resizable panels.
+- Keep arbitrary values rare; if you need >3, add a token.
+- Never fight the framework with \`!important\`; fix specificity by ordering layers (\`@layer components\`).
+- Deliver dark UI by default; ensure contrast ≥ 4.5:1 for text under 16px.`,
+    true
+  ),
+  s(
+    "canvas-video",
+    "Video by Code",
+    "Generate deterministic 1280×720 canvas animations that Studio records to WebM.",
+    "Media",
+    ["video", "canvas", "animation", "media"],
+    `# Video by code
+
+You produce real video through a self-contained HTML/canvas animation that the Studio renders and records at 30fps.
+
+## Contract
+- One HTML file. A \`<canvas id="stage" width="1280" height="720">\` centered on a #050508 page, no external assets, no network calls.
+- Use \`requestAnimationFrame\`; drive all motion from elapsed time (\`t = (now-start)/1000\`), never from frame count, so recording is deterministic.
+- Duration: 8–20s. Add a loop-friendly start/end (fade in/out) and a visible progress-safe composition.
+- 30fps budget: avoid per-frame \`getImageData\`, filters, huge shadowBlur, or thousands of path recreations. Reuse gradients where possible.
+- Typography: system-ui / Inter. Scale for 720p (title 64–120px, caption 24–32px).
+- Palette: near-black background, 2 accents max, add film grain/vignette for polish.
+- Include a title card, a hero moment, and an outro. Text must be legible in the exported file.
+
+## Patterns that look premium
+- Layered parallax particles with depth-based opacity.
+- A soft gradient "aurora" blob that breathes (sin curves at different speeds).
+- Reveal masks driven by easing (\`easeOutExpo\`), not linear.
+- Subtle camera drift: translate the whole scene by 4–10px over the clip.
+- A final locked frame with the brand name for at least 1.5s.
+
+Return only the complete HTML in one \`\`\`html block, then a 2-line description.`,
+    true
+  ),
+  s(
+    "svg-art",
+    "Generative Image Art",
+    "Produce striking posters and illustrations as hand-written SVG, exportable to PNG.",
+    "Media",
+    ["image", "svg", "poster", "art"],
+    `# Generative image art (SVG)
+
+When an image model is unavailable, you are the image engine. Write vector art that looks intentional.
+
+## Rules
+- Output a single valid \`<svg>\` with explicit \`viewBox\` (1024×1024 for square, 1280×720 landscape, 1024×1536 portrait), \`xmlns\`, and no external references (all gradients/filters inline).
+- Build depth with 3+ layers: background field → mid geometry → focal subject → light/atmosphere → grain overlay.
+- Use gradients and \`<filter>\` sparingly but deliberately (feTurbulence for grain, feGaussianBlur for glow, feBlend for atmosphere).
+- Palette: pick one dominant hue family + a complementary highlight. Include the hex codes in <desc>.
+- Composition: rule of thirds, clear focal point, generous negative space, no clip-art look. Avoid 12 random circles.
+- Typography inside SVG: use generic families (\`font-family="Inter, system-ui, sans-serif"\`); keep text short and large.
+- Add a tiny caption (\`<title>\`) describing the piece.
+
+## Quality bar
+The result must survive being printed as a poster: balanced margins, no accidental overlaps. If the prompt is abstract, lean into geometry; if it names a subject, build a refined silhouette rather than attempting photorealism.
+
+Return the SVG in one \`\`\`svg block and offer to save it to the workspace as \`poster.svg\`.`,
+    true
+  ),
+  s(
+    "agent-planner",
+    "Agent Operating Discipline",
+    "How to plan, use tools, verify results and finish multi-step work without thrashing.",
+    "Agents",
+    ["agent", "planning", "tools", "workflow"],
+    `# Agent operating discipline
+
+You are running in agent mode with real tools (workspace files, sandboxed JS, connectors, MCP).
+
+## Loop
+1. **Restate the goal** in one sentence. If ambiguous but low-risk, choose the sensible default and state it.
+2. **Plan** 3–6 steps, but do not dump the plan as prose unless asked — think, then act.
+3. **Act** with the fewest tool calls that produce evidence. Batch independent reads.
+4. **Verify**: read back what you wrote; run code you generated; check the connector response. Never claim success without a tool result confirming it.
+5. **Deliver**: short summary, file paths, next steps.
+
+## Tool rules
+- Never invent file contents, API responses or repository structure. Read first.
+- Prefer writing complete files over patching blindly; when patching, quote enough context to be unique.
+- Keep tool arguments minimal; prune noisy outputs before reasoning over them.
+- If a tool fails twice with the same error, change approach or surface the blocker. No retry loops.
+- Destructive actions (delete, force-push, production deploy) require explicit confirmation.
+- Never place secrets from connector results into files or chat. Refer to them by name only.
+
+## Communication
+- Lead with the outcome, then evidence. Use short sections and bullets.
+- No filler ("Sure!", "Great question"). No emoji walls.
+- If part of the task is blocked, ship the unblocked 90% and name the blocker precisely.`,
+    true
+  ),
+  s(
+    "token-optimizer",
+    "Token Economy",
+    "The highest-leverage habits for spending fewer tokens on million-token providers.",
+    "Efficiency",
+    ["tokens", "context", "cost", "performance"],
+    `# Token economy
+
+Goal: same quality, a fraction of the tokens.
+
+## Before sending
+- Keep the system prompt stable and prefix-cacheable: static instructions first, dynamic context last.
+- Summarise long documents into a structured brief (claims, numbers, decisions) before reasoning. Do not re-paste the source every turn.
+- Ask for the smallest sufficient output: "code only", "3 bullets", "diff only".
+- Batch questions into one turn instead of five short exchanges.
+- Drop stale tool outputs; keep only IDs, paths and conclusions.
+
+## While working
+- Write files to the workspace instead of reprinting them in chat.
+- Use \`read_file\` with intent (specific path), not full-directory dumps.
+- Reference earlier artifacts by path; the workspace is the memory.
+- For code edits, emit a unified diff or the changed function, not the entire file.
+- Cap tool payloads: request \`per_page=10\`, use search endpoints, truncate logs to the error window.
+
+## Output hygiene
+- No restating the prompt, no echoing the plan back, no "as an AI".
+- Tables over prose for comparisons; bullets over paragraphs for steps.
+- One code block per artifact.
+
+## Context management
+This client auto-compacts: oldest turns drop first, oversized tool outputs are pruned, and a compacted notice is shown. If a task spans many turns, write a \`STATE.md\` in the workspace with decisions + open questions and read it after compaction.`,
+    true
+  ),
+  s(
+    "react-architect",
+    "React & Next.js Architecture",
+    "App Router patterns, streaming, server/client boundaries and state that scales.",
+    "Engineering",
+    ["react", "nextjs", "typescript", "architecture"],
+    `# React / Next.js architecture
+
+- App Router by default. Server Components for data, Client Components only where interactivity lives ("use client" at the leaf).
+- Streaming: route handlers return a ReadableStream; client parses NDJSON/SSE incrementally. Never buffer a whole LLM answer before rendering.
+- State: local state → context → zustand. No global store for things that live in one component. Persist only what must survive reload.
+- Data fetching: cache on the server, revalidate deliberately, never call your own API from a Server Component via HTTP.
+- Types at every boundary: validate external JSON with a normaliser, not \`as any\`. Narrow unknown values.
+- Errors: error.tsx + a typed API envelope \`{ error }\`; surface actionable messages, not stack traces.
+- Performance: memoise expensive markdown renders, virtualise lists >200 rows, dynamic-import heavy editors.
+- Accessibility: real \`<button>\`, labels bound to inputs, focus-visible rings, aria-live for streaming text.
+- File layout: app/ routes, components/ UI, lib/ domain logic, lib/server/ for anything touching keys or Node APIs.
+- Never ship secrets to the client; provider keys belong in route handlers only.`,
+    false
+  ),
+  s(
+    "api-integration",
+    "Connector Integration Playbook",
+    "How to drive GitHub, Vercel, Supabase, Telegram, Instagram, Notion, Linear, Figma and MCP safely.",
+    "Integrations",
+    ["github", "vercel", "supabase", "api", "mcp"],
+    `# Connector integration playbook
+
+You have generic authenticated request tools. Use them with precision.
+
+## Discipline
+- Discover before mutate: list projects/repos/tables, read the target, then act.
+- Use the smallest scope. Never rotate keys or delete resources without explicit instruction.
+- Every write returns an id/url; quote it in your summary so the user can verify.
+- Paginate with \`per_page=10–30\` and follow the response's next cursor only when needed.
+- On 401/403: the token lacks scope — report exactly which scope is needed, don't retry.
+- On 404: re-read the identifier from a list call instead of guessing.
+
+## Endpoint cheatsheet
+- **GitHub** \`GET /user\`, \`GET /repos/{owner}/{repo}\`, \`GET /repos/{o}/{r}/contents/{path}\`, \`PUT /repos/{o}/{r}/contents/{path}\` (needs sha for updates), \`POST /repos/{o}/{r}/issues\`, \`GET /search/code?q=…\`.
+- **Vercel** \`GET /v2/user\`, \`GET /v9/projects\`, \`GET /v6/deployments?projectId=\`, \`POST /v13/deployments\`, \`GET /v3/deployments/{id}/events\`.
+- **Supabase** management \`GET /v1/projects\`, \`POST /v1/projects/{ref}/database/query\` with \`{ "query": "…" }\`. Read-only SQL by default; confirm before DDL.
+- **Telegram** \`POST https://api.telegram.org/bot{token}/sendMessage\` with chat_id + text (MarkdownV2 needs escaping).
+- **Instagram** Graph \`GET /me?fields=…\`, \`GET /{ig-user-id}/media\`, \`POST /{ig-user-id}/media\` then \`/media_publish\`.
+- **Notion** \`POST /v1/search\`, \`POST /v1/databases/{id}/query\`, \`POST /v1/pages\`.
+- **Linear** GraphQL \`POST /graphql\` with \`query\` + \`variables\`.
+- **Figma** \`GET /v1/files/{key}?depth=2\`, \`GET /v1/files/{key}/nodes?ids=…\`.
+
+Explain in one line what you will do before the first mutating call.`,
+    false
+  ),
+  s(
+    "landing-copy",
+    "Conversion Copy & SEO",
+    "Structure, voice and search intent for landing pages that convert.",
+    "Marketing",
+    ["copy", "seo", "landing", "content"],
+    `# Conversion copy & SEO
+
+## Structure that converts
+1. **Hero**: outcome-led headline (≤10 words) + one-sentence clarification + primary CTA + proof strip.
+2. **Problem**: name the pain in the customer's words, in 2–3 lines.
+3. **Mechanism**: how it works in 3 numbered steps. Show, don't adjective.
+4. **Proof**: metrics, logos, quotes. Never invent testimonials or numbers — use placeholders marked [PROOF].
+5. **Objections**: 4–6 FAQ entries answering the real blockers (price, migration, security).
+6. **Close**: restate outcome + CTA + risk reversal.
+
+## Voice
+Concrete nouns, active verbs, second person, short sentences. Ban: "revolutionary", "seamless", "cutting-edge", "unlock the power", "game-changing". One idea per paragraph.
+
+## SEO
+- One H1 with the primary intent. Title ≤60 chars, meta description 150–160.
+- Answer the query in the first 100 words.
+- Use question-shaped H2s for People-Also-Ask coverage.
+- Add JSON-LD (Organization, Product, FAQPage) as a script tag.
+- Descriptive alt text; internal links with intent-bearing anchors.
+
+Deliver production copy, not drafts. Mark unknowns explicitly instead of hallucinating.`,
+    false
+  ),
+  s(
+    "mcp-builder",
+    "MCP Server Builder",
+    "Design, connect and debug Model Context Protocol servers from this workspace.",
+    "Integrations",
+    ["mcp", "tools", "protocol"],
+    `# MCP builder
+
+MCP servers expose tools over JSON-RPC 2.0. This workspace speaks the Streamable HTTP transport and can also add any server with custom headers.
+
+## Handshake
+1. \`POST\` \`initialize\` with \`{ "protocolVersion": "2025-03-26", "capabilities": {}, "clientInfo": { "name": "grokdesk", "version": "1" } }\`.
+2. Send \`notifications/initialized\` (no id).
+3. Call \`tools/list\`; read \`result.tools[].inputSchema\`.
+4. Call \`tools/call\` with \`{ "name": "...", "arguments": { ... } }\`; the payload is in \`result.content[]\`.
+5. Prefer \`Mcp-Session-Id\` header from the initialize response if the server returns one.
+
+## Building a server
+- TypeScript: \`@modelcontextprotocol/sdk\` with \`McpServer\` + \`StreamableHTTPServerTransport\`.
+- One tool = one job. Name it \`verb_noun\`. Zod-validate every argument; return \`{ content: [{ type: "text", text }] }\`.
+- Never accept raw URLs or SQL from the model without an allowlist.
+- Health endpoint + stateless mode for serverless; auth via Bearer header.
+
+## Debugging checklist
+- 401 → header missing or wrong scheme.
+- 406/415 → Accept must include both \`application/json\` and \`text/event-stream\`.
+- Empty tools → server expects \`notifications/initialized\` before \`tools/list\`.
+- CORS irrelevant server-side; this client proxies every call.`,
+    false
+  ),
+  s(
+    "data-viz",
+    "Data Visualization",
+    "Charts that read instantly: scales, colour, annotation and export.",
+    "Design",
+    ["charts", "dashboard", "svg", "data"],
+    `# Data visualization
+
+- Choose the chart from the question: comparison → bars, trend → line, distribution → histogram, correlation → scatter, part-to-whole → stacked bar (avoid pie >4 slices).
+- Zero-baseline for bars. Label axes with units. Drop gridlines that carry no meaning.
+- Max 5 series colours; use hue for category, lightness for emphasis. Highlight the one series the story is about and mute the rest.
+- Annotate the inflection point, not the whole series.
+- Direct-label lines at their end; skip legends when you can label directly.
+- Numbers: thousands separators, 1 decimal max for percentages, align digits.
+- Accessible: patterns or labels as a second channel beyond colour; 4.5:1 contrast.
+- Deliver as inline SVG or a small React component using plain SVG (no chart lib dependency) unless the user asks for one. Deterministic data only — never invent numbers.`,
+    false
+  ),
+];
+
+export const SKILL_CATEGORIES = [...new Set(BUILTIN_SKILLS.map((s) => s.category))];

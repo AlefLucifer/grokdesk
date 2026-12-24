@@ -1,0 +1,204 @@
+export type Role = "user" | "assistant" | "system" | "tool";
+
+export type ProviderKind = "openai" | "demo";
+
+export interface ModelInfo {
+  id: string;
+  label?: string;
+  context?: number;
+  vision?: boolean;
+  tools?: boolean;
+  reasoning?: boolean;
+  kind?: "chat" | "image" | "video" | "audio";
+}
+
+export interface ProviderInfo {
+  id: string;
+  name: string;
+  baseUrl: string;
+  kind: ProviderKind;
+  enabled: boolean;
+  hasKey: boolean;
+  envKey?: boolean;
+  note?: string;
+  models: ModelInfo[];
+  modelsSyncedAt?: number;
+  lastError?: string | null;
+}
+
+export interface Attachment {
+  id: string;
+  name: string;
+  mime: string;
+  size: number;
+  dataUrl?: string;
+  text?: string;
+}
+
+export interface ToolCall {
+  id: string;
+  name: string;
+  args: Record<string, unknown>;
+}
+
+export interface ToolResult {
+  id: string;
+  name: string;
+  ok: boolean;
+  content: string;
+  elapsedMs?: number;
+}
+
+export interface Usage {
+  promptTokens: number;
+  completionTokens: number;
+  totalTokens: number;
+  savedTokens?: number;
+}
+
+export interface ChatMessage {
+  id: string;
+  role: Role;
+  content: string;
+  reasoning?: string;
+  attachments?: Attachment[];
+  toolCalls?: ToolCall[];
+  toolResults?: ToolResult[];
+  createdAt: number;
+  providerId?: string;
+  model?: string;
+  usage?: Usage;
+  error?: string;
+  steps?: number;
+  plan?: { title: string; status: string }[];
+  files?: { path: string; kind: WorkspaceFile["kind"] }[];
+}
+
+export interface Thread {
+  id: string;
+  title: string;
+  createdAt: number;
+  updatedAt: number;
+  messages: ChatMessage[];
+  providerId: string;
+  model: string;
+  agentMode: boolean;
+  pinned?: boolean;
+  folder?: string;
+}
+
+export interface WorkspaceFile {
+  path: string;
+  content: string;
+  kind: "text" | "image" | "video" | "binary" | "html" | "svg";
+  language?: string;
+  size: number;
+  createdAt: number;
+  updatedAt: number;
+  source?: string;
+}
+
+export type ConnectorType =
+  | "github"
+  | "vercel"
+  | "supabase"
+  | "telegram"
+  | "instagram"
+  | "notion"
+  | "linear"
+  | "figma"
+  | "mcp";
+
+export interface Connector {
+  id: string;
+  type: ConnectorType;
+  name: string;
+  status: "connected" | "error" | "unverified";
+  config: Record<string, string>;
+  meta?: Record<string, unknown>;
+  lastCheck?: number;
+  lastError?: string;
+  createdAt: number;
+}
+
+export interface ConnectorDefinition {
+  type: ConnectorType;
+  name: string;
+  tagline: string;
+  docs: string;
+  color: string;
+  fields: { key: string; label: string; placeholder?: string; secret?: boolean; optional?: boolean; hint?: string }[];
+  capabilities: string[];
+}
+
+export interface Skill {
+  id: string;
+  name: string;
+  description: string;
+  category: string;
+  tags: string[];
+  instructions: string;
+  source: string;
+  version?: string;
+  builtin?: boolean;
+  enabled: boolean;
+  installedAt: number;
+  tokens?: number;
+}
+
+export interface Schedule {
+  id: string;
+  name: string;
+  prompt: string;
+  providerId: string;
+  model: string;
+  everyMinutes: number;
+  enabled: boolean;
+  createdAt: number;
+  lastRun?: number;
+  lastStatus?: "ok" | "error";
+  lastResult?: string;
+  runs: number;
+  nextRun?: number;
+}
+
+export interface MemoryItem {
+  id: string;
+  text: string;
+  createdAt: number;
+  tags?: string[];
+}
+
+export interface UsageEvent {
+  at: number;
+  providerId: string;
+  model: string;
+  promptTokens: number;
+  completionTokens: number;
+  savedTokens: number;
+}
+
+export type StreamEvent =
+  | { type: "start"; model: string; providerId: string; step?: number }
+  | { type: "reasoning"; delta: string }
+  | { type: "text"; delta: string }
+  | { type: "tool_start"; call: ToolCall; step: number }
+  | { type: "tool_result"; call: ToolCall; result: ToolResult; step: number }
+  | { type: "file"; path: string; kind: WorkspaceFile["kind"] }
+  | { type: "plan"; steps: { title: string; status: string }[] }
+  | { type: "usage"; usage: Usage }
+  | { type: "status"; message: string; level?: "info" | "warn" }
+  | { type: "error"; message: string }
+  | { type: "done"; finish: string; steps: number; usage?: Usage };
+
+export interface ChatRequest {
+  messages: { role: Role; content: string; attachments?: Attachment[] }[];
+  providerId: string;
+  model: string;
+  system?: string;
+  temperature?: number;
+  maxTokens?: number;
+  agentMode?: boolean;
+  skillIds?: string[];
+  threadId?: string;
+}
