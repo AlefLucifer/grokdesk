@@ -2,8 +2,8 @@ __pycache__/
 *.py[cod]
 *.egg-info/
 .eggs/
-build/
-dist/
+/build/
+/dist/
 .venv/
 venv/
 env/
@@ -22,3 +22,10 @@ local.properties
 neon-racer/dist/
 
 !neon-racer/signing/release.p12
+
+# next.js / darli ai
+node_modules/
+.next/
+.vercel
+.data
+*.tsbuildinfo
