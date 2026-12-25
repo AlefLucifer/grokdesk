@@ -33,7 +33,10 @@ interface Discovered {
 export default function SkillsPage() {
   const { t, locale } = useI18n();
   const toast = useToast();
-  const { data, refresh, loading } = useResource<{ skills: Skill[] }>("/api/skills");
+  const { data, refresh, loading } = useResource<{
+    skills: Skill[];
+    injection?: { budget: number; usedTokens: number; included: string[]; skipped: string[] };
+  }>("/api/skills");
   const [tab, setTab] = useState<"installed" | "discover">("installed");
   const [query, setQuery] = useState("");
   const [category, setCategory] = useState("all");
@@ -59,6 +62,9 @@ export default function SkillsPage() {
 
   const enabled = skills.filter((s) => s.enabled);
   const totalTokens = enabled.reduce((n, s) => n + (s.tokens || 0), 0);
+  const injection = data?.injection;
+  const injected = useMemo(() => new Set(injection?.included || []), [injection]);
+  const skipped = useMemo(() => new Set(injection?.skipped || []), [injection]);
 
   const toggle = async (skill: Skill) => {
     try {
@@ -157,9 +163,25 @@ export default function SkillsPage() {
 
       <div className="mb-5 grid gap-2.5 sm:grid-cols-3">
         <Stat label={t("skillsInstalled")} value={String(skills.length)} hint={`${enabled.length} ${t("active")}`} />
-        <Stat label={locale === "fa" ? "توکن مهارت‌های فعال" : "Active skill tokens"} value={formatNumber(totalTokens)} hint={locale === "fa" ? "در هر اجرا تزریق می‌شود" : "injected per run"} />
+        <Stat
+          label={locale === "fa" ? "تزریق واقعی در پرامپت" : "Actually injected"}
+          value={formatNumber(injection?.usedTokens ?? totalTokens)}
+          hint={
+            locale === "fa"
+              ? `از ${formatNumber(totalTokens)} توکن فعال · بودجه ${formatNumber(injection?.budget || 12000)}`
+              : `of ${formatNumber(totalTokens)} enabled · ${formatNumber(injection?.budget || 12000)} budget`
+          }
+        />
         <Stat label={locale === "fa" ? "دسته‌بندی‌ها" : "Categories"} value={String(categories.length)} hint={locale === "fa" ? "طراحی، مهندسی، رسانه…" : "design, engineering, media…"} />
       </div>
+
+      {!!injection?.skipped.length && (
+        <div className="mb-4 rounded-xl border border-amber-500/20 bg-amber-500/[0.05] px-3 py-2 text-[10.5px] leading-relaxed text-amber-200/80">
+          {locale === "fa"
+            ? `${injection.skipped.length} مهارت فعال به‌خاطر بودجه ۱۲هزارتوکنی در پرامپت جا نشد. کلیدهای نصب‌شده و سبک/پرسونا اولویت دارند؛ چند مهارت دیگر را خاموش کنید یا متنشان را کوتاه‌تر کنید.`
+            : `${injection.skipped.length} enabled skill(s) do not fit the 12k-token prompt budget. Imported style/persona skills are prioritised; disable a few long skills or shorten their instructions.`}
+        </div>
+      )}
 
       <div className="mb-4 flex flex-wrap items-center gap-2">
         <div className="flex w-fit rounded-xl border border-white/[0.08] bg-white/[0.02] p-1">
@@ -253,6 +275,16 @@ export default function SkillsPage() {
                     {skill.tags.slice(0, 3).map((tag) => (
                       <span key={tag} className="chip !py-0.5 !text-[9px]">#{tag}</span>
                     ))}
+                    {skill.enabled && injected.has(skill.id) && (
+                      <span className="rounded bg-emerald-500/10 px-1 py-0.5 text-[8.5px] text-emerald-300">
+                        {locale === "fa" ? "در پرامپت" : "in prompt"}
+                      </span>
+                    )}
+                    {skill.enabled && skipped.has(skill.id) && (
+                      <span className="rounded bg-amber-500/10 px-1 py-0.5 text-[8.5px] text-amber-300">
+                        {locale === "fa" ? "جا نشد" : "over budget"}
+                      </span>
+                    )}
                     <span className="ms-auto text-[9.5px] text-ink-400">{formatNumber(skill.tokens || 0)} tok</span>
                   </div>
                   <div className="mt-2 flex items-center gap-2 border-t border-white/[0.05] pt-2">

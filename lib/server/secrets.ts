@@ -39,6 +39,7 @@ export function decrypt(value: string): string {
 
 export function mask(secret: string) {
   if (!secret) return "";
-  if (secret.length <= 8) return "••••";
+  if (secret.length <= 4) return "••••";
+  if (secret.length <= 8) return `••••${secret.slice(-4)}`;
   return `${secret.slice(0, 3)}…${secret.slice(-4)}`;
 }

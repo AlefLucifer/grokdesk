@@ -14,7 +14,7 @@ import {
   normalizePath,
   writeWorkspaceFile,
 } from "@/lib/server/state";
-import { generateImage as providerImage } from "@/lib/providers/client";
+import { generateImageReliable } from "@/lib/providers/media";
 import { proceduralSvg } from "./art";
 import { pruneToolOutput } from "@/lib/tokens";
 import { langFromPath, truncate } from "@/lib/utils";
@@ -114,7 +114,7 @@ const builtinSchemas: ToolSchema[] = [
     function: {
       name: "generate_image",
       description:
-        "Create an image artifact. Uses the provider image model when IMAGE_MODEL is configured, otherwise renders a high-quality procedural SVG poster from the prompt. Saves to the workspace.",
+        "Create a real image with a configured image model and save it to the workspace. Requires an image model on a synced provider (Studio image provider or IMAGE_MODEL). Never invents an SVG placeholder when the model fails.",
       parameters: req(
         {
           prompt: { type: "string" },
@@ -346,33 +346,49 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
       const aspect = (["square", "landscape", "portrait"].includes(String(args.aspect)) ? String(args.aspect) : "square") as "square" | "landscape" | "portrait";
       const base = String(args.path || `image-${Date.now().toString(36)}`);
       const safe = base.replace(/[^a-zA-Z0-9-_. /]/g, "").trim() || "image";
-      let saved: WorkspaceFile | null = null;
-      let engine = "procedural-svg";
-      const imageModel = process.env.IMAGE_MODEL;
-      if (imageModel && ctx.provider.apiKey && ctx.provider.kind === "openai") {
-        try {
-          const dataUrl = await providerImage({
-            baseUrl: ctx.provider.baseUrl,
-            apiKey: ctx.provider.apiKey,
-            model: imageModel,
-            prompt,
-            size: aspect === "landscape" ? "1536x1024" : aspect === "portrait" ? "1024x1536" : "1024x1024",
-          });
-          saved = await writeWorkspaceFile(ctx.sid, `${safe.replace(/\.(svg|png)$/i, "")}.png`, dataUrl, { kind: "image", source: "agent" });
-          engine = "provider-image";
-        } catch {
-          /* fall through to code renderer */
+      try {
+        const generated = await generateImageReliable(ctx.sid, {
+          prompt,
+          size: aspect === "landscape" ? "1536x1024" : aspect === "portrait" ? "1024x1536" : "1024x1024",
+          timeoutMs: 80_000,
+        });
+        if (!generated.dataUrl.startsWith("data:image/")) {
+          return {
+            content: `The image model returned a hosted URL instead of bytes: ${generated.remoteUrl || generated.dataUrl}. Tell the user the link and do not pretend it is saved locally.`,
+            meta: { imageUrl: generated.remoteUrl || generated.dataUrl, engine: `${generated.providerName}/${generated.model}` },
+          };
         }
+        const saved = await writeWorkspaceFile(ctx.sid, `${safe.replace(/\.(svg|png|jpe?g|webp)$/i, "")}.png`, generated.dataUrl, {
+          kind: "image",
+          source: "agent",
+        });
+        const engine = `${generated.providerName} · ${generated.model}`;
+        const retry = generated.attempts > 1 ? ` after ${generated.attempts} attempts (${generated.keyLabel})` : "";
+        return {
+          content: `Image ready: ${saved.path} (${engine}${retry}). It is saved and shown inline in the chat.`,
+          files: [{ path: saved.path, kind: saved.kind }],
+          meta: { image: saved.path, engine, attempts: generated.attempts, keyId: generated.keyId },
+        };
+      } catch (err) {
+        // Demo Engine has no provider to call; its explicit preview is the only
+        // allowed procedural image. Real providers never save a placeholder.
+        if (ctx.provider.kind === "demo") {
+          const svg = proceduralSvg(prompt, aspect);
+          const saved = await writeWorkspaceFile(ctx.sid, `${base.replace(/\.(svg|png|jpe?g|webp)$/i, "")}.svg`, svg, {
+            kind: "svg",
+            source: "agent",
+          });
+          return {
+            content: `Demo preview ready: ${saved.path} (procedural SVG, not a model render). Connect a provider with an image model for a real image.`,
+            files: [{ path: saved.path, kind: saved.kind }],
+            meta: { image: saved.path, engine: "demo-procedural", demo: true },
+          };
+        }
+        return {
+          content: `✗ Image generation failed: ${(err as Error).message}\n\nDo not retry blindly. Tell the user which image model/key failed, and ask them to sync an image model or add another API key.`,
+          meta: { error: true },
+        };
       }
-      if (!saved) {
-        const svg = proceduralSvg(prompt, aspect);
-        saved = await writeWorkspaceFile(ctx.sid, `${safe.replace(/\.(svg|png)$/i, "")}.svg`, svg, { kind: "svg", source: "agent" });
-      }
-      return {
-        content: `Image ready: ${saved.path} (${engine}). Open the artifact panel to preview or export PNG.`,
-        files: [{ path: saved.path, kind: saved.kind }],
-        meta: { image: saved.path, engine },
-      };
     }
     case "run_javascript": {
       const code = String(args.code ?? "");

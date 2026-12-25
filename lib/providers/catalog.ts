@@ -147,9 +147,19 @@ export function normalizeModels(raw: unknown): ModelInfo[] {
 
 export function publicProvider(
   seed: ProviderSeed,
-  opts: { apiKey?: string; models?: ModelInfo[]; enabled?: boolean; baseUrl?: string; lastError?: string; synced?: number }
+  opts: {
+    apiKey?: string;
+    models?: ModelInfo[];
+    enabled?: boolean;
+    baseUrl?: string;
+    lastError?: string;
+    synced?: number;
+    keys?: ProviderInfo["keys"];
+    activeKeyId?: string;
+  }
 ): ProviderInfo {
-  const hasKey = seed.kind === "demo" ? true : Boolean(opts.apiKey);
+  const hasKey = seed.kind === "demo" ? true : Boolean(opts.apiKey || opts.keys?.some((k) => k.enabled));
+  const models = opts.models?.length ? opts.models : seed.kind === "demo" ? FALLBACK_MODELS.slice(0, 6) : [];
   return {
     id: seed.id,
     name: seed.name,
@@ -159,8 +169,10 @@ export function publicProvider(
     hasKey,
     envKey: Boolean(seed.envKey && process.env[seed.envKey]),
     note: seed.note,
-    models: hasKey ? (opts.models?.length ? opts.models : seed.kind === "demo" ? FALLBACK_MODELS.slice(0, 6) : []) : [],
+    models: hasKey ? models : [],
     modelsSyncedAt: opts.synced,
     lastError: opts.lastError ?? null,
+    keys: opts.keys,
+    activeKeyId: opts.activeKeyId,
   };
 }

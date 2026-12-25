@@ -3,6 +3,7 @@
 import { useMemo, useRef, useState } from "react";
 import {
   AlertCircle,
+  Brain,
   CheckCircle2,
   ChevronRight,
   Cpu,
@@ -16,6 +17,7 @@ import {
   Loader2,
   Lock,
   RefreshCw,
+  RotateCcw,
   Rocket,
   Save,
   Settings as SettingsIcon,
@@ -31,7 +33,7 @@ import { useI18n } from "@/lib/i18n";
 import { usePrefs, useThreads } from "@/lib/client/store";
 import { useResource } from "@/lib/client/hooks";
 import { api } from "@/lib/client/api";
-import type { ProviderInfo } from "@/lib/types";
+import type { MemoryItem, ProviderInfo } from "@/lib/types";
 import { PageHeader, PageShell } from "@/components/page-header";
 import { useToast } from "@/components/toast";
 import { cn, cxNumber, downloadBlob, formatNumber, timeAgo } from "@/lib/utils";
@@ -42,8 +44,28 @@ export default function SettingsPage() {
   const prefs = usePrefs();
   const { threads, clearAll, importThreads } = useThreads();
   const { data: providerData, refresh: refreshProviders } = useResource<{ providers: ProviderInfo[]; storage: string }>("/api/providers");
+  const { data: memoryData, refresh: refreshMemories } = useResource<{ memories: MemoryItem[] }>("/api/memory");
   const { data: usage, refresh: refreshUsage } = useResource<{
-    events: { at: number; providerId: string; model: string; promptTokens: number; completionTokens: number; savedTokens: number }[];
+    events: {
+      at: number;
+      providerId: string;
+      model: string;
+      promptTokens: number;
+      completionTokens: number;
+      savedTokens: number;
+      keyId?: string;
+      keyLabel?: string;
+      kind?: "chat" | "image" | "video";
+    }[];
+    byKey?: {
+      providerId: string;
+      keyId: string;
+      keyLabel?: string;
+      requests: number;
+      images: number;
+      total: number;
+      lastAt: number;
+    }[];
     today: { requests: number; promptTokens: number; completionTokens: number; savedTokens: number; total: number };
     allTime: { requests: number; promptTokens: number; completionTokens: number; savedTokens: number };
   }>("/api/usage");
@@ -55,6 +77,8 @@ export default function SettingsPage() {
     version: string;
   }>("/api/health");
   const importRef = useRef<HTMLInputElement>(null);
+  const [memoryText, setMemoryText] = useState("");
+  const [memoryBusy, setMemoryBusy] = useState(false);
 
   const providers = useMemo(() => providerData?.providers ?? [], [providerData]);
 
@@ -87,6 +111,7 @@ export default function SettingsPage() {
               refreshProviders();
               refreshUsage();
               refreshHealth();
+              refreshMemories();
             }}
             className="btn !py-1.5 !text-[11.5px]"
           >
@@ -190,6 +215,80 @@ export default function SettingsPage() {
         </div>
       </Section>
 
+      <Section
+        icon={<Brain className="size-4" />}
+        title={locale === "fa" ? "حافظه بلندمدت" : "Long-term memory"}
+        subtitle={
+          locale === "fa"
+            ? "چیزهایی که باید در همه گفتگوها یادش بماند. جمله‌هایی مثل «یادت باشه…» یا «اسم من…» خودکار ذخیره می‌شوند."
+            : "Facts that persist across every chat. Lines like “remember…” or “my name is…” are captured automatically."
+        }
+      >
+        <form
+          onSubmit={async (e) => {
+            e.preventDefault();
+            const text = memoryText.trim();
+            if (!text) return;
+            setMemoryBusy(true);
+            try {
+              await api("/api/memory", { method: "POST", body: JSON.stringify({ text }) });
+              setMemoryText("");
+              await refreshMemories();
+              toast(locale === "fa" ? "به حافظه اضافه شد" : "Added to memory", "success");
+            } catch (err) {
+              toast((err as Error).message, "error");
+            } finally {
+              setMemoryBusy(false);
+            }
+          }}
+          className="flex gap-1.5"
+        >
+          <input
+            value={memoryText}
+            onChange={(e) => setMemoryText(e.target.value)}
+            placeholder={locale === "fa" ? "مثلاً: همیشه کد را کامل و بدون کامنت اضافه بنویس" : "e.g. Always write complete code without filler comments"}
+            className="input !py-1.5 !text-[11px]"
+          />
+          <button type="submit" disabled={memoryBusy || !memoryText.trim()} className="btn btn-primary shrink-0 !px-3 !py-1.5 !text-[10.5px]">
+            {memoryBusy ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
+            {locale === "fa" ? "ذخیره" : "Save"}
+          </button>
+        </form>
+        <div className="mt-2 space-y-1">
+          {(memoryData?.memories || []).map((m) => (
+            <div key={m.id} className="flex items-start gap-2 rounded-lg border border-white/[0.06] bg-black/20 px-2.5 py-1.5">
+              <Brain className="mt-0.5 size-3 shrink-0 text-violet-300/70" />
+              <p className="min-w-0 flex-1 text-[10.5px] leading-relaxed text-ink-200">{m.text}</p>
+              <span className="shrink-0 text-[8.5px] text-ink-500">{timeAgo(m.createdAt, locale)}</span>
+              <button
+                onClick={async () => {
+                  try {
+                    await api(`/api/memory?id=${encodeURIComponent(m.id)}`, { method: "DELETE" });
+                    await refreshMemories();
+                  } catch (err) {
+                    toast((err as Error).message, "error");
+                  }
+                }}
+                className="rounded p-0.5 text-ink-500 hover:bg-rose-500/10 hover:text-rose-300"
+                title="Forget"
+              >
+                <Trash2 className="size-3" />
+              </button>
+            </div>
+          ))}
+          {!memoryData?.memories?.length && (
+            <p className="rounded-lg border border-dashed border-white/[0.08] px-2.5 py-2 text-[10px] text-ink-400/70">
+              {locale === "fa" ? "حافظه خالی است. اولین چیز مهم را اضافه کنید." : "Memory is empty. Add the first durable fact."}
+            </p>
+          )}
+        </div>
+        <p className="mt-1.5 text-[9px] text-ink-400/60">
+          {locale === "fa"
+            ? "۲۰ مورد آخر در هر درخواست به مدل داده می‌شود؛ حداکثر ۸۰ مورد نگهداری می‌شود."
+            : "The newest 20 memories are injected into every request; up to 80 are kept."}
+        </p>
+      </Section>
+
       <Section icon={<Languages className="size-4" />} title={locale === "fa" ? "زبان و ظاهر" : "Language & appearance"} subtitle={locale === "fa" ? "رابط دو زبانه با پشتیبانی کامل RTL." : "Bilingual interface with full RTL support."}>
         <div className="flex flex-wrap items-center gap-2">
           {(["en", "fa"] as const).map((l) => (
@@ -229,6 +328,35 @@ export default function SettingsPage() {
           <Stat label={locale === "fa" ? "صرفه‌جویی" : "Saved"} value={formatNumber(usage?.today.savedTokens || 0)} />
           <Stat label={locale === "fa" ? "گفتگوها" : "Chats"} value={String(threads.length)} />
         </div>
+        {!!usage?.byKey?.length && (
+          <div className="mt-3 overflow-hidden rounded-xl border border-white/[0.06]">
+            <table className="w-full text-[10.5px]">
+              <thead className="bg-white/[0.02] text-ink-400">
+                <tr>
+                  <th className="px-3 py-1.5 text-start font-medium">{locale === "fa" ? "کلید" : "key"}</th>
+                  <th className="px-3 py-1.5 text-end font-medium">{locale === "fa" ? "درخواست" : "requests"}</th>
+                  <th className="px-3 py-1.5 text-end font-medium">{locale === "fa" ? "تصویر" : "images"}</th>
+                  <th className="px-3 py-1.5 text-end font-medium">tokens</th>
+                  <th className="px-3 py-1.5 text-end font-medium">{locale === "fa" ? "آخرین" : "last"}</th>
+                </tr>
+              </thead>
+              <tbody>
+                {usage.byKey.slice(0, 8).map((k) => (
+                  <tr key={`${k.providerId}:${k.keyId}`} className="border-t border-white/[0.04] text-ink-300">
+                    <td className="px-3 py-1.5">
+                      <span className="text-ink-200">{k.keyLabel || k.keyId}</span>
+                      <span className="ms-1.5 text-[9px] text-ink-500">{k.providerId}</span>
+                    </td>
+                    <td className="px-3 py-1.5 text-end tabular-nums">{k.requests}</td>
+                    <td className="px-3 py-1.5 text-end tabular-nums">{k.images || 0}</td>
+                    <td className="px-3 py-1.5 text-end tabular-nums">{formatNumber(k.total)}</td>
+                    <td className="px-3 py-1.5 text-end text-ink-400">{timeAgo(k.lastAt, locale)}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
         <div className="mt-3 flex flex-wrap gap-2">
           <button onClick={exportChats} className="btn !text-[11px]"><Download className="size-3.5" /> {t("exportData")}</button>
           <button onClick={() => importRef.current?.click()} className="btn !text-[11px]"><Upload className="size-3.5" /> {t("import")}</button>
@@ -271,7 +399,10 @@ export default function SettingsPage() {
                 {usage.events.slice(0, 8).map((e, i) => (
                   <tr key={i} className="border-t border-white/[0.04] text-ink-300">
                     <td className="px-3 py-1.5">{e.providerId}</td>
-                    <td className="max-w-[160px] truncate px-3 py-1.5 font-mono text-[10px]">{e.model}</td>
+                    <td className="max-w-[160px] truncate px-3 py-1.5 font-mono text-[10px]">
+                      {e.model}
+                      {e.keyLabel && <span className="ms-1 text-ink-500">· {e.keyLabel}</span>}
+                    </td>
                     <td className="px-3 py-1.5 text-end tabular-nums">{cxNumber(e.promptTokens)}</td>
                     <td className="px-3 py-1.5 text-end tabular-nums">{cxNumber(e.completionTokens)}</td>
                     <td className="px-3 py-1.5 text-end text-ink-400">{timeAgo(e.at, locale)}</td>
@@ -330,17 +461,33 @@ function ProviderCard({ provider, onChanged }: { provider: ProviderInfo; onChang
   const { t, locale } = useI18n();
   const toast = useToast();
   const [apiKey, setApiKey] = useState("");
+  const [keyLabel, setKeyLabel] = useState("");
+  const [keyLimit, setKeyLimit] = useState("");
   const [baseUrl, setBaseUrl] = useState(provider.baseUrl);
-  const [busy, setBusy] = useState<"save" | "sync" | null>(null);
+  const [busy, setBusy] = useState<"save" | "sync" | "key" | null>(null);
   const [error, setError] = useState<string | null>(provider.lastError || null);
+  const keys = provider.keys || [];
+  const activeKey = keys.find((k) => k.active);
 
   const sync = async (mode: "save" | "sync") => {
     setBusy(mode);
     setError(null);
     try {
       if (mode === "save" && apiKey.trim()) {
-        await api("/api/providers", { method: "POST", body: JSON.stringify({ action: "save", id: provider.id, apiKey: apiKey.trim(), baseUrl }) });
+        const limit = Number(keyLimit);
+        await api("/api/providers", {
+          method: "POST",
+          body: JSON.stringify({
+            action: "key_add",
+            id: provider.id,
+            apiKey: apiKey.trim(),
+            label: keyLabel.trim() || undefined,
+            limitTokens: Number.isFinite(limit) && limit > 0 ? Math.floor(limit) : undefined,
+          }),
+        });
         setApiKey("");
+        setKeyLabel("");
+        setKeyLimit("");
       }
       const result = await api<{
         message: string;
@@ -348,7 +495,7 @@ function ProviderCard({ provider, onChanged }: { provider: ProviderInfo; onChang
         models?: { id: string; tools?: boolean }[];
       }>("/api/providers", {
         method: "POST",
-        body: JSON.stringify({ action: "test", id: provider.id, apiKey: apiKey.trim() || undefined, baseUrl }),
+        body: JSON.stringify({ action: "test", id: provider.id, baseUrl }),
       });
       const models = result.models || [];
       // first real connection: move off the demo engine so the next message uses it
@@ -369,6 +516,41 @@ function ProviderCard({ provider, onChanged }: { provider: ProviderInfo; onChang
     }
   };
 
+  const keyAction = async (action: "key_remove" | "key_activate" | "key_reset", keyId: string) => {
+    setBusy("key");
+    try {
+      const result = await api<{ message: string }>("/api/providers", {
+        method: "POST",
+        body: JSON.stringify({ action, id: provider.id, keyId }),
+      });
+      toast(result.message, "success");
+      await onChanged();
+    } catch (err) {
+      toast((err as Error).message, "error");
+    } finally {
+      setBusy(null);
+    }
+  };
+
+  const saveLimit = async (keyId: string, raw: string) => {
+    const value = Number(raw);
+    try {
+      await api("/api/providers", {
+        method: "POST",
+        body: JSON.stringify({
+          action: "key_limit",
+          id: provider.id,
+          keyId,
+          limitTokens: Number.isFinite(value) && value > 0 ? Math.floor(value) : null,
+        }),
+      });
+      toast(locale === "fa" ? "سقف توکن ذخیره شد" : "Token limit saved", "success");
+      await onChanged();
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
+
   const toggle = async () => {
     try {
       await api("/api/providers", { method: "POST", body: JSON.stringify({ action: "toggle", id: provider.id, enabled: !provider.enabled }) });
@@ -378,7 +560,8 @@ function ProviderCard({ provider, onChanged }: { provider: ProviderInfo; onChang
     }
   };
 
-  const ready = provider.hasKey && provider.enabled;
+  const usableKeys = keys.filter((k) => k.enabled && !k.cooldownUntil && k.remainingTokens !== 0).length;
+  const ready = provider.hasKey && provider.enabled && (!keys.length || usableKeys > 0);
 
   return (
     <div className="rounded-xl border border-white/[0.07] bg-white/[0.015] p-3.5">
@@ -394,7 +577,11 @@ function ProviderCard({ provider, onChanged }: { provider: ProviderInfo; onChang
         </div>
         <div className="flex items-center gap-1.5">
           <span className={cn("rounded-full px-1.5 py-0.5 text-[9px]", ready ? "bg-emerald-500/10 text-emerald-300" : "bg-amber-500/10 text-amber-300")}>
-            {ready ? t("ready") : t("needsKey")}
+            {ready
+              ? `${keys.length || 1} ${keys.length === 1 ? "key" : "keys"}`
+              : keys.length
+                ? locale === "fa" ? "همه تمام شد" : "all exhausted"
+                : t("needsKey")}
           </span>
           <button onClick={toggle} className={cn("relative h-4 w-7 rounded-full p-0.5 transition-colors", provider.enabled ? "bg-violet-500/70" : "bg-white/10")} aria-label="Toggle provider">
             <span className={cn("block size-3 rounded-full bg-white transition-transform", provider.enabled && "translate-x-3 rtl:-translate-x-3")} />
@@ -402,18 +589,137 @@ function ProviderCard({ provider, onChanged }: { provider: ProviderInfo; onChang
         </div>
       </div>
 
-      <div className="mt-3 flex flex-col gap-2">
+      <div className="mt-3 space-y-1.5">
+        {keys.map((key) => {
+          const exhausted =
+            (key.limitTokens !== undefined && key.usedTokens >= key.limitTokens) ||
+            key.remainingTokens === 0 ||
+            Boolean(key.cooldownUntil);
+          return (
+            <div
+              key={key.id}
+              className={cn(
+                "rounded-lg border px-2 py-1.5",
+                key.active ? "border-violet-400/30 bg-violet-500/[0.06]" : "border-white/[0.06] bg-black/20",
+                exhausted && "border-amber-400/25"
+              )}
+            >
+              <div className="flex items-center gap-1.5">
+                <span className={cn("size-1.5 rounded-full", key.active ? "bg-violet-300" : exhausted ? "bg-amber-300" : "bg-emerald-400/70")} />
+                <span className="truncate text-[10.5px] text-ink-200">{key.label}</span>
+                <span className="font-mono text-[9px] text-ink-400">{key.masked}</span>
+                {key.active && (
+                  <span className="rounded bg-violet-500/15 px-1 py-0.5 text-[8px] uppercase tracking-wide text-violet-200">
+                    {locale === "fa" ? "فعال" : "active"}
+                  </span>
+                )}
+                {exhausted && (
+                  <span className="rounded bg-amber-500/10 px-1 py-0.5 text-[8px] text-amber-200">
+                    {key.cooldownUntil ? (locale === "fa" ? "استراحت" : "cooldown") : locale === "fa" ? "تمام شد" : "exhausted"}
+                  </span>
+                )}
+                <div className="ms-auto flex items-center gap-0.5">
+                  {!key.active && (
+                    <button
+                      onClick={() => void keyAction("key_activate", key.id)}
+                      disabled={busy !== null}
+                      className="rounded px-1.5 py-0.5 text-[9px] text-ink-300 hover:bg-white/[0.06] hover:text-ink-100"
+                    >
+                      {locale === "fa" ? "استفاده" : "Use"}
+                    </button>
+                  )}
+                  {key.source === "stored" && (
+                    <button
+                      onClick={() => void keyAction("key_reset", key.id)}
+                      disabled={busy !== null}
+                      className="rounded p-0.5 text-ink-500 hover:bg-white/[0.06] hover:text-ink-200"
+                      title="Reset used-token counter"
+                    >
+                      <RotateCcw className="size-3" />
+                    </button>
+                  )}
+                  {key.source === "stored" && (
+                    <button
+                      onClick={() => void keyAction("key_remove", key.id)}
+                      disabled={busy !== null}
+                      className="rounded p-0.5 text-ink-500 hover:bg-rose-500/10 hover:text-rose-300"
+                      title="Remove key"
+                    >
+                      <Trash2 className="size-3" />
+                    </button>
+                  )}
+                </div>
+              </div>
+              <div className="mt-1 flex flex-wrap items-center gap-x-2 gap-y-0.5 text-[9px] text-ink-400">
+                <span>
+                  {locale === "fa" ? "مصرف" : "used"} <b className="font-medium text-ink-200">{formatNumber(key.usedTokens)}</b> tok
+                </span>
+                {key.remainingTokens !== undefined ? (
+                  <span>
+                    · {locale === "fa" ? "باقی" : "left"} <b className="font-medium text-emerald-300/90">{formatNumber(key.remainingTokens)}</b> tok
+                  </span>
+                ) : (
+                  <span className="text-ink-500">
+                    · {locale === "fa" ? "باقی‌مانده نامشخص — سقف بگذارید" : "remaining unknown — set a cap"}
+                  </span>
+                )}
+                {!!key.limitTokens && (
+                  <span>· {locale === "fa" ? "سقف" : "cap"} {formatNumber(key.limitTokens)}</span>
+                )}
+                <span>· {key.requests} req</span>
+                {!!key.images && <span>· {key.images} img</span>}
+                {key.source === "stored" && (
+                  <label className="ms-auto flex items-center gap-1 text-[8.5px]">
+                    {locale === "fa" ? "سقف" : "cap"}
+                    <input
+                      type="number"
+                      min={0}
+                      defaultValue={key.limitTokens || ""}
+                      placeholder="∞"
+                      onBlur={(e) => void saveLimit(key.id, e.target.value)}
+                      onKeyDown={(e) => {
+                        if (e.key === "Enter") (e.target as HTMLInputElement).blur();
+                      }}
+                      className="w-16 rounded border border-white/[0.08] bg-black/30 px-1 py-0.5 font-mono text-[8.5px] text-ink-200"
+                    />
+                  </label>
+                )}
+              </div>
+              {key.lastError && <p className="mt-1 truncate text-[8.5px] text-amber-200/70" title={key.lastError}>{key.lastError}</p>}
+            </div>
+          );
+        })}
+        {!keys.length && <p className="text-[9.5px] text-ink-400/70">{locale === "fa" ? "هنوز کلیدی ذخیره نشده." : "No key saved yet."}</p>}
+      </div>
+
+      <div className="mt-2.5 flex flex-col gap-2">
         <div>
-          <label className="mb-1 flex items-center justify-between text-[9.5px] uppercase tracking-wide text-ink-400">
-            {t("apiKey")} {provider.hasKey && <span className="text-emerald-400/80">•••• saved</span>}
+          <label className="mb-1 block text-[9.5px] uppercase tracking-wide text-ink-400">
+            {keys.length ? (locale === "fa" ? "افزودن کلید بعدی" : "Add another key") : t("apiKey")}
           </label>
           <input
             type="password"
             value={apiKey}
             onChange={(e) => setApiKey(e.target.value)}
-            placeholder={provider.hasKey ? "•••••••••••• (leave blank to keep)" : "sk-… / token"}
+            placeholder="sk-… / token"
             className="input font-mono !py-1.5 !text-[11px]"
             autoComplete="off"
+          />
+        </div>
+        <div className="grid grid-cols-[1fr_88px] gap-1.5">
+          <input
+            value={keyLabel}
+            onChange={(e) => setKeyLabel(e.target.value)}
+            placeholder={locale === "fa" ? "برچسب (مثلاً کلید ۲)" : "label (e.g. Key 2)"}
+            className="input !py-1.5 !text-[10.5px]"
+          />
+          <input
+            type="number"
+            min={0}
+            value={keyLimit}
+            onChange={(e) => setKeyLimit(e.target.value)}
+            placeholder={locale === "fa" ? "سقف توکن" : "token cap"}
+            className="input font-mono !py-1.5 !text-[10px]"
           />
         </div>
         <div>
@@ -424,12 +730,19 @@ function ProviderCard({ provider, onChanged }: { provider: ProviderInfo; onChang
 
       <div className="mt-2.5 flex items-center gap-1.5">
         <button onClick={() => void sync("save")} disabled={busy !== null} className="btn btn-primary flex-1 justify-center !py-1.5 !text-[10.5px]">
-          {busy ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />} {t("save")} & sync
+          {busy ? <Loader2 className="size-3 animate-spin" /> : <Save className="size-3" />}
+          {apiKey.trim() ? (locale === "fa" ? "افزودن و سینک" : "Add key & sync") : locale === "fa" ? "سینک مدل‌ها" : "Sync models"}
         </button>
         <button onClick={() => void sync("sync")} disabled={busy !== null || !provider.hasKey} className="btn !py-1.5 !text-[10.5px]" title={t("syncModels")}>
           <RefreshCw className={cn("size-3", busy === "sync" && "animate-spin")} />
         </button>
       </div>
+
+      <p className="mt-1.5 text-[8.5px] leading-relaxed text-ink-400/70">
+        {locale === "fa"
+          ? `چرخش خودکار: کلید فعال ${activeKey?.label || "—"}؛ روی ۴۰۱/۴۰۲/۴۲۹ یا رسیدن به سقف، کلید بعدی خودکار فعال می‌شود.`
+          : `Auto-failover: active ${activeKey?.label || "—"}; on 401/402/429 or a reached cap the next key takes over.`}
+      </p>
 
       {error && (
         <div className="mt-2 flex items-start gap-1.5 rounded-lg border border-rose-500/20 bg-rose-500/[0.05] px-2 py-1.5 text-[9.5px] leading-relaxed text-rose-200/90">

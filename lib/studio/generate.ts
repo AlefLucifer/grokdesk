@@ -1,6 +1,7 @@
 import "server-only";
 import { resolveProvider } from "@/lib/server/state";
-import { complete, generateImage, generateVideo } from "@/lib/providers/client";
+import { complete, generateVideo } from "@/lib/providers/client";
+import { generateImageReliable } from "@/lib/providers/media";
 import { studioPrompt } from "@/lib/prompt";
 import { proceduralSvg } from "@/lib/tools/art";
 import { DEMO_VIDEO_HTML } from "@/lib/providers/demo-assets";
@@ -100,29 +101,44 @@ export async function generateStudioResult(sid: string, req: StudioRequest): Pro
   const videoSize = aspect === "portrait" ? "720x1280" : aspect === "square" ? "1024x1024" : "1280x720";
   const engineMode = req.engine || "auto";
   const model = req.model || "gpt-5";
+  // A selected media model is a promise: if it fails we surface the error
+  // instead of quietly saving a procedural placeholder as if it were the image.
+  const strictMedia = mediaProvider.kind !== "demo" && (Boolean(mediaModel) || engineMode === "model");
+
+  if (engineMode === "model" && kind === "image" && !mediaModel) {
+    throw new Error("Pick an image model in Studio before using the model engine.");
+  }
+  if (engineMode !== "code" && strictMedia && (!mediaProvider.apiKey || mediaProvider.kind === "demo")) {
+    throw new Error(
+      nativeNote || `No usable API key for ${mediaProvider.name}. Add a key in Settings, then retry the image.`
+    );
+  }
 
   if (engineMode !== "code" && mediaModel && mediaProvider.kind !== "demo" && mediaProvider.apiKey) {
     if (kind === "image") {
       try {
-        const dataUrl = await generateImage({
-          baseUrl: mediaProvider.baseUrl,
-          apiKey: mediaProvider.apiKey,
+        const generated = await generateImageReliable(sid, {
+          providerId: mediaProvider.id,
           model: mediaModel,
           prompt,
           size,
-          // Keep native failure + code fallback inside the 180s function cap.
+          // Keep key rotation + model retry inside the 180s function cap.
           timeoutMs: 65_000,
         });
         return {
-          code: dataUrl.startsWith("data:image/") ? dataUrl : "",
-          url: dataUrl.startsWith("data:image/") ? undefined : dataUrl,
-          engine: `${mediaProvider.name} · ${mediaModel}`,
+          code: generated.dataUrl.startsWith("data:image/") ? generated.dataUrl : "",
+          url: generated.remoteUrl,
+          engine: `${generated.providerName} · ${generated.model}`,
           prompt,
           native: true,
           mediaKind: "image",
+          note: generated.attempts > 1
+            ? `Succeeded on attempt ${generated.attempts}${generated.keyLabel ? ` with ${generated.keyLabel}` : ""}.`
+            : undefined,
         };
       } catch (err) {
-        nativeNote = `Native image model failed (${(err as Error).message.slice(0, 180)}). Fell back to the code engine.`;
+        if (strictMedia) throw err;
+        nativeNote = `Native image model failed (${(err as Error).message.slice(0, 220)}). Fell back to the code engine.`;
       }
     } else {
       try {
@@ -144,6 +160,7 @@ export async function generateStudioResult(sid: string, req: StudioRequest): Pro
           note: video.url ? "Hosted video URL from the provider. Click Save to keep the link." : undefined,
         };
       } catch (err) {
+        if (strictMedia) throw err;
         nativeNote = `Native video model failed (${(err as Error).message.slice(0, 220)}). Fell back to the code engine.`;
       }
     }

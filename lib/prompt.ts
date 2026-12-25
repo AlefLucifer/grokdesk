@@ -2,6 +2,61 @@ import "server-only";
 import type { Connector, MemoryItem, Mode, Skill, WorkspaceFile } from "@/lib/types";
 import { estimateTokens } from "@/lib/tokens";
 
+const SKILL_BUDGET = 12_000;
+const SKILL_CHAR_CAP = 8_000;
+const STYLE_RE = /style|persona|tone|voice|writing|character|roleplay|conversation|chat|persian|farsi|design|brand|ux|ui|copy/i;
+
+/**
+ * Installed repos are custom skills and must beat the built-ins. Without this
+ * ordering the token budget filled up with defaults and imported style packs
+ * never reached the model — which looked like "install did nothing".
+ */
+export function selectSkillsForPrompt(skills: Skill[], budget = SKILL_BUDGET) {
+  const score = (s: Skill) => {
+    let n = 0;
+    if (!s.builtin) n += 1000;
+    if (STYLE_RE.test(`${s.category} ${s.name} ${s.tags.join(" ")}`)) n += 300;
+    if (!s.builtin) n += Math.min(200, Math.floor((s.installedAt || 0) / 1e10));
+    return n;
+  };
+  const repoOf = (s: Skill) => {
+    if (s.builtin) return "built-in";
+    const match = /^https?:\/\/github\.com\/([^/]+\/[^/]+)/i.exec(s.source);
+    return match ? match[1].toLowerCase() : s.source || s.id;
+  };
+  const sorted = [...skills].sort((a, b) => score(b) - score(a) || (b.installedAt || 0) - (a.installedAt || 0));
+  const custom = sorted.filter((s) => !s.builtin);
+  const builtin = sorted.filter((s) => s.builtin);
+
+  // One best skill per installed repo first, so one large README cannot fill
+  // the whole budget while seven other repos never reach the model.
+  const repos = new Map<string, Skill[]>();
+  for (const skill of custom) {
+    const key = repoOf(skill);
+    repos.set(key, [...(repos.get(key) || []), skill]);
+  }
+  const firstPass = [...repos.values()]
+    .map((group) => [...group].sort((a, b) => score(b) - score(a) || (b.installedAt || 0) - (a.installedAt || 0))[0])
+    .sort((a, b) => score(b) - score(a) || (b.installedAt || 0) - (a.installedAt || 0));
+  const picked = new Set(firstPass.map((s) => s.id));
+  const ordered = [...firstPass, ...custom.filter((s) => !picked.has(s.id)), ...builtin];
+
+  let left = budget;
+  const chosen: { skill: Skill; instructions: string; tokens: number }[] = [];
+  const skipped: Skill[] = [];
+  for (const skill of ordered) {
+    const instructions = skill.instructions.slice(0, SKILL_CHAR_CAP).trim();
+    const cost = estimateTokens(instructions);
+    if (!instructions || cost > left) {
+      skipped.push(skill);
+      continue;
+    }
+    left -= cost;
+    chosen.push({ skill, instructions, tokens: cost });
+  }
+  return { chosen, skipped, budget, usedTokens: budget - left };
+}
+
 export function basePrompt(opts: {
   model: string;
   providerName: string;
@@ -138,22 +193,24 @@ export function basePrompt(opts: {
   }
 
   if (opts.memories.length) {
-    lines.push(``, `## Durable memory`, ...opts.memories.slice(0, 20).map((m) => `- ${m.text}`));
+    lines.push(
+      ``,
+      `## Durable memory`,
+      `These facts persist across chats. Honour them without being reminded.`,
+      ...opts.memories.slice(0, 20).map((m) => `- ${m.text}`)
+    );
   }
 
   if (opts.skills.length) {
-    let budget = 7000;
-    const chosen: Skill[] = [];
-    for (const s of opts.skills) {
-      const cost = estimateTokens(s.instructions);
-      if (cost > budget) continue;
-      budget -= cost;
-      chosen.push(s);
-    }
+    const { chosen } = selectSkillsForPrompt(opts.skills);
     if (chosen.length) {
-      lines.push(``, `## Active skills`, `Follow these installed playbooks. They encode the user's craft standards.`);
-      for (const s of chosen) {
-        lines.push(``, `### Skill: ${s.name}`, s.instructions.trim());
+      lines.push(
+        ``,
+        `## Active skills`,
+        `Follow these installed playbooks. They encode the user's craft standards, tone and workflow. Imported/user-installed skills take priority over the defaults.`
+      );
+      for (const { skill, instructions } of chosen) {
+        lines.push(``, `### Skill: ${skill.name}`, instructions);
       }
     }
   }

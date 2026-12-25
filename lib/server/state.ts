@@ -1,6 +1,6 @@
 import "server-only";
 import { kvGet, kvSet } from "./kv";
-import { decrypt, encrypt } from "./secrets";
+import { decrypt, encrypt, mask } from "./secrets";
 import {
   FALLBACK_MODELS,
   PROVIDER_SEEDS,
@@ -12,6 +12,7 @@ import type {
   ConnectorType,
   MemoryItem,
   ProviderInfo,
+  ProviderKeyInfo,
   Schedule,
   Skill,
   StudioJob,
@@ -34,9 +35,32 @@ const K = {
   studioJobs: (s: string) => `s:${s}:studio_jobs`,
 };
 
+interface StoredProviderKey {
+  id: string;
+  apiKey: string;
+  label?: string;
+  enabled?: boolean;
+  limitTokens?: number;
+  usedTokens?: number;
+  requests?: number;
+  images?: number;
+  lastError?: string;
+  cooldownUntil?: number;
+  quota?: {
+    limitTokens?: number;
+    remainingTokens?: number;
+    resetAt?: number;
+    updatedAt?: number;
+  };
+}
+
 interface StoredProvider {
   id: string;
+  /** Legacy single key. Migrated into apiKeys on the next key edit. */
   apiKey?: string;
+  apiKeys?: StoredProviderKey[];
+  activeKeyId?: string;
+  envQuota?: StoredProviderKey["quota"];
   baseUrl?: string;
   enabled?: boolean;
   models?: { id: string }[];
@@ -44,7 +68,138 @@ interface StoredProvider {
   lastError?: string;
 }
 
+interface LiveProviderKey {
+  id: string;
+  apiKey: string;
+  label: string;
+  source: ProviderKeyInfo["source"];
+  enabled: boolean;
+  limitTokens?: number;
+  usedTokens: number;
+  requests: number;
+  images: number;
+  lastError?: string;
+  cooldownUntil?: number;
+  quota?: StoredProviderKey["quota"];
+}
+
 const seed = (id: string): ProviderSeed | undefined => PROVIDER_SEEDS.find((p) => p.id === id);
+
+// Provider records are read-modify-write. Usage logging and quota headers can
+// land at the same moment, so serialise mutations per session inside this
+// instance instead of losing one of the two updates.
+const providerLocks = new Map<string, Promise<unknown>>();
+function withProviderLock<T>(sid: string, fn: () => Promise<T>): Promise<T> {
+  const previous = providerLocks.get(sid) || Promise.resolve();
+  const run = previous.then(fn, fn);
+  providerLocks.set(sid, run.catch(() => {}));
+  return run;
+}
+
+function newKeyId() {
+  return `k_${Date.now().toString(36)}${Math.random().toString(36).slice(2, 6)}`;
+}
+
+function hardExhausted(k: LiveProviderKey, now = Date.now()) {
+  if (k.limitTokens !== undefined && k.usedTokens >= k.limitTokens) return true;
+  const q = k.quota;
+  if (q?.remainingTokens !== undefined && q.remainingTokens <= 0 && (!q.resetAt || q.resetAt > now)) return true;
+  return false;
+}
+
+/** Stored keys first, then the env key, then the legacy single key. */
+function liveProviderKeys(rec: StoredProvider, s: ProviderSeed): LiveProviderKey[] {
+  const keys: LiveProviderKey[] = [];
+  for (const k of rec.apiKeys || []) {
+    const apiKey = decrypt(k.apiKey);
+    if (!apiKey) continue;
+    keys.push({
+      id: k.id,
+      apiKey,
+      label: k.label?.trim() || `Key ${keys.length + 1}`,
+      source: "stored",
+      enabled: k.enabled !== false,
+      limitTokens: k.limitTokens,
+      usedTokens: k.usedTokens ?? 0,
+      requests: k.requests ?? 0,
+      images: k.images ?? 0,
+      lastError: k.lastError,
+      cooldownUntil: k.cooldownUntil,
+      quota: k.quota,
+    });
+  }
+  const envKey = s.envKey ? process.env[s.envKey] : undefined;
+  if (envKey) {
+    keys.push({
+      id: "env",
+      apiKey: envKey,
+      label: `${s.envKey} (environment)`,
+      source: "env",
+      enabled: true,
+      usedTokens: 0,
+      requests: 0,
+      images: 0,
+      quota: rec.envQuota,
+    });
+  }
+  if (rec.apiKey) {
+    const legacy = decrypt(rec.apiKey);
+    if (legacy) {
+      keys.push({
+        id: "legacy",
+        apiKey: legacy,
+        label: "Primary key",
+        source: "legacy",
+        enabled: true,
+        usedTokens: 0,
+        requests: 0,
+        images: 0,
+      });
+    }
+  }
+  return keys;
+}
+
+function activeLiveKey(keys: LiveProviderKey[], preferred?: string): LiveProviderKey | null {
+  const now = Date.now();
+  const enabled = keys.filter((k) => k.enabled && !hardExhausted(k, now));
+  if (!enabled.length) return null;
+  const preferredKey = preferred ? enabled.find((k) => k.id === preferred) : null;
+  const ready = enabled.filter((k) => !k.cooldownUntil || k.cooldownUntil <= now);
+  if (preferredKey && (!preferredKey.cooldownUntil || preferredKey.cooldownUntil <= now)) return preferredKey;
+  return ready[0] || preferredKey || enabled[0];
+}
+
+function keyInfo(k: LiveProviderKey, activeId?: string): ProviderKeyInfo {
+  const now = Date.now();
+  const manualRemaining = k.limitTokens !== undefined ? Math.max(0, k.limitTokens - k.usedTokens) : undefined;
+  const providerRemaining =
+    k.quota?.remainingTokens !== undefined && (!k.quota.resetAt || k.quota.resetAt > now)
+      ? k.quota.remainingTokens
+      : undefined;
+  const remaining =
+    manualRemaining !== undefined && providerRemaining !== undefined
+      ? Math.min(manualRemaining, providerRemaining)
+      : manualRemaining ?? providerRemaining;
+  return {
+    id: k.id,
+    label: k.label,
+    masked: mask(k.apiKey),
+    source: k.source,
+    enabled: k.enabled,
+    active: k.id === activeId,
+    usedTokens: k.usedTokens,
+    requests: k.requests,
+    images: k.images,
+    limitTokens: k.limitTokens,
+    remainingTokens: remaining,
+    quotaLimitTokens: k.quota?.limitTokens,
+    quotaResetAt: k.quota?.resetAt,
+    quotaUpdatedAt: k.quota?.updatedAt,
+    lastError: k.lastError,
+    cooldownUntil: k.cooldownUntil && k.cooldownUntil > now ? k.cooldownUntil : undefined,
+  };
+}
 
 export async function providerRecords(sid: string): Promise<Record<string, StoredProvider>> {
   return (await kvGet<Record<string, StoredProvider>>(K.providers(sid))) ?? {};
@@ -52,17 +207,45 @@ export async function providerRecords(sid: string): Promise<Record<string, Store
 
 export async function listProviders(sid: string): Promise<ProviderInfo[]> {
   const stored = await providerRecords(sid);
+  const usage = await getUsage(sid);
+  const usageByKey = new Map<string, { tokens: number; requests: number; images: number }>();
+  for (const e of usage) {
+    if (!e.keyId) continue;
+    const id = `${e.providerId}:${e.keyId}`;
+    const row = usageByKey.get(id) || { tokens: 0, requests: 0, images: 0 };
+    row.tokens += (e.promptTokens || 0) + (e.completionTokens || 0);
+    row.requests++;
+    if (e.kind === "image" || e.kind === "video") row.images++;
+    usageByKey.set(id, row);
+  }
   return PROVIDER_SEEDS.filter((s) => s.id !== "demo").map((s) => {
     const rec = stored[s.id] || {};
-    const envKey = s.envKey ? process.env[s.envKey] : undefined;
     const envBase = s.envBase ? process.env[s.envBase] : undefined;
+    const keys = liveProviderKeys(rec, s);
+    const active = activeLiveKey(keys, rec.activeKeyId);
+    const infos = keys.map((k) => {
+      const info = keyInfo(k, active?.id);
+      const measured = usageByKey.get(`${s.id}:${k.id}`);
+      if (measured && info.source !== "stored") {
+        info.usedTokens = Math.max(info.usedTokens, measured.tokens);
+        info.requests = Math.max(info.requests, measured.requests);
+        info.images = Math.max(info.images, measured.images);
+        if (info.limitTokens !== undefined) {
+          const manual = Math.max(0, info.limitTokens - info.usedTokens);
+          info.remainingTokens = info.remainingTokens === undefined ? manual : Math.min(info.remainingTokens, manual);
+        }
+      }
+      return info;
+    });
     return publicProvider(s, {
-      apiKey: envKey || (rec.apiKey ? decrypt(rec.apiKey) : undefined),
+      apiKey: active?.apiKey,
       baseUrl: rec.baseUrl || envBase || s.baseUrl,
       enabled: rec.enabled ?? true,
       models: rec.models as never,
       synced: rec.synced,
       lastError: rec.lastError,
+      keys: infos,
+      activeKeyId: active?.id,
     });
   });
 }
@@ -71,18 +254,46 @@ export async function resolveProvider(sid: string, id: string) {
   const stored = await providerRecords(sid);
   const s = seed(id) || seed("freemodel")!;
   const rec = stored[s.id] || {};
-  const envKey = s.envKey ? process.env[s.envKey] : undefined;
-  const apiKey = envKey || (rec.apiKey ? decrypt(rec.apiKey) : "");
+  const allKeys = liveProviderKeys(rec, s);
+  const active = activeLiveKey(allKeys, rec.activeKeyId);
   const baseUrl = (rec.baseUrl || (s.envBase && process.env[s.envBase]) || s.baseUrl).replace(/\/$/, "");
   return {
     id: s.id,
     name: s.name,
     kind: s.kind,
     baseUrl,
-    apiKey,
+    apiKey: active?.apiKey || "",
+    keyId: active?.id,
+    keyLabel: active?.label,
     enabled: rec.enabled ?? true,
-    hasKey: s.kind === "demo" ? true : Boolean(apiKey),
+    hasKey: s.kind === "demo" ? true : Boolean(active?.apiKey),
+    keyCount: allKeys.length,
+    keysExhausted: allKeys.length > 0 && !active,
   };
+}
+
+/** Every usable key for a provider, active first. Used for media retry. */
+export async function providerKeyCandidates(
+  sid: string,
+  id: string
+): Promise<{ id: string; apiKey: string; label: string }[]> {
+  const stored = await providerRecords(sid);
+  const s = seed(id);
+  if (!s) return [];
+  const rec = stored[s.id] || {};
+  const keys = liveProviderKeys(rec, s);
+  const active = activeLiveKey(keys, rec.activeKeyId);
+  const now = Date.now();
+  return keys
+    .filter((k) => k.enabled && !hardExhausted(k, now))
+    .sort((a, b) => {
+      if (a.id === active?.id) return -1;
+      if (b.id === active?.id) return 1;
+      const ac = a.cooldownUntil && a.cooldownUntil > now ? 1 : 0;
+      const bc = b.cooldownUntil && b.cooldownUntil > now ? 1 : 0;
+      return ac - bc;
+    })
+    .map((k) => ({ id: k.id, apiKey: k.apiKey, label: k.label }));
 }
 
 export async function updateProvider(
@@ -102,6 +313,219 @@ export async function updateProvider(
   stored[id] = rec;
   await kvSet(K.providers(sid), stored);
   return listProviders(sid);
+}
+
+function migrateLegacyKey(rec: StoredProvider) {
+  if (!rec.apiKey) return;
+  const plain = decrypt(rec.apiKey);
+  rec.apiKeys = rec.apiKeys || [];
+  if (plain && !rec.apiKeys.some((k) => decrypt(k.apiKey) === plain)) {
+    rec.apiKeys.push({
+      id: "legacy",
+      apiKey: rec.apiKey,
+      label: "Primary key",
+      enabled: true,
+      usedTokens: 0,
+      requests: 0,
+      images: 0,
+    });
+  }
+  delete rec.apiKey;
+  if (!rec.activeKeyId) rec.activeKeyId = "legacy";
+}
+
+export async function addProviderKey(
+  sid: string,
+  id: string,
+  apiKey: string,
+  opts: { label?: string; limitTokens?: number; activate?: boolean } = {}
+) {
+  const stored = await providerRecords(sid);
+  const rec = stored[id] || { id };
+  migrateLegacyKey(rec);
+  rec.apiKeys = rec.apiKeys || [];
+  const clean = apiKey.trim().slice(0, 4096);
+  if (!clean) throw new Error("API key is empty");
+  if (rec.apiKeys.some((k) => decrypt(k.apiKey) === clean)) throw new Error("That key is already saved");
+  if (rec.apiKeys.length >= 8) throw new Error("A provider can hold at most 8 keys — remove one first");
+  const item: StoredProviderKey = {
+    id: newKeyId(),
+    apiKey: encrypt(clean),
+    label: (opts.label?.trim() || `Key ${rec.apiKeys.length + 1}`).slice(0, 60),
+    enabled: true,
+    limitTokens: opts.limitTokens && opts.limitTokens > 0 ? Math.floor(opts.limitTokens) : undefined,
+    usedTokens: 0,
+    requests: 0,
+    images: 0,
+  };
+  rec.apiKeys.push(item);
+  if (!rec.activeKeyId || opts.activate) rec.activeKeyId = item.id;
+  stored[id] = rec;
+  await kvSet(K.providers(sid), stored);
+  return item.id;
+}
+
+export async function removeProviderKey(sid: string, id: string, keyId: string) {
+  const stored = await providerRecords(sid);
+  const rec = stored[id];
+  if (!rec) return;
+  if (keyId === "legacy") delete rec.apiKey;
+  rec.apiKeys = (rec.apiKeys || []).filter((k) => k.id !== keyId);
+  if (rec.activeKeyId === keyId) rec.activeKeyId = rec.apiKeys[0]?.id;
+  stored[id] = rec;
+  await kvSet(K.providers(sid), stored);
+}
+
+export async function activateProviderKey(sid: string, id: string, keyId: string) {
+  const stored = await providerRecords(sid);
+  const rec = stored[id];
+  if (!rec) return;
+  const allowed = keyId === "env" || (rec.apiKeys || []).some((k) => k.id === keyId) || (keyId === "legacy" && rec.apiKey);
+  if (!allowed) throw new Error("Key not found");
+  rec.activeKeyId = keyId;
+  stored[id] = rec;
+  await kvSet(K.providers(sid), stored);
+}
+
+export async function resetProviderKeyUsage(sid: string, id: string, keyId: string) {
+  await withProviderLock(sid, async () => {
+    const stored = await providerRecords(sid);
+    const key = stored[id]?.apiKeys?.find((k) => k.id === keyId);
+    if (!key) return;
+    key.usedTokens = 0;
+    key.requests = 0;
+    key.images = 0;
+    key.lastError = undefined;
+    key.cooldownUntil = undefined;
+    key.quota = undefined;
+    await kvSet(K.providers(sid), stored);
+  });
+}
+
+export async function setProviderKeyLimit(sid: string, id: string, keyId: string, limitTokens: number | null) {
+  const stored = await providerRecords(sid);
+  const rec = stored[id];
+  const key = rec?.apiKeys?.find((k) => k.id === keyId);
+  if (!rec || !key) throw new Error("Only saved keys can have a token limit");
+  key.limitTokens = limitTokens && limitTokens > 0 ? Math.floor(limitTokens) : undefined;
+  stored[id] = rec;
+  await kvSet(K.providers(sid), stored);
+}
+
+/** Mark one key failed and move the provider to the next usable key. */
+export async function rotateProviderKey(
+  sid: string,
+  id: string,
+  failedKeyId?: string,
+  reason = "Key failed"
+) {
+  const nextId = await withProviderLock(sid, async () => {
+    const stored = await providerRecords(sid);
+    const rec = stored[id];
+    if (!rec) return null;
+    const s = seed(id);
+    if (!s) return null;
+    rec.apiKeys = rec.apiKeys || [];
+    const failed = failedKeyId ? rec.apiKeys.find((k) => k.id === failedKeyId) : null;
+    if (failed) {
+      failed.lastError = reason.slice(0, 240);
+      failed.cooldownUntil = Date.now() + 90_000;
+    }
+    const now = Date.now();
+    const keys = liveProviderKeys(rec, s).filter(
+      (k) => k.id !== failedKeyId && k.enabled && !hardExhausted(k, now)
+    );
+    const next = keys.find((k) => !k.cooldownUntil || k.cooldownUntil <= now) || keys[0];
+    if (next) {
+      rec.activeKeyId = next.id;
+      if (next.source === "stored") {
+        const storedNext = rec.apiKeys.find((k) => k.id === next.id);
+        if (storedNext) storedNext.cooldownUntil = undefined;
+      }
+    }
+    stored[id] = rec;
+    await kvSet(K.providers(sid), stored);
+    return next?.id || null;
+  });
+  if (!nextId) return null;
+  return resolveProvider(sid, id);
+}
+
+export async function recordProviderKeyFailure(
+  sid: string,
+  id: string,
+  keyId: string | undefined,
+  reason: string
+) {
+  if (!keyId || keyId === "env") return;
+  await withProviderLock(sid, async () => {
+    const stored = await providerRecords(sid);
+    const key = stored[id]?.apiKeys?.find((k) => k.id === keyId);
+    if (!key) return;
+    key.lastError = reason.slice(0, 240);
+    key.cooldownUntil = Date.now() + 90_000;
+    await kvSet(K.providers(sid), stored);
+  });
+}
+
+/** Persist quota headers from a provider so the UI can show real remaining tokens. */
+export async function recordProviderQuota(sid: string, id: string, keyId: string | undefined, headers: Headers) {
+  if (!keyId) return;
+  const pick = (...names: string[]) => {
+    for (const n of names) {
+      const raw = headers.get(n);
+      if (raw !== null && raw !== "") {
+        const value = Number(raw);
+        if (Number.isFinite(value)) return value;
+      }
+    }
+    return undefined;
+  };
+  const limitTokens = pick("x-ratelimit-limit-tokens", "x-ratelimit-tokens-limit", "ratelimit-limit-tokens");
+  const remainingTokens = pick(
+    "x-ratelimit-remaining-tokens",
+    "x-ratelimit-tokens-remaining",
+    "ratelimit-remaining-tokens"
+  );
+  if (limitTokens === undefined && remainingTokens === undefined) return;
+  const reset = headers.get("x-ratelimit-reset-tokens") || headers.get("x-ratelimit-reset-requests");
+  let resetAt: number | undefined;
+  // A gateway that says "0 remaining" without a reset time should recover
+  // after a short cooldown instead of being disabled forever.
+  if (remainingTokens === 0 && !reset) resetAt = Date.now() + 300_000;
+  if (reset) {
+    const secs = /^([\d.]+)s$/.exec(reset);
+    const mins = /^([\d.]+)m$/.exec(reset);
+    const asNumber = Number(reset);
+    resetAt =
+      Date.now() +
+      (secs ? Number(secs[1]) * 1000 : mins ? Number(mins[1]) * 60_000 : Number.isFinite(asNumber) ? asNumber * 1000 : 0);
+  }
+  await withProviderLock(sid, async () => {
+    const stored = await providerRecords(sid);
+    const rec = stored[id];
+    if (!rec) return;
+    if (keyId === "env") {
+      rec.envQuota = {
+        limitTokens: limitTokens ?? rec.envQuota?.limitTokens,
+        remainingTokens: remainingTokens ?? rec.envQuota?.remainingTokens,
+        resetAt: resetAt ?? rec.envQuota?.resetAt,
+        updatedAt: Date.now(),
+      };
+      stored[id] = rec;
+      await kvSet(K.providers(sid), stored);
+      return;
+    }
+    const key = rec.apiKeys?.find((k) => k.id === keyId);
+    if (!key) return;
+    key.quota = {
+      limitTokens: limitTokens ?? key.quota?.limitTokens,
+      remainingTokens: remainingTokens ?? key.quota?.remainingTokens,
+      resetAt: resetAt ?? key.quota?.resetAt,
+      updatedAt: Date.now(),
+    };
+    await kvSet(K.providers(sid), stored);
+  });
 }
 
 /* ─────────────────────────── connectors ─────────────────────────── */
@@ -314,6 +738,12 @@ export async function addMemory(sid: string, item: MemoryItem) {
   await kvSet(K.memory(sid), all.slice(0, 80));
 }
 
+export async function deleteMemory(sid: string, id: string) {
+  const all = (await getMemories(sid)).filter((m) => m.id !== id);
+  await kvSet(K.memory(sid), all);
+  return all;
+}
+
 export async function getUsage(sid: string): Promise<UsageEvent[]> {
   return (await kvGet<UsageEvent[]>(K.usage(sid))) ?? [];
 }
@@ -322,6 +752,25 @@ export async function logUsage(sid: string, event: UsageEvent) {
   const all = await getUsage(sid);
   all.unshift(event);
   await kvSet(K.usage(sid), all.slice(0, 400));
+
+  // Keep per-key counters next to the key so rotation can enforce limits
+  // without scanning the full usage log on every request.
+  if (!event.keyId || event.keyId === "env") return;
+  await withProviderLock(sid, async () => {
+    const stored = await providerRecords(sid);
+    const key = stored[event.providerId]?.apiKeys?.find((k) => k.id === event.keyId);
+    if (!key) return;
+    const tokens = event.promptTokens + event.completionTokens;
+    key.usedTokens = (key.usedTokens ?? 0) + tokens;
+    key.requests = (key.requests ?? 0) + 1;
+    if (event.kind === "image" || event.kind === "video") key.images = (key.images ?? 0) + 1;
+    key.lastError = undefined;
+    key.cooldownUntil = undefined;
+    if (key.limitTokens !== undefined && key.usedTokens >= key.limitTokens) {
+      key.cooldownUntil = Date.now() + 24 * 60 * 60 * 1000;
+    }
+    await kvSet(K.providers(sid), stored);
+  });
 }
 
 export async function getSettings(sid: string): Promise<Record<string, unknown>> {

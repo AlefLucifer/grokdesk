@@ -111,6 +111,8 @@ export interface StreamOptions {
   signal?: AbortSignal;
   extraHeaders?: Record<string, string>;
   timeoutMs?: number;
+  /** Called once the provider responds, for quota headers. */
+  onHeaders?: (headers: Headers) => void;
 }
 
 /** Streams an OpenAI-compatible chat completion, normalising provider quirks. */
@@ -170,6 +172,8 @@ export async function* streamCompletion(opts: StreamOptions): AsyncGenerator<Str
     if (opts.signal?.aborted) throw new ProviderError("Stopped", 499);
     throw new ProviderError(`Cannot reach provider: ${(err as Error).message}`, 502);
   }
+
+  opts.onHeaders?.(res.headers);
 
   if (!res.ok) {
     const text = await res.text().catch(() => "");
@@ -356,6 +360,8 @@ export async function generateImage(opts: {
   prompt: string;
   size?: string;
   timeoutMs?: number;
+  onHeaders?: (headers: Headers) => void;
+  onUsage?: (tokens: number) => void;
 }): Promise<string> {
   const url = `${assertUrl(opts.baseUrl).replace(/\/$/, "")}/images/generations`;
   const attempt = async (withFormat: boolean) => {
@@ -374,6 +380,7 @@ export async function generateImage(opts: {
       }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? 150000),
     });
+    opts.onHeaders?.(res.headers);
     const text = await res.text();
     return { res, text };
   };
@@ -383,6 +390,8 @@ export async function generateImage(opts: {
   }
   if (!res.ok) throw new ProviderError(friendly(res.status, text), res.status, text);
   const json = JSON.parse(text);
+  const totalTokens = Number(json.usage?.total_tokens ?? json.usage?.total ?? 0);
+  if (Number.isFinite(totalTokens) && totalTokens > 0) opts.onUsage?.(totalTokens);
   const b64 = json.data?.[0]?.b64_json || json.b64_json;
   const remote = json.data?.[0]?.url || json.url;
   if (b64) return `data:${json.data?.[0]?.mime_type || "image/png"};base64,${b64}`;

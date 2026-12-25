@@ -9,7 +9,9 @@ export const dynamic = "force-dynamic";
 export async function GET(req: NextRequest) {
   const sid = sessionId(req);
   const [providers, connectors] = await Promise.all([listProviders(sid), getConnectors(sid)]);
-  const connected = providers.filter((p) => p.hasKey && p.enabled);
+  const usableKeys = (p: (typeof providers)[number]) =>
+    (p.keys || []).filter((k) => k.enabled && !k.cooldownUntil && k.remainingTokens !== 0).length;
+  const connected = providers.filter((p) => p.hasKey && p.enabled && (!p.keys?.length || usableKeys(p) > 0));
   return json({
     ok: true,
     version: "1.0.0",
@@ -18,8 +20,10 @@ export async function GET(req: NextRequest) {
     providers: providers.map((p) => ({
       id: p.id,
       name: p.name,
-      ready: p.hasKey && p.enabled,
+      ready: p.hasKey && p.enabled && (!p.keys?.length || usableKeys(p) > 0),
       models: p.models.length,
+      keys: p.keys?.length || 0,
+      activeKey: p.activeKeyId,
       lastError: p.lastError,
     })),
     providersReady: connected.length,

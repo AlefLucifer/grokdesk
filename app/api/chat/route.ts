@@ -9,18 +9,20 @@ import {
   getWorkspace,
   listProviders,
   logUsage,
+  recordProviderQuota,
   resolveProvider,
+  rotateProviderKey,
 } from "@/lib/server/state";
 import {
   ProviderError,
-  generateImage,
   streamCompletion,
   type ToolSchema,
   type WireMessage,
 } from "@/lib/providers/client";
+import { generateImageReliable } from "@/lib/providers/media";
+import { captureMemories } from "@/lib/memory";
 import { modelKind } from "@/lib/providers/catalog";
 import { persistStudioResult } from "@/lib/studio/jobs";
-import { proceduralSvg } from "@/lib/tools/art";
 import { demoCompletion } from "@/lib/providers/demo";
 import { buildAgentTools, runTool } from "@/lib/tools";
 import { compactMessages, contextWindow, estimateTokens } from "@/lib/tokens";
@@ -131,44 +133,60 @@ function imageReplyStream(opts: {
       send({ type: "status", message: opts.persian ? "در حال ساخت تصویر…" : "Rendering the image…", level: "info" });
       send({ type: "tool_start", call, step: 1 });
 
-      let result;
-      let engine = `${opts.provider.name} · ${opts.model}`;
-      let failed = false;
+      const aspect = imageAspect(opts.prompt);
+      const size = aspect === "landscape" ? "1536x1024" : aspect === "portrait" ? "1024x1536" : "1024x1024";
+      let saved;
+      let attempts = 0;
       try {
-        const dataUrl = await generateImage({
-          baseUrl: opts.provider.baseUrl,
-          apiKey: opts.provider.apiKey,
+        const generated = await generateImageReliable(opts.sid, {
+          providerId: opts.provider.id,
           model: opts.model,
           prompt: opts.prompt,
-          size: imageAspect(opts.prompt) === "landscape" ? "1536x1024" : imageAspect(opts.prompt) === "portrait" ? "1024x1536" : "1024x1024",
+          size,
           timeoutMs: 80_000,
         });
-        result = {
-          code: dataUrl.startsWith("data:image/") ? dataUrl : "",
-          url: dataUrl.startsWith("data:image/") ? undefined : dataUrl,
-          engine,
+        attempts = generated.attempts;
+        const result = {
+          code: generated.dataUrl.startsWith("data:image/") ? generated.dataUrl : "",
+          url: generated.remoteUrl,
+          engine: `${generated.providerName} · ${generated.model}`,
           prompt: opts.prompt,
           native: true,
           mediaKind: "image" as const,
+          note: generated.attempts > 1
+            ? opts.persian
+              ? `در تلاش ${generated.attempts} با کلید ${generated.keyLabel} ساخته شد.`
+              : `Succeeded on attempt ${generated.attempts} with ${generated.keyLabel}.`
+            : undefined,
         };
-      } catch (err) {
-        failed = true;
-        engine = "Procedural SVG engine";
-        result = {
-          code: proceduralSvg(opts.prompt, imageAspect(opts.prompt)),
-          engine,
-          prompt: opts.prompt,
-          mediaKind: "image" as const,
-          note: (opts.persian ? "مدل تصویر پاسخ نداد؛ طرح وکتوری ساخته شد. " : "The image model failed; a vector fallback was rendered. ") + (err as Error).message.slice(0, 180),
-        };
-      }
-
-      let saved;
-      try {
         saved = await persistStudioResult({ sid: opts.sid, kind: "image", prompt: opts.prompt }, result);
       } catch (err) {
-        saved = { ...result, note: `${result.note ? `${result.note} ` : ""}${(err as Error).message}` };
+        const message = (err as Error).message || "Image generation failed";
+        attempts = (err as { attempts?: number }).attempts || 0;
+        send({
+          type: "tool_result",
+          call,
+          step: 1,
+          result: {
+            id: call.id,
+            name: call.name,
+            ok: false,
+            content: message.slice(0, 1600),
+            elapsedMs: Date.now() - started,
+          },
+        });
+        const text = opts.persian
+          ? `ساخت تصویر ناموفق بود و هیچ فایلی ذخیره نشد.\n\n${message}`
+          : `Image generation failed and nothing was saved.\n\n${message}`;
+        send({ type: "text", delta: text });
+        send({ type: "status", message, level: "warn" });
+        const usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+        send({ type: "usage", usage });
+        send({ type: "done", finish: "error", steps: 1, usage });
+        finish();
+        return;
       }
+
       const elapsed = Date.now() - started;
       const ok = Boolean(saved.filePath || saved.code || saved.url);
       const location = saved.filePath ? `\`${saved.filePath}\`` : "";
@@ -181,7 +199,7 @@ function imageReplyStream(opts: {
           name: call.name,
           ok,
           content: ok
-            ? `${failed ? "Fallback" : "Image"} · ${saved.engine}${location ? ` · ${location}` : ""}`
+            ? `Image · ${saved.engine}${location ? ` · ${location}` : ""}${attempts > 1 ? ` · attempt ${attempts}` : ""}`
             : saved.note || "Image generation failed",
           elapsedMs: elapsed,
         },
@@ -203,7 +221,7 @@ function imageReplyStream(opts: {
           : `Image generation failed: ${saved.note || "unknown error"}`;
       const text = remoteImage ? `${baseText}\n\n![generated image](${remoteImage})` : baseText;
       send({ type: "text", delta: text });
-      if (saved.note) send({ type: "status", message: saved.note, level: "warn" });
+      if (saved.note) send({ type: "status", message: saved.note, level: "info" });
       const usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
       send({ type: "usage", usage });
       send({ type: "done", finish: "stop", steps: 1, usage });
@@ -243,8 +261,10 @@ export async function POST(req: NextRequest) {
   if (!isDemo && !provider.apiKey) {
     return json(
       {
-        error: `No API key for ${provider.name}. Add it in Settings → Providers, or switch to Demo Engine.`,
-        code: "missing_key",
+        error: provider.keysExhausted
+          ? `Every API key for ${provider.name} is at its token cap or cooling down after a provider error. Add another key in Settings → Providers — failover will resume automatically.`
+          : `No API key for ${provider.name}. Add it in Settings → Providers, or switch to Demo Engine.`,
+        code: provider.keysExhausted ? "keys_exhausted" : "missing_key",
       },
       { status: 400 }
     );
@@ -269,6 +289,7 @@ export async function POST(req: NextRequest) {
   const toolsOn = agentMode || usesTools(mode);
   const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
   const persian = isPersian(lastUser?.content || "");
+  const captured = await captureMemories(sid, lastUser?.content || "").catch(() => []);
 
   const [files, skills, memories, connectors, providers] = await Promise.all([
     getWorkspace(sid).then((ws) => Object.values(ws)),
@@ -348,9 +369,20 @@ export async function POST(req: NextRequest) {
       let activeModel = model;
       const tried = new Set<string>([provider.id]);
       let sentAny = false;
+      let keyRotations = 0;
 
       try {
         send({ type: "start", model, providerId: provider.id, mode });
+        if (captured.length) {
+          send({
+            type: "status",
+            message:
+              captured.length === 1
+                ? `Saved to long-term memory: ${captured[0].text.slice(0, 90)}`
+                : `Saved ${captured.length} long-term memories`,
+            level: "info",
+          });
+        }
         if (droppedNotice) {
           send({
             type: "status",
@@ -387,6 +419,11 @@ export async function POST(req: NextRequest) {
                 temperature: body.temperature,
                 maxTokens: body.maxTokens,
                 signal: req.signal,
+                onHeaders: (headers) => {
+                  if (activeProvider.keyId) {
+                    void recordProviderQuota(sid, activeProvider.id, activeProvider.keyId, headers).catch(() => {});
+                  }
+                },
               });
 
           try {
@@ -410,9 +447,42 @@ export async function POST(req: NextRequest) {
             }
           } catch (streamErr) {
             const pe = streamErr as ProviderError;
+            const quotaMessage = /quota|credit|insufficient|billing|balance|exceeded|token limit/i.test(pe.message || "");
+            const keyFailure =
+              pe instanceof ProviderError &&
+              ([401, 402, 403, 429].includes(pe.status) || quotaMessage) &&
+              Boolean(activeProvider.keyId) &&
+              !req.signal.aborted &&
+              keyRotations < 4;
+            if (keyFailure) {
+              const failedKey = activeProvider.keyId;
+              const rotated = await rotateProviderKey(
+                sid,
+                activeProvider.id,
+                failedKey,
+                pe.message || `HTTP ${pe.status}`
+              ).catch(() => null);
+              if (rotated?.apiKey && rotated.apiKey !== activeProvider.apiKey) {
+                send({
+                  type: "status",
+                  message: sentAny
+                    ? `${activeProvider.name} key ${failedKey} hit its limit — switched to ${rotated.keyLabel || rotated.keyId} for the next turn`
+                    : `${activeProvider.name} key ${failedKey} hit its limit — retrying with ${rotated.keyLabel || rotated.keyId}`,
+                  level: "warn",
+                });
+                activeProvider = rotated;
+                keyRotations++;
+                if (!sentAny) {
+                  steps--;
+                  continue;
+                }
+              }
+            }
             const retryable =
-              pe instanceof ProviderError && [429, 500, 502, 503, 504].includes(pe.status) && !req.signal.aborted;
-            const fallback = retryable && !sentAny ? pickFallback(providers, tried, model) : null;
+              pe instanceof ProviderError &&
+              ([401, 402, 403, 429, 500, 502, 503, 504].includes(pe.status) || quotaMessage) &&
+              !req.signal.aborted;
+            const fallback = retryable && !sentAny && keyRotations < 4 ? pickFallback(providers, tried, model) : null;
             if (!fallback) throw streamErr;
             const resolved = await resolveProvider(sid, fallback.provider.id).catch(() => null);
             if (!resolved?.apiKey) throw streamErr;
@@ -518,6 +588,9 @@ export async function POST(req: NextRequest) {
           promptTokens: usage.promptTokens,
           completionTokens: usage.completionTokens,
           savedTokens: usage.savedTokens || 0,
+          keyId: activeProvider.keyId,
+          keyLabel: activeProvider.keyLabel,
+          kind: "chat",
         }).catch(() => {});
       } catch (err) {
         const e = err as ProviderError;

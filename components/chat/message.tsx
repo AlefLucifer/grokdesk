@@ -239,15 +239,26 @@ function WorkspaceImage({ path, onOpen }: { path: string; onOpen?: () => void })
     };
   }, [path]);
 
-  if (failed) return null;
   return (
     <button
       onClick={onOpen}
       className="group/media relative max-w-full overflow-hidden rounded-xl border border-white/[0.1] bg-white/[0.03] text-start transition-colors hover:border-violet-400/40"
       title={path}
     >
-      {src ? (
-        <img src={src} alt={path} className="max-h-[420px] w-auto max-w-full object-contain" />
+      {src && !failed ? (
+        <img
+          src={src}
+          alt={path}
+          loading="lazy"
+          onError={() => setFailed(true)}
+          className="max-h-[420px] w-auto max-w-full object-contain"
+        />
+      ) : failed ? (
+        <div className="flex h-24 w-52 flex-col items-center justify-center gap-1 px-3 text-center">
+          <ImageIcon className="size-4 text-amber-300/80" />
+          <span className="text-[9.5px] text-ink-300">{path.split("/").pop()}</span>
+          <span className="text-[8.5px] text-ink-500">Preview unavailable — open the file</span>
+        </div>
       ) : (
         <div className="grid h-40 w-52 place-items-center">
           <Loader2 className="size-5 animate-spin text-violet-300/70" />

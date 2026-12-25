@@ -183,7 +183,9 @@ export default function ChatPage() {
                 finalError = event.message;
                 updateDraft({ error: event.message });
               } else if (event.type === "status") {
-                if (event.level === "warn") toast(event.message, "info");
+                if (event.level === "warn" || event.message.startsWith("Saved to long-term memory") || event.message.startsWith("Saved ")) {
+                  toast(event.message, "info");
+                }
               } else if (event.type === "done") {
                 finish = event.finish;
                 steps = event.steps;

@@ -17,6 +17,26 @@ export interface ModelInfo {
   pricing?: number;
 }
 
+export interface ProviderKeyInfo {
+  id: string;
+  label: string;
+  masked: string;
+  source: "stored" | "env" | "legacy";
+  enabled: boolean;
+  active: boolean;
+  usedTokens: number;
+  requests: number;
+  images: number;
+  limitTokens?: number;
+  /** Provider-reported remaining quota, when the gateway exposes it. */
+  remainingTokens?: number;
+  quotaLimitTokens?: number;
+  quotaResetAt?: number;
+  quotaUpdatedAt?: number;
+  lastError?: string;
+  cooldownUntil?: number;
+}
+
 export interface ProviderInfo {
   id: string;
   name: string;
@@ -29,6 +49,8 @@ export interface ProviderInfo {
   models: ModelInfo[];
   modelsSyncedAt?: number;
   lastError?: string | null;
+  keys?: ProviderKeyInfo[];
+  activeKeyId?: string;
 }
 
 export interface Attachment {
@@ -217,6 +239,9 @@ export interface UsageEvent {
   promptTokens: number;
   completionTokens: number;
   savedTokens: number;
+  keyId?: string;
+  keyLabel?: string;
+  kind?: "chat" | "image" | "video";
 }
 
 export type StreamEvent =

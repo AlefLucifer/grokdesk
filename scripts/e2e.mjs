@@ -264,10 +264,56 @@ await test("workspace + binary serving", async () => {
   ok("workspace + binary serving", `${json.files.length} files · ${type.split(";")[0]}`);
 });
 
+await test("long-term memory API", async () => {
+  const created = await req("/api/memory", { method: "POST", body: JSON.stringify({ text: "E2E durable preference" }) });
+  assert(created.res.ok, `HTTP ${created.res.status}`);
+  const id = created.json.memory?.id;
+  assert(id, "no memory id");
+  const listed = await req("/api/memory");
+  assert(listed.json.memories.some((m) => m.text === "E2E durable preference"), "memory was not persisted");
+  const removed = await req(`/api/memory?id=${encodeURIComponent(id)}`, { method: "DELETE" });
+  assert(removed.res.ok, `delete HTTP ${removed.res.status}`);
+  assert(!removed.json.memories.some((m) => m.id === id), "memory was not removed");
+  ok("long-term memory API", "add → injectable → forget");
+});
+
+await test("auto-capture memory from chat", async () => {
+  await chat("Remember that I prefer dark mode");
+  const listed = await req("/api/memory");
+  assert(
+    listed.json.memories.some((m) => /dark mode/i.test(m.text)),
+    "explicit remember statement was not captured automatically"
+  );
+  ok("auto-capture memory from chat", "no tool call required");
+});
+
+await test("multi-key provider ring", async () => {
+  const added = await req("/api/providers", {
+    method: "POST",
+    body: JSON.stringify({ action: "key_add", id: "anymodel", apiKey: "sk-e2e-key", label: "E2E key", limitTokens: 5000 }),
+  });
+  assert(added.res.ok, `HTTP ${added.res.status}`);
+  const provider = added.json.providers.find((p) => p.id === "anymodel");
+  const key = provider?.keys?.find((k) => k.label === "E2E key");
+  assert(key, "saved key not returned");
+  assert(!JSON.stringify(provider.keys).includes("sk-e2e-key"), "raw key leaked to the browser payload");
+  assert(key.limitTokens === 5000 && key.remainingTokens === 5000, "per-key token cap not applied");
+  const removed = await req("/api/providers", {
+    method: "POST",
+    body: JSON.stringify({ action: "key_remove", id: "anymodel", keyId: key.id }),
+  });
+  assert(removed.res.ok, `remove HTTP ${removed.res.status}`);
+  const after = removed.json.providers.find((p) => p.id === "anymodel");
+  assert(!after?.keys?.some((k) => k.id === key.id), "key was not removed");
+  ok("multi-key provider ring", "encrypted · capped · removable");
+});
+
 await test("skills library", async () => {
   const { res, json } = await req("/api/skills");
   assert(res.ok, `HTTP ${res.status}`);
   assert(json.skills.length >= 11, `expected 11 built-ins, got ${json.skills.length}`);
+  assert(json.injection?.budget === 12000, "skill injection budget missing");
+  assert(json.injection.usedTokens <= json.injection.budget, "skill injection exceeded its budget");
   assert(json.skills.some((s) => s.id === "token-optimizer" && s.enabled), "token optimizer not enabled");
   ok("skills library", `${json.skills.length} installed`);
 });

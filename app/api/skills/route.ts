@@ -7,6 +7,7 @@ import {
   setSkillEnabled,
 } from "@/lib/server/state";
 import { installFromGitHub } from "@/lib/skills/installer";
+import { selectSkillsForPrompt } from "@/lib/prompt";
 import type { Skill } from "@/lib/types";
 
 export const runtime = "nodejs";
@@ -16,7 +17,19 @@ export const maxDuration = 120;
 export async function GET(req: NextRequest) {
   if (!authorized(req)) return unauthorized();
   const sid = sessionId(req);
-  return json({ skills: await getSkills(sid) });
+  const skills = await getSkills(sid);
+  const enabled = skills.filter((s) => s.enabled);
+  const selected = selectSkillsForPrompt(enabled);
+  return json({
+    skills,
+    injection: {
+      budget: selected.budget,
+      usedTokens: selected.usedTokens,
+      included: selected.chosen.map((c) => c.skill.id),
+      includedTokens: Object.fromEntries(selected.chosen.map((c) => [c.skill.id, c.tokens])),
+      skipped: selected.skipped.map((s) => s.id),
+    },
+  });
 }
 
 export async function POST(req: NextRequest) {

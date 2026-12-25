@@ -98,13 +98,14 @@ Both endpoints are OpenAI-compatible (`/chat/completions`, `/models`), so Darli 
 - automatic retry when a gateway rejects `stream_options` or `tool_choice`
 - friendly mapping for 400/401/402/403/404/413/429/5xx
 - model discovery + heuristic metadata (context window, vision, tools, reasoning)
-- automatic failover: if the primary returns 429/5xx or can't be reached before any visible output, the request is retried on the other configured provider and the UI shows a warning
+- automatic failover: if the active key returns 401/402/403/429 (or a quota/credit message), Darli rotates to the next key on that provider and retries before any visible output; if the provider itself is down, it retries on the other configured provider and the UI shows a warning
+- multiple keys per provider: add up to 8 labelled keys, set an optional per-key token cap, watch used/remaining tokens and request/image counts, and choose the active key; when a key reaches its cap or provider quota, the next key takes over automatically
 
-Keys are entered in **Settings → Providers** (stored encrypted server-side) or as env vars. They are never returned to the browser — the API only reports `hasKey`, `models`, `lastError`.
+Keys are entered in **Settings → Providers** (stored encrypted server-side) or as env vars. They are never returned to the browser — the API only reports masked labels, `hasKey`, `models`, per-key counters and `lastError`.
 
 Proxying another gateway? Set the **Base URL** field on either provider (or add a new OpenAI-compatible provider by editing `PROVIDER_SEEDS` in `lib/providers/catalog.ts`).
 
-**Native media:** Studio lists only media models that actually came back from `/v1/models` (`kind: image` or `video`), classifies media ids even when a gateway labels every model `text`, auto-syncs a keyed provider once, and lets you type a model id manually. It generates through `/images/generations` or the OpenAI-compatible `/videos` + `/videos/{id}` job routes. If the provider rejects the call, Darli falls back to the code engine (model-written SVG/HTML or the deterministic renderer) and tells you which path ran.
+**Native media:** Studio lists only media models that actually came back from `/v1/models` (`kind: image` or `video`), classifies media ids even when a gateway labels every model `text`, auto-syncs a keyed provider once, and lets you type a model id manually. It generates through `/images/generations` or the OpenAI-compatible `/videos` + `/videos/{id}` job routes. A selected image model is a promise: Darli retries with other keys/models, and if every attempt fails it reports the provider error and saves **nothing** rather than persisting a placeholder. The deterministic SVG/code engine is only used when you explicitly choose the code engine (or Demo Engine).
 
 **Search modes:** Google Programmable Search, Serper, Tavily, then keyless DuckDuckGo. Deep Find runs multiple query angles, reads the top pages, cross-checks and returns a cited brief. No search key is required to use the product.
 
@@ -116,12 +117,12 @@ Proxying another gateway? Set the **Base URL** field on either provider (or add 
 | --- | --- |
 | `update_plan` | Visible 3–7 step plan the UI renders as a checklist |
 | `write_file` / `read_file` / `list_files` / `delete_file` | Shared workspace (per visitor), 3 MB/file, 24 MB total |
-| `generate_image` | Native image model when configured, else procedural SVG poster → PNG export |
+| `generate_image` | Real image model → saved image + inline chat preview; on failure it reports why and saves nothing (Demo Engine keeps a clearly-labelled SVG preview) |
 | `create_video` | Saves an HTML canvas scene that Studio records to WebM |
 | `run_javascript` | `node:vm` sandbox, 2s timeout, no network/fs, console capture |
 | `fetch_url` | Public URL → cleaned text, SSRF-guarded |
 | `web_search` / `deep_search` | Tavily → Serper → Google CSE → keyless DuckDuckGo; `deep_search` runs multiple query angles and reads top pages |
-| `remember` / `recall` | Durable per-visitor memory injected into future system prompts |
+| `remember` / `recall` | Durable per-visitor memory injected into future system prompts; explicit “remember…” / “my name is…” lines are also captured automatically |
 | `github_api`, `vercel_api`, `supabase_api`, `telegram_api`, `instagram_api`, `notion_api`, `linear_graphql`, `figma_api` | Authenticated connector calls (generic + guarded) |
 | `mcp_<server>_<tool>` | One tool per discovered MCP tool, called with its own schema |
 
@@ -155,11 +156,11 @@ OAuth-only services (e.g. Google Workspace) are intentionally not faked — use 
 
 ## Skills
 
-Skills are instruction packs injected into the system prompt (budgeted at ~7k tokens total).
+Skills are instruction packs injected into the system prompt (12k-token budget). User-installed repos outrank built-ins, the best skill from **each** installed repo is packed first so one long README cannot crowd out the rest, and each instruction file is clipped to 8k characters. The Skills header shows how many enabled skills were actually injected and flags ones that did not fit.
 
 Built-in: **Arena-grade Web Design**, **Tailwind v4 Craft**, **Video by Code**, **Generative Image Art**, **Direct Mode · Low-Friction Answers**, **Agent Operating Discipline**, **Token Economy**, **React/Next Architecture**, **Connector Playbook**, **Conversion Copy & SEO**, **MCP Server Builder**, **Data Visualization**, **Context Economy Pro**, **APK App Factory**, **APK Game Studio**, **Deep Research Operator**.
 
-- Toggle per skill — the header shows the live token cost of enabled skills.
+- Toggle per skill — the header shows the injected token cost, the 12k budget, and per-skill `in prompt` / `over budget` badges.
 - **Install from GitHub**: repo or `SKILL.md` URL. Parses Agent Skills frontmatter; installs up to 8 skill files; falls back to the README as a repo playbook.
 - **Discover**: real GitHub code search for `filename:SKILL.md`, enriched with stars, one-click install.
 - **Starter pack**: installs Anthropic's skills, curated community packs, the MCP servers playbook and UX/UI design systems in one call (~20s; up to 8 `SKILL.md` files per repo).
@@ -168,7 +169,7 @@ Built-in: **Arena-grade Web Design**, **Tailwind v4 Craft**, **Video by Code**, 
 
 ## Chat images, durable Studio jobs, voice
 
-- **Image model in chat:** pick an image model in the chat header (or composer). The next message renders through `/images/generations`, shows a `generate_image` tool card, saves the result to the workspace, and renders the image inline in the conversation. If the provider rejects the call, a procedural SVG is saved instead.
+- **Image model in chat:** pick an image model in the chat header (or composer). The next message renders through `/images/generations`, rotates keys/models on quota or auth errors, shows a `generate_image` tool card, saves the result to the workspace, and renders the image inline in the conversation immediately. A failed generation emits an error and saves no file.
 - **Durable Studio jobs:** Studio posts to `/api/studio/jobs` and polls `/api/studio/jobs/{id}`. The job runs server-side under `after()` and writes its output to `studio/…` before finishing, so leaving the page does not cancel or erase it. The last job id lives in `localStorage` and is restored on return; oversized images are re-encoded to WebP with `sharp` so they still persist.
 - **Voice conversation:** the waveform button in the composer enables hands-free mode. Speech recognition sends each final transcript, auto-speak reads the reply, then the mic reopens after TTS finishes. Normal mic dictation remains separate. Browser speech recognition needs Chrome/Edge and network access; no extra API key is used.
 
@@ -204,7 +205,8 @@ app/
   tasks/                   automations
   settings/                providers, behaviour, data, deployment
   api/chat                 streaming agent loop (NDJSON)
-  api/providers            key storage, model sync, health
+  api/providers            key storage (multi-key), model sync, health
+  api/memory               long-term memory: list, add, forget
   api/connectors           verify/save/delete + MCP tool listing
   api/skills               library, install, discover, starter pack
   api/workspace            file CRUD + binary serving
@@ -245,10 +247,11 @@ components/                shell, palette, composer, messages, artifacts, UI
 
 1. **System prefix stability** — static rules first, dynamic workspace/memory last.
 2. **Compaction** — oversized tool outputs are pruned to head/tail; oldest turns drop while keeping the task anchor; a visible notice reports tokens saved.
-3. **Skill budget** — enabled skills are packed up to 7k tokens, highest-value first.
+3. **Skill budget** — enabled skills are packed up to 12k tokens: installed repos first, one lead skill per repo, then built-ins; skipped skills are reported in the UI.
 4. **No re-paste** — artifacts go to the workspace; the agent references paths.
-5. **Usage ledger** — `/api/usage` + Settings show prompt/completion/saved tokens per request.
-6. **Routing** — switch to a smaller model per thread; automations default to a cheaper model.
+5. **Usage ledger** — `/api/usage` + Settings show prompt/completion/saved tokens per request, and per-key used/remaining counters with provider-reported quota when the gateway sends rate-limit headers.
+6. **Memory** — explicit durable facts are captured server-side (no tool call required) and the newest 20 are injected into every future prompt; manage them in Settings → Long-term memory.
+7. **Routing** — switch to a smaller model per thread; automations default to a cheaper model.
 
 ---
 
@@ -269,7 +272,8 @@ The smoke test covers: health, auth state, demo streaming + tool execution, arti
 ## Honest limitations
 
 - **Demo Engine** is a rule-based stand-in, not an LLM. It exists so the product is fully explorable before keys are added.
-- **Native image/video models** depend on your provider exposing those endpoints; the code-rendered fallback is the guaranteed path. AnyModel-style gateways may omit `kind` metadata, so Studio also accepts a manually typed model id.
+- **Native image/video models** depend on your provider exposing those endpoints. AnyModel-style gateways may omit `kind` metadata, so Studio also accepts a manually typed model id. Native failures are surfaced instead of being replaced by placeholder art; use the code engine when you want a deterministic render.
+- **Provider-reported remaining quota** is only available when the gateway returns `x-ratelimit-*` headers. Otherwise “remaining” comes from the optional per-key token cap you set in Settings.
 - **Voice** uses browser speech APIs (Chrome/Edge/Safari). Server TTS would need a provider endpoint.
 - **OAuth flows** for Google/Dropbox-style services aren't included; token-based connectors and MCP are.
 - **Scheduled agents** execute one prompt per run (no persistent multi-turn agent session). Vercel Hobby cron runs once/day; use the bundled GitHub Actions workflow or another scheduler for a 15-minute cadence.
