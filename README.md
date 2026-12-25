@@ -19,13 +19,13 @@ One screen for frontier models, one toolbox for the agent, one place for everyth
 | **Darli Code** | Claude-Code-style workspace: file tree, editor, line diffs, plan checklist, terminal output, project ZIP, agent that reads/writes/verifies |
 | **Build** | Scaffold real mobile apps (Expo, Flutter, Capacitor, Kotlin Compose) and games (Canvas, Godot) with APK build paths and one-click project export |
 | **Providers** | **FreeModel** (`freemodel.in/v1`) and **AnyModel** (`anymodel.org/v1`) out of the box, plus any OpenAI-compatible base URL. Live model catalog sync from `/v1/models`, per-provider enable/disable, encrypted keys, token accounting |
-| **Agent** | Tool-calling loop (6 steps), visible plan, tool cards with arguments + results, workspace files, JS sandbox, URL fetch, web search, memory, image/video generation, connector tools, MCP tools |
+| **Agent** | Tool-calling loop (4 steps, only when the message asks for an action), visible plan, tool cards with arguments + results, workspace files, JS sandbox, URL fetch, web search, memory, image/video generation, connector tools, MCP tools |
 | **Coding** | Complete file creation, inline preview, HTML/SVG sandbox, download, copy, workspace editing |
 | **Studio** | **Native image + video** through any synced media model (auto-sync, per-kind picker, manual model id fallback), durable background jobs that survive navigation, plus a code engine (SVG / canvas) with PNG + WebM export |
 | **Connectors** | GitHub, Vercel, Supabase, Telegram, Instagram, Notion, Linear, Figma — verified tokens, real API calls — plus **manual MCP servers** (Streamable HTTP, custom headers, tool discovery) |
 | **Automations** | Per-visitor scheduled agent runs on Vercel Cron, workspace reports, Telegram delivery, run history |
-| **Skills** | 16 built-in craft packs (web design, Tailwind, canvas video, SVG art, direct low-friction answers, agent discipline, token economy, React, API integration, copy/SEO, MCP building, data viz, context economy, APK app/game factories, deep research), GitHub installer for `SKILL.md` skills, starter pack (Anthropic skills + curated community packs), per-skill toggle |
-| **Token economy** | Context compaction, tool-output pruning, stable system prefix, per-skill budget, live usage + savings dashboard, optional durable storage |
+| **Skills** | 16 built-in craft packs (web design, Tailwind, canvas video, SVG art, direct low-friction answers, agent discipline, token economy, React, API integration, copy/SEO, MCP building, data viz, context economy, APK app/game factories, deep research), **lazy routing** (0 tokens when nothing matches, max 2 skills / 2.5k tokens), pinning, GitHub installer for `SKILL.md` skills, starter pack |
+| **Token economy** | Tool gating (simple messages send no schemas and run no tool loop), lazy skill routing, mode-scaled context windows, context compaction, tool-output pruning, stable system prefix, per-reply + daily token ceilings, live usage dashboard |
 | **Deploy** | Vercel-native (App Router, route handlers, cron), Supabase KV adapter, optional access gate, no database required to start |
 
 ---
@@ -126,7 +126,7 @@ Proxying another gateway? Set the **Base URL** field on either provider (or add 
 | `github_api`, `vercel_api`, `supabase_api`, `telegram_api`, `instagram_api`, `notion_api`, `linear_graphql`, `figma_api` | Authenticated connector calls (generic + guarded) |
 | `mcp_<server>_<tool>` | One tool per discovered MCP tool, called with its own schema |
 
-The loop runs server-side (max 6 steps), streams every step to the client, verifies tool output, and stops cleanly on abort or step-limit.
+The loop runs server-side (max 4 steps), streams every step to the client, verifies tool output, and stops cleanly on abort or step-limit.
 
 ---
 
@@ -146,7 +146,7 @@ Tokens live encrypted (AES-256-GCM) in the server KV; the model only ever sees t
 | **Figma** | `GET /v1/me` | file tree, nodes, comments |
 | **MCP** | `initialize` → `tools/list` | any Model Context Protocol server, per-tool schemas, custom headers |
 
-**Skills that matter:** built-in Context Economy Pro, APK App Factory, APK Game Studio and Deep Research Operator ship enabled. The starter pack imports the first 8 skills from each curated repo: Anthropic skills, Matt Pocock's skills, Vercel agent skills, the 82-skill game-dev pack (including Game Loop), mobile app design, UX/UI design systems, the MCP servers playbook and context-engineering collections.
+**Skills that matter:** built-in Context Economy Pro, APK App Factory, APK Game Studio and Deep Research Operator ship enabled (eligible, still lazily routed). The starter pack imports the first 8 skills from each curated repo: Anthropic skills, Matt Pocock's skills, Vercel agent skills, the 82-skill game-dev pack (including Game Loop), mobile app design, UX/UI design systems, the MCP servers playbook and context-engineering collections.
 
 **Adding MCP:** Connectors → *Add MCP server* → URL + optional headers JSON. Darli Ai performs the Streamable HTTP handshake, sends `notifications/initialized`, lists tools, stores tool names, and exposes each one to the agent. Private/loopback addresses are blocked (SSRF guard) unless `ALLOW_INSECURE_MCP=1` in development.
 
@@ -156,11 +156,13 @@ OAuth-only services (e.g. Google Workspace) are intentionally not faked — use 
 
 ## Skills
 
-Skills are instruction packs injected into the system prompt (3.5k-token budget, max 3 skills). User-installed repos outrank built-ins, the best skill from **each** installed repo is packed first so one long README cannot crowd out the rest, and each instruction file is clipped to 6k characters. The Skills header shows how many enabled skills were actually injected and flags ones that did not fit.
+Skills are instruction packs that can be added to the system prompt. They are **lazy**: being enabled only makes a skill *eligible*, it is not injected on every message. On each request the router scores enabled skills against the current text (English and Persian aliases) and injects a skill only when it is **pinned**, explicitly passed via `skillIds`, or scores ≥ 50 (tag match 60, name word 30, repo word 30, description +10). Nothing matching means **zero skill tokens**.
+
+The cap is **2 skills / 2,500 tokens** (each instruction file clipped to 6k characters). User-installed repos outrank built-ins and the best skill from each repo is packed first. The Skills header calls `/api/skills?q=…` and shows exactly what would be injected for a query, with `pinned` / `matched` / `in prompt` badges and per-skill token counts.
 
 Built-in: **Arena-grade Web Design**, **Tailwind v4 Craft**, **Video by Code**, **Generative Image Art**, **Direct Mode · Low-Friction Answers**, **Agent Operating Discipline**, **Token Economy**, **React/Next Architecture**, **Connector Playbook**, **Conversion Copy & SEO**, **MCP Server Builder**, **Data Visualization**, **Context Economy Pro**, **APK App Factory**, **APK Game Studio**, **Deep Research Operator**.
 
-- Toggle per skill — the header shows the injected token cost, the 3.5k budget, and per-skill `in prompt` / `over budget` badges.
+- Toggle per skill — *enabled* means “available to the router”, not “always injected”. **Pin** a skill when you want it prioritised on every request; the 2-skill / 2,500-token cap still applies.
 - **Install from GitHub**: repo or `SKILL.md` URL. Parses Agent Skills frontmatter; installs up to 8 skill files; falls back to the README as a repo playbook.
 - **Discover**: real GitHub code search for `filename:SKILL.md`, enriched with stars, one-click install.
 - **Starter pack**: installs Anthropic's skills, curated community packs, the MCP servers playbook and UX/UI design systems in one call (~20s; up to 8 `SKILL.md` files per repo).
@@ -246,15 +248,16 @@ components/                shell, palette, composer, messages, artifacts, UI
 ## Token economy
 
 1. **System prefix stability** — static rules first, dynamic workspace/memory last.
-2. **Compaction** — history is capped at 24k tokens by default (adjustable in Settings), oversized tool outputs are pruned to head/tail, oldest turns drop while keeping the task anchor, and a visible notice reports tokens saved. Attachments older than the last three prompt-bearing turns are replaced by a one-line note instead of being re-sent as base64.
-3. **Skill budget** — at most 3 relevant skills are packed into 3.5k tokens (installed repos first, one lead skill per repo, relevance-boosted by the current message); skipped skills are reported in the UI.
-4. **Per-reply ceiling** — the agent loop stops after 4 tool steps or when the reply reaches 60k prompt+completion tokens (both adjustable in Settings). Agent mode re-sends the whole context on every tool step, so Chat mode is the cheap path for plain conversation.
-5. **No re-paste** — artifacts go to the workspace; the agent references paths.
-6. **Usage ledger** — `/api/usage` + Settings show prompt/completion/saved tokens per request, and per-key used/remaining counters with provider-reported quota when the gateway sends rate-limit headers.
-7. **Memory** — explicit durable facts are captured server-side (no tool call required) and the newest 12 are injected into every future prompt; manage them in Settings → Long-term memory.
-8. **Routing** — switch to a smaller model per thread; automations default to a cheaper model.
+2. **Compaction** — history defaults to **8k tokens in Chat, 12k in Agent/Search/Think, 24k in Darli Code** (Settings accepts a number, `0` = automatic). Oversized tool outputs are pruned to head/tail, oldest turns drop while keeping the task anchor, and a visible notice reports tokens saved. Attachments older than the last three prompt-bearing turns are replaced by a one-line note instead of being re-sent as base64.
+3. **Lazy skill budget** — no match, no tokens. At most **2** skills / **2,500** tokens are packed, and only for matching or pinned skills. The Skills page reports what matched and why.
+4. **Tool gating** — Chat mode and “off” policy send **zero tool schemas** and run no tool loop. In Agent mode, tools are enabled only when the message contains an action verb (English + Persian word-boundary regex) or is longer than 60 words; otherwise the reply is one model call with a visible “no tools needed” status. `Always` in Settings overrides this.
+5. **Per-reply and daily ceilings** — defaults are 12k tokens per reply in Chat, 40k in Agent/Search/Think and 60k in Code, with **1,000,000 tokens/day** per session. The loop stops at 4 tool steps or when the budget is reached; going over the daily cap returns HTTP 429 `code:"daily_budget"` before any provider call. Both are adjustable in Settings.
+6. **No re-paste** — artifacts go to the workspace; the agent references paths.
+7. **Usage ledger** — `/api/usage` + Settings show prompt/completion/saved tokens per request, and per-key used/remaining counters with provider-reported quota when the gateway sends rate-limit headers.
+8. **Memory** — explicit durable facts are captured server-side (no tool call required) and the newest **12** are injected when tools are on, **6** for plain chat; manage them in Settings → Long-term memory.
+9. **Routing** — switch to a smaller model per thread; automations default to a cheaper model.
 
-**Image cost:** image models bill by output pixels, not by prompt size. Some gateways report a large render as ~200k “tokens” in their usage meter. Darli now renders at ~1 megapixel (1024×1024, or 1280×720 / 720×1280 for aspect), shows the provider-reported tokens on the message, and **never retries a render after a timeout or 5xx** — those may already be billed, so a blind retry would pay twice. Only definitive pre-render failures (401/402/403/429, 400/404/422) are retried. A failed prompt or exhausted keys still surface an error without saving a placeholder.
+**Image cost:** image models bill by output pixels, not by prompt size. Some gateways report a large render as ~200k “tokens” in their usage meter. Darli renders at ~1 megapixel (1024×1024, or 1280×720 / 720×1280 for aspect), shows the provider-reported tokens on the message, checks the daily ledger before each attempt, and **never retries a render after a timeout or 5xx** — those may already be billed, so a blind retry would pay twice. Only definitive pre-render failures (401/402/403/429, 400/404/422) are retried on another key; a failed prompt or exhausted keys surface an error without saving a placeholder.
 
 ---
 
@@ -268,7 +271,7 @@ npm run build
 node scripts/e2e.mjs http://localhost:3000
 ```
 
-The smoke test covers: health, auth state, demo streaming + tool execution, artifact creation, workspace read, image/video generation, a durable Studio background job → persisted file, skills discovery/install, task creation + run, and usage accounting.
+The smoke test covers 24 cases: health, auth state, demo streaming + tool execution, simple messages skipping tools, lazy skill routing (0 tokens on a greeting, match on a design prompt, pin/unpin), the daily token cap, artifact creation, workspace read, image/video generation, a durable Studio background job → persisted file, skills discovery/install, task creation + run, and usage accounting.
 
 ---
 

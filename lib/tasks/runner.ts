@@ -3,7 +3,6 @@ import { kvGet, kvSet } from "@/lib/server/kv";
 import {
   getConnectors,
   getSchedules,
-  getSkills,
   putSchedule,
   resolveProvider,
   writeWorkspaceFile,
@@ -11,7 +10,7 @@ import {
 import { complete } from "@/lib/providers/client";
 import { demoCompletion } from "@/lib/providers/demo";
 import { automationPrompt } from "@/lib/prompt";
-import { openConfig } from "@/lib/server/state";
+import { logUsage, openConfig } from "@/lib/server/state";
 import { httpJson } from "@/lib/connectors/http";
 import { estimateTokens } from "@/lib/tokens";
 import type { Schedule } from "@/lib/types";
@@ -60,13 +59,12 @@ export async function runSchedule(sid: string, schedule: Schedule): Promise<Sche
   if (provider.kind === "demo" || !provider.apiKey) {
     text = `# ${schedule.name} — demo run\n\nRan at ${new Date().toISOString()} on the Demo Engine.\n\n**Task:** ${schedule.prompt}\n\n> Add a FreeModel or AnyModel API key in Settings to execute this automation against a real frontier model. The scheduler, workspace output and Telegram notification path are fully wired.`;
   } else {
-    const skills = (await getSkills(sid)).filter((s) => s.enabled);
     try {
       const messages = [
         { role: "system" as const, content: automationPrompt() },
         {
           role: "user" as const,
-          content: `${schedule.prompt}\n\nDate: ${new Date().toISOString()}\nActive skills: ${skills.map((s) => s.name).join(", ") || "none"}`,
+          content: `${schedule.prompt}\n\nDate: ${new Date().toISOString()}`,
         },
       ];
       const result = await complete({
@@ -79,6 +77,17 @@ export async function runSchedule(sid: string, schedule: Schedule): Promise<Sche
         timeoutMs: 120_000,
       });
       text = result.text.trim() || "The model returned an empty response.";
+      await logUsage(sid, {
+        at: Date.now(),
+        providerId: provider.id,
+        model: schedule.model || "gpt-5",
+        promptTokens: result.usage.prompt,
+        completionTokens: result.usage.completion,
+        savedTokens: 0,
+        keyId: provider.keyId,
+        keyLabel: provider.keyLabel,
+        kind: "task",
+      }).catch(() => {});
     } catch (err) {
       error = (err as Error).message;
       text = `# ${schedule.name} — run failed\n\n${error}`;

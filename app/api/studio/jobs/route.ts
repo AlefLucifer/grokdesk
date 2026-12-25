@@ -27,6 +27,7 @@ export async function POST(req: NextRequest) {
     mediaModel?: string;
     engine?: "auto" | "model" | "code";
     aspect?: "square" | "landscape" | "portrait";
+    dailyTokenBudget?: number;
   };
   try {
     body = await req.json();
@@ -47,6 +48,7 @@ export async function POST(req: NextRequest) {
     model: body.model,
     mediaProviderId: body.mediaProviderId,
     mediaModel: body.mediaModel,
+    dailyTokenBudget: Math.max(0, Math.round(body.dailyTokenBudget || 0)),
     status: "queued",
     createdAt: now,
     updatedAt: now,

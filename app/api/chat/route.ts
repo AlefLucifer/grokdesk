@@ -4,6 +4,7 @@ import { json, authorized, unauthorized } from "@/lib/server/session";
 import { sessionId } from "@/lib/server/session";
 import {
   getConnectors,
+  getDailyUsage,
   getMemories,
   getSkills,
   getWorkspace,
@@ -49,29 +50,76 @@ function rateLimited(sid: string) {
 
 function wireFromHistory(messages: ChatRequest["messages"]): WireMessage[] {
   // Attachments are re-sent (and re-billed) on every model call, and image
-  // base64 is especially expensive. Keep the last three prompt-bearing turns
-  // intact; older attachments become a one-line note.
+  // base64 is especially expensive. Images are kept only on the newest turn;
+  // text attachments survive three turns and are clamped.
   const userIndexes = messages.map((m, i) => (m.role === "user" ? i : -1)).filter((i) => i >= 0);
   const keepAttachments = new Set(userIndexes.slice(-3));
+  const newestUser = userIndexes[userIndexes.length - 1] ?? -1;
   return messages.map((m, index) => {
     if (m.role === "user" && m.attachments?.length) {
       const keep = keepAttachments.has(index);
-      const images = keep ? m.attachments.filter((a) => a.dataUrl && a.mime.startsWith("image/")) : [];
       const parts: Array<Record<string, unknown>> = [];
       if (m.content?.trim()) parts.push({ type: "text", text: m.content });
       for (const a of m.attachments) {
         if (!keep) {
           parts.push({ type: "text", text: `[earlier attachment "${a.name}" omitted from history to save tokens]` });
         } else if (a.text) {
-          parts.push({ type: "text", text: `--- ${a.name} ---\n${a.text}` });
+          parts.push({ type: "text", text: `--- ${a.name} ---\n${a.text.slice(0, 12_000)}` });
+        } else if (a.dataUrl && a.mime.startsWith("image/")) {
+          if (index === newestUser) {
+            parts.push({ type: "image_url", image_url: { url: a.dataUrl, detail: "auto" } });
+          } else {
+            parts.push({ type: "text", text: `[earlier image "${a.name}" omitted from history to save tokens]` });
+          }
         }
-      }
-      for (const img of images) {
-        parts.push({ type: "image_url", image_url: { url: img.dataUrl, detail: "auto" } });
       }
       return { role: "user", content: parts.length ? parts : [{ type: "text", text: m.content || "" }] };
     }
     return { role: m.role === "tool" ? "assistant" : m.role, content: m.content || "" } as WireMessage;
+  });
+}
+
+const ACTION_RE_EN =
+  /\b(file|files|workspace|create|write|save|read|open|run|execute|build|code|fix|edit|delete|download|search|fetch|scrape|browse|github|repo|commit|pull request|notion|linear|figma|supabase|vercel|connector|image|video|render|generate|deploy|zip|scaffold|task|automation|install|sync)\b/i;
+// Persian needs word edges too: "کد" inside "کدوم" (which) must not turn tools on.
+const ACTION_RE_FA =
+  /(^|[\s،.!؟:])(فایل|ورک‌اسپیس|بساز|درست کن|ذخیره|بخوان|اجرا|کد|ویرایش|حذف|دانلود|جستجو|جست‌وجو|گیت|ریپو|تصویر|عکس|ویدیو|تولید|اتصال|کانکتور|دیپلوی|نصب|همگام)(?=[\s،.!؟:]|$)/i;
+
+/** A greeting or a plain question should not pay for tool schemas or a tool loop. */
+function shouldUseTools(opts: {
+  mode: string;
+  agentMode: boolean;
+  query: string;
+  policy?: "auto" | "always" | "off";
+}) {
+  if (opts.policy === "off") return false;
+  if (opts.policy === "always") return true;
+  if (opts.mode === "chat") return false;
+  // Search / Deep Find / Think / Code always keep their tools; only the general
+  // Agent mode uses the cheap heuristic.
+  if (opts.mode !== "agent") return true;
+  const text = opts.query.trim();
+  if (!text) return false;
+  if (ACTION_RE_EN.test(text) || ACTION_RE_FA.test(text)) return true;
+  return text.split(/\s+/).length > 60 && opts.agentMode;
+}
+
+/** Only attach connector schemas the request actually mentions. */
+function relevantConnectors<T extends { type: string; name: string }>(connectors: T[], query: string): T[] {
+  if (!connectors.length) return [];
+  const q = query.toLowerCase();
+  return connectors.filter((c) => {
+    const type = c.type.toLowerCase().replace(/[^a-z0-9]/g, "");
+    const name = c.name.toLowerCase();
+    if (name.length >= 3 && q.includes(name)) return true;
+    if (type.length >= 3 && q.includes(type)) return true;
+    if (c.type === "github" && /\b(repo|git|commit|branch|pull request|issue)\b|ریپو|گیت|کامیت|شاخه/.test(q)) return true;
+    if (c.type === "vercel" && /\b(deploy|deployment|domain|project)\b|دیپلوی|دامنه/.test(q)) return true;
+    if (c.type === "supabase" && /\b(database|sql|table|row|schema)\b|دیتابیس|جدول|پایگاه/.test(q)) return true;
+    if (c.type === "notion" && /\b(page|database|workspace|notion)\b|نوشن/.test(q)) return true;
+    if (c.type === "linear" && /\b(issue|project|cycle|linear)\b|لینیر|تسک/.test(q)) return true;
+    if (c.type === "figma" && /\b(design|frame|file|figma)\b|فیگما|طرح/.test(q)) return true;
+    return false;
   });
 }
 
@@ -110,6 +158,7 @@ function imageReplyStream(opts: {
   model: string;
   prompt: string;
   persian: boolean;
+  dailyTokenBudget: number;
 }): Response {
   const encoder = new TextEncoder();
   const stream = new ReadableStream<Uint8Array>({
@@ -159,6 +208,7 @@ function imageReplyStream(opts: {
           size,
           timeoutMs: 75_000,
           totalTimeoutMs: 150_000,
+          dailyTokenBudget: opts.dailyTokenBudget,
         });
         attempts = generated.attempts;
         billedTokens = generated.tokens || 0;
@@ -192,8 +242,8 @@ function imageReplyStream(opts: {
           },
         });
         const text = opts.persian
-          ? `ساخت تصویر ناموفق بود و هیچ فایلی ذخیره نشد.\n\n${message}`
-          : `Image generation failed and nothing was saved.\n\n${message}`;
+          ? `ساخت تصویر ناموفق بود و هیچ فایلی ذخیره نشد. اگر خطا timeout یا 5xx بوده، provider ممکن است همان رندر را حساب کرده باشد؛ عمداً دوباره ارسال نشد.\n\n${message}`
+          : `Image generation failed and nothing was saved. If the error was a timeout or 5xx, the provider may still bill that render — Darli did not resend it.\n\n${message}`;
         send({ type: "text", delta: text });
         send({ type: "status", message, level: "warn" });
         const usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
@@ -301,6 +351,21 @@ export async function POST(req: NextRequest) {
   const catalogModel = catalog.find((p) => p.id === provider.id)?.models.find((m) => m.id === model);
   const selectedKind = catalogModel?.kind ?? modelKind(model);
   const lastUserPrompt = [...body.messages].reverse().find((m) => m.role === "user")?.content?.trim() || "";
+
+  // Safety net against a runaway session: the provider dashboard is the source
+  // of truth, but this stops our own ledger from silently crossing a ceiling.
+  const dailyCap = Math.max(0, Math.round(body.dailyTokenBudget ?? 1_000_000));
+  const spentToday = (await getDailyUsage(sid).catch(() => ({ tokens: 0 }))).tokens;
+  if (dailyCap > 0 && spentToday >= dailyCap) {
+    return json(
+      {
+        error: `Daily token cap reached (${spentToday.toLocaleString("en-US")} / ${dailyCap.toLocaleString("en-US")}). Raise it in Settings → Model behaviour or wait until tomorrow.`,
+        code: "daily_budget",
+      },
+      { status: 429 }
+    );
+  }
+
   if (!isDemo && selectedKind === "image" && lastUserPrompt) {
     return imageReplyStream({
       sid,
@@ -308,22 +373,27 @@ export async function POST(req: NextRequest) {
       model,
       prompt: lastUserPrompt,
       persian: isPersian(lastUserPrompt),
+      dailyTokenBudget: dailyCap,
     });
   }
   const agentMode = Boolean(body.agentMode);
   const mode = body.mode ?? (agentMode ? "agent" : "chat");
-  const toolsOn = agentMode || usesTools(mode);
+  const toolsRequested = agentMode || usesTools(mode);
+  const toolsOn = toolsRequested && shouldUseTools({ mode, agentMode, query: lastUserPrompt, policy: body.toolPolicy });
+  const toolsSkipped = toolsRequested && !toolsOn;
   const lastUser = [...body.messages].reverse().find((m) => m.role === "user");
   const persian = isPersian(lastUser?.content || "");
   const captured = await captureMemories(sid, lastUser?.content || "").catch(() => []);
 
   const [files, skills, memories, connectors, providers] = await Promise.all([
-    getWorkspace(sid).then((ws) => Object.values(ws)),
-    getSkills(sid).then((all) => all.filter((s) => s.enabled)),
+    toolsOn ? getWorkspace(sid).then((ws) => Object.values(ws)) : Promise.resolve([]),
+    getSkills(sid),
     getMemories(sid),
     getConnectors(sid).then((all) => all.filter((c) => c.status === "connected")),
     Promise.resolve(catalog),
   ]);
+  // Connector schemas are only paid for when the message names the service.
+  const toolConnectors = toolsOn ? relevantConnectors(connectors, lastUserPrompt) : [];
 
   const system = basePrompt({
     model,
@@ -332,12 +402,14 @@ export async function POST(req: NextRequest) {
     mode,
     demo: isDemo,
     persian,
-    files,
+    // File inventory and connector list are only useful when tools can act on them.
+    files: toolsOn ? files : [],
     skills,
-    memories,
-    connectors,
+    memories: memories.slice(0, toolsOn ? 12 : 6),
+    connectors: toolsOn ? connectors : [],
     extra: body.system,
     query: lastUserPrompt,
+    skillIds: body.skillIds,
   });
 
   let schemas: ToolSchema[] = [];
@@ -345,7 +417,9 @@ export async function POST(req: NextRequest) {
     const built = await buildAgentTools({
       sid,
       provider: { baseUrl: provider.baseUrl, apiKey: provider.apiKey, kind: provider.kind, id: provider.id },
-      connectors,
+      // Generic connectors are cheap one-schema tools; MCP servers can expose
+      // many. Fill the schema budget with the former first.
+      connectors: [...toolConnectors].sort((a, b) => Number(a.type === "mcp") - Number(b.type === "mcp")),
       model,
     });
     schemas = built.schemas;
@@ -354,10 +428,12 @@ export async function POST(req: NextRequest) {
   const win = contextWindow(model);
   const reserve = Math.min(8000, Math.max(2000, body.maxTokens || 4000));
   // 200k was effectively "never compact" and made every agent step re-bill a
-  // giant history. 24k keeps a normal thread intact while capping the cost of
-  // each model call; users who need a long context can raise it in Settings.
-  const contextBudget = Math.min(win, Math.max(8_000, Math.round(body.contextBudget || 24_000)));
-  const turnTokenBudget = Math.min(400_000, Math.max(8_000, Math.round(body.turnTokenBudget || 60_000)));
+  // giant history. Defaults scale with the work: plain chat keeps 8k, agent
+  // 12k, code 24k. Users can raise these in Settings.
+  const defaultContext = mode === "chat" ? 8_000 : mode === "code" ? 24_000 : 12_000;
+  const defaultTurn = mode === "chat" ? 12_000 : mode === "code" ? 60_000 : 40_000;
+  const contextBudget = Math.min(win, Math.max(8_000, Math.round(body.contextBudget || defaultContext)));
+  const turnTokenBudget = Math.min(400_000, Math.max(8_000, Math.round(body.turnTokenBudget || defaultTurn)));
   const compacted =
     body.compact === false
       ? { messages: body.messages, dropped: 0, savedTokens: 0, summary: undefined }
@@ -408,6 +484,22 @@ export async function POST(req: NextRequest) {
 
       try {
         send({ type: "start", model, providerId: provider.id, mode });
+        if (toolsSkipped) {
+          send({
+            type: "status",
+            message: persian
+              ? "این پیام به ابزار نیاز ندارد؛ برای صرفه‌جویی در توکن بدون ابزار پاسخ داده می‌شود."
+              : "No tools needed for this message — answering without tool schemas to save tokens.",
+            level: "info",
+          });
+        }
+        if (dailyCap > 0 && spentToday >= dailyCap * 0.8) {
+          send({
+            type: "status",
+            message: `Daily usage ${spentToday.toLocaleString("en-US")} / ${dailyCap.toLocaleString("en-US")} tokens — nearing the cap set in Settings.`,
+            level: "warn",
+          });
+        }
         if (captured.length) {
           send({
             type: "status",
@@ -570,7 +662,7 @@ export async function POST(req: NextRequest) {
               outcome = await runTool(call.name, call.args || {}, {
                 sid,
                 provider: { ...provider, id: provider.id },
-                connectors,
+                connectors: toolConnectors,
                 model,
               });
             } catch (err) {
@@ -604,7 +696,7 @@ export async function POST(req: NextRequest) {
               role: "tool",
               tool_call_id: call.id,
               name: call.name,
-              content: truncate(outcome.content, 8000),
+              content: truncate(outcome.content, 5000),
             });
           }
 

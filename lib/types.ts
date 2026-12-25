@@ -169,7 +169,10 @@ export interface Skill {
   source: string;
   version?: string;
   builtin?: boolean;
+  /** Available for automatic routing. */
   enabled: boolean;
+  /** Always inject this skill, even when the message does not match it. */
+  pinned?: boolean;
   installedAt: number;
   tokens?: number;
 }
@@ -223,6 +226,8 @@ export interface StudioJob {
   model?: string;
   mediaProviderId?: string;
   mediaModel?: string;
+  /** Optional ledger ceiling carried from Settings. */
+  dailyTokenBudget?: number;
   status: StudioJobStatus;
   createdAt: number;
   startedAt?: number;
@@ -241,7 +246,7 @@ export interface UsageEvent {
   savedTokens: number;
   keyId?: string;
   keyLabel?: string;
-  kind?: "chat" | "image" | "video";
+  kind?: "chat" | "image" | "video" | "task";
 }
 
 export type StreamEvent =
@@ -274,4 +279,8 @@ export interface ChatRequest {
   turnTokenBudget?: number;
   /** Set false to disable context compaction entirely (costs more). */
   compact?: boolean;
+  /** Force tool availability for this turn instead of auto-detecting. */
+  toolPolicy?: "auto" | "always" | "off";
+  /** Ledger ceiling for one day; 0 disables the guard. */
+  dailyTokenBudget?: number;
 }

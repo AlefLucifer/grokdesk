@@ -1,6 +1,6 @@
 "use client";
 
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import {
   Download,
   ExternalLink,
@@ -22,6 +22,16 @@ import { GitHubIcon } from "@/components/brand";
 import { useToast } from "@/components/toast";
 import { cn, formatNumber } from "@/lib/utils";
 
+interface Injection {
+  budget: number;
+  usedTokens: number;
+  included: string[];
+  skipped: string[];
+  pinned?: string[];
+  reasons?: Record<string, string>;
+  enabled?: number;
+}
+
 interface Discovered {
   fullName: string;
   description: string;
@@ -35,10 +45,11 @@ export default function SkillsPage() {
   const toast = useToast();
   const { data, refresh, loading } = useResource<{
     skills: Skill[];
-    injection?: { budget: number; usedTokens: number; included: string[]; skipped: string[] };
+    injection?: Injection;
   }>("/api/skills");
   const [tab, setTab] = useState<"installed" | "discover">("installed");
   const [query, setQuery] = useState("");
+  const [preview, setPreview] = useState<Injection | null>(null);
   const [category, setCategory] = useState("all");
   const [installOpen, setInstallOpen] = useState(false);
   const [repo, setRepo] = useState("");
@@ -61,10 +72,43 @@ export default function SkillsPage() {
   }, [skills, query, category]);
 
   const enabled = skills.filter((s) => s.enabled);
-  const totalTokens = enabled.reduce((n, s) => n + (s.tokens || 0), 0);
-  const injection = data?.injection;
+  const injection = preview ?? data?.injection;
+
+  // Typing in the search box doubles as a live preview of what the lazy router
+  // would inject for that message — the same endpoint chat uses.
+  useEffect(() => {
+    const q = query.trim();
+    if (!q) {
+      setPreview(null);
+      return;
+    }
+    let cancelled = false;
+    const timer = setTimeout(() => {
+      api<{ injection: Injection }>(`/api/skills?q=${encodeURIComponent(q)}`)
+        .then((res) => {
+          if (!cancelled) setPreview(res.injection);
+        })
+        .catch(() => {});
+    }, 350);
+    return () => {
+      cancelled = true;
+      clearTimeout(timer);
+    };
+  }, [query]);
   const injected = useMemo(() => new Set(injection?.included || []), [injection]);
   const skipped = useMemo(() => new Set(injection?.skipped || []), [injection]);
+
+  const pin = async (skill: Skill) => {
+    try {
+      await api("/api/skills", {
+        method: "POST",
+        body: JSON.stringify({ action: "pin", id: skill.id, pinned: !skill.pinned }),
+      });
+      await refresh();
+    } catch (err) {
+      toast((err as Error).message, "error");
+    }
+  };
 
   const toggle = async (skill: Skill) => {
     try {
@@ -162,24 +206,33 @@ export default function SkillsPage() {
       />
 
       <div className="mb-5 grid gap-2.5 sm:grid-cols-3">
-        <Stat label={t("skillsInstalled")} value={String(skills.length)} hint={`${enabled.length} ${t("active")}`} />
+        <Stat label={t("skillsInstalled")} value={String(skills.length)} hint={`${enabled.length} ${locale === "fa" ? "قابل انتخاب" : "available"}`} />
         <Stat
-          label={locale === "fa" ? "تزریق واقعی در پرامپت" : "Actually injected"}
-          value={formatNumber(injection?.usedTokens ?? totalTokens)}
+          label={locale === "fa" ? "تزریق در پیام فعلی" : "Injected now"}
+          value={formatNumber(injection?.usedTokens ?? 0)}
           hint={
             locale === "fa"
-              ? `از ${formatNumber(totalTokens)} توکن فعال · بودجه ${formatNumber(injection?.budget || 12000)}`
-              : `of ${formatNumber(totalTokens)} enabled · ${formatNumber(injection?.budget || 12000)} budget`
+              ? `از بودجهٔ ${formatNumber(injection?.budget || 2500)} · فقط مهارت مرتبط یا پین‌شده`
+              : `of ${formatNumber(injection?.budget || 2500)} · only matched or pinned`
           }
         />
         <Stat label={locale === "fa" ? "دسته‌بندی‌ها" : "Categories"} value={String(categories.length)} hint={locale === "fa" ? "طراحی، مهندسی، رسانه…" : "design, engineering, media…"} />
       </div>
 
+      <div className="mb-4 flex items-start gap-2.5 rounded-xl border border-emerald-500/15 bg-emerald-500/[0.04] px-3 py-2.5 text-[10.5px] leading-relaxed text-emerald-100/75">
+        <Sparkles className="mt-0.5 size-3.5 shrink-0" />
+        <p>
+          {locale === "fa"
+            ? "مهارت‌ها تنبل (lazy) هستند: برای یک پیام ساده هیچ مهارتی وارد پرامپت نمی‌شود. فقط وقتی متن پیام با تگ/نام/ریپوی مهارت بخواند، یا خودت آن را با ستاره پین کنی، فعال می‌شود. حداکثر ۲ مهارت و ۲٬۵۰۰ توکن در هر درخواست."
+            : "Skills are lazy: a simple message injects nothing. A skill activates only when the message matches its tags/name/repo, or when you pin it with the star. Max 2 skills / 2,500 tokens per request."}
+        </p>
+      </div>
+
       {!!injection?.skipped.length && (
         <div className="mb-4 rounded-xl border border-amber-500/20 bg-amber-500/[0.05] px-3 py-2 text-[10.5px] leading-relaxed text-amber-200/80">
           {locale === "fa"
-            ? `${injection.skipped.length} مهارت فعال به‌خاطر بودجه ۱۲هزارتوکنی در پرامپت جا نشد. کلیدهای نصب‌شده و سبک/پرسونا اولویت دارند؛ چند مهارت دیگر را خاموش کنید یا متنشان را کوتاه‌تر کنید.`
-            : `${injection.skipped.length} enabled skill(s) do not fit the 12k-token prompt budget. Imported style/persona skills are prioritised; disable a few long skills or shorten their instructions.`}
+            ? `${injection.skipped.length} مهارتِ انتخاب‌شده در بودجهٔ ۲٬۵۰۰ توکنی جا نشد. اولویت با پین‌شده‌ها و ریپوهای نصب‌شده است؛ چند مهارت را unpin کنید یا متنشان را کوتاه‌تر کنید.`
+            : `${injection.skipped.length} selected skill(s) do not fit the 2,500-token budget. Pinned and imported skills are prioritised; unpin a few or shorten their instructions.`}
         </div>
       )}
 
@@ -257,13 +310,26 @@ export default function SkillsPage() {
                         <p className="text-[9.5px] uppercase tracking-[0.12em] text-ink-400">{skill.category}</p>
                       </div>
                     </div>
-                    <button
-                      onClick={() => toggle(skill)}
-                      className={cn("relative h-[18px] w-8 shrink-0 rounded-full p-0.5 transition-colors", skill.enabled ? "bg-violet-500/80" : "bg-white/10")}
-                      aria-label={skill.enabled ? t("disable") : t("enable")}
-                    >
-                      <span className={cn("block size-3.5 rounded-full bg-white shadow transition-transform", skill.enabled && "translate-x-3.5 rtl:-translate-x-3.5")} />
-                    </button>
+                    <div className="flex shrink-0 items-center gap-1.5">
+                      <button
+                        onClick={() => pin(skill)}
+                        className={cn(
+                          "grid size-6 place-items-center rounded-md transition-colors",
+                          skill.pinned ? "bg-amber-400/20 text-amber-300" : "text-ink-500 hover:bg-white/[0.06] hover:text-ink-200"
+                        )}
+                        aria-label={skill.pinned ? (locale === "fa" ? "حذف از پین" : "Unpin skill") : (locale === "fa" ? "پین برای همیشه" : "Pin skill")}
+                        title={skill.pinned ? (locale === "fa" ? "پین‌شده — همیشه تزریق می‌شود" : "Pinned — always injected") : (locale === "fa" ? "پین کردن" : "Pin")}
+                      >
+                        <Star className="size-3" fill={skill.pinned ? "currentColor" : "none"} />
+                      </button>
+                      <button
+                        onClick={() => toggle(skill)}
+                        className={cn("relative h-[18px] w-8 shrink-0 rounded-full p-0.5 transition-colors", skill.enabled ? "bg-violet-500/80" : "bg-white/10")}
+                        aria-label={skill.enabled ? t("disable") : t("enable")}
+                      >
+                        <span className={cn("block size-3.5 rounded-full bg-white shadow transition-transform", skill.enabled && "translate-x-3.5 rtl:-translate-x-3.5")} />
+                      </button>
+                    </div>
                   </div>
                   <p className="mt-2.5 flex-1 text-[11.5px] leading-relaxed text-ink-300/90">{skill.description}</p>
                   <div className="mt-3 flex flex-wrap items-center gap-1.5">
@@ -275,12 +341,17 @@ export default function SkillsPage() {
                     {skill.tags.slice(0, 3).map((tag) => (
                       <span key={tag} className="chip !py-0.5 !text-[9px]">#{tag}</span>
                     ))}
-                    {skill.enabled && injected.has(skill.id) && (
-                      <span className="rounded bg-emerald-500/10 px-1 py-0.5 text-[8.5px] text-emerald-300">
-                        {locale === "fa" ? "در پرامپت" : "in prompt"}
+                    {skill.pinned && (
+                      <span className="rounded bg-amber-500/10 px-1 py-0.5 text-[8.5px] text-amber-300">
+                        {locale === "fa" ? "پین‌شده" : "pinned"}
                       </span>
                     )}
-                    {skill.enabled && skipped.has(skill.id) && (
+                    {injected.has(skill.id) && (
+                      <span className="rounded bg-emerald-500/10 px-1 py-0.5 text-[8.5px] text-emerald-300">
+                        {injection?.reasons?.[skill.id] === "match" ? (locale === "fa" ? "مرتبط" : "matched") : locale === "fa" ? "در پرامپت" : "in prompt"}
+                      </span>
+                    )}
+                    {skipped.has(skill.id) && (
                       <span className="rounded bg-amber-500/10 px-1 py-0.5 text-[8.5px] text-amber-300">
                         {locale === "fa" ? "جا نشد" : "over budget"}
                       </span>

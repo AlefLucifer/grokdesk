@@ -20,6 +20,7 @@ export interface StudioRequest {
   mediaModel?: string;
   engine?: StudioEngine;
   aspect?: StudioAspect;
+  dailyTokenBudget?: number;
 }
 
 export interface StudioResult {
@@ -125,6 +126,7 @@ export async function generateStudioResult(sid: string, req: StudioRequest): Pro
           // Keep key rotation + model retry inside the 180s function cap.
           timeoutMs: 65_000,
           totalTimeoutMs: 140_000,
+          dailyTokenBudget: req.dailyTokenBudget,
         });
         return {
           code: generated.dataUrl.startsWith("data:image/") ? generated.dataUrl : "",
@@ -133,9 +135,16 @@ export async function generateStudioResult(sid: string, req: StudioRequest): Pro
           prompt,
           native: true,
           mediaKind: "image",
-          note: generated.attempts > 1
-            ? `Succeeded on attempt ${generated.attempts}${generated.keyLabel ? ` with ${generated.keyLabel}` : ""}.`
-            : undefined,
+          note: [
+            generated.attempts > 1
+              ? `Succeeded on attempt ${generated.attempts}${generated.keyLabel ? ` with ${generated.keyLabel}` : ""}.`
+              : "",
+            generated.tokens > 0
+              ? `Provider reported ${generated.tokens.toLocaleString("en-US")} tokens for this render (billed by pixels, not by prompt).`
+              : "",
+          ]
+            .filter(Boolean)
+            .join(" ") || undefined,
         };
       } catch (err) {
         if (strictMedia) throw err;

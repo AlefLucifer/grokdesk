@@ -114,6 +114,7 @@ export async function runStudioJob(job: StudioJob) {
       mediaModel: job.mediaModel,
       engine: job.source,
       aspect: job.aspect,
+      dailyTokenBudget: job.dailyTokenBudget,
     });
     const final = await persistStudioResult(job, result);
     const stored = {

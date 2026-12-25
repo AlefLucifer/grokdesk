@@ -3,60 +3,113 @@ import type { Connector, MemoryItem, Mode, Skill, WorkspaceFile } from "@/lib/ty
 import { estimateTokens } from "@/lib/tokens";
 
 // Prompt size is billed on every model call, and agent mode re-sends the whole
-// prompt once per tool step. Keep the always-on prefix small; skills still get
-// enough room to shape tone and workflow.
-const SKILL_BUDGET = 3_500;
-const SKILL_CHAR_CAP = 6_000;
-const MAX_SKILLS = 3;
-const STYLE_RE = /style|persona|tone|voice|writing|character|roleplay|conversation|chat|persian|farsi|design|brand|ux|ui|copy/i;
+// prompt once per tool step. Skills are therefore lazy: they only enter the
+// prompt when the user pins them or the current message clearly matches them.
+const SKILL_BUDGET = 2_500;
+const SKILL_CHAR_CAP = 4_000;
+const MAX_SKILLS = 2;
+const MATCH_THRESHOLD = 50;
+
+const STOP = new Set([
+  "the", "and", "for", "with", "that", "this", "you", "your", "are", "was", "have", "has", "can", "could",
+  "would", "please", "help", "make", "give", "tell", "about", "from", "into", "what", "when", "where", "how",
+  "why", "who", "just", "some", "any", "use", "using", "need", "want", "let", "lets", "now", "then", "than",
+  "سلام", "ممنون", "مرسی", "لطفا", "لطفاً", "یک", "را", "به", "از", "که", "این", "آن", "برای", "با", "در",
+  "می", "میخوام", "می‌خوام", "میخواهم", "می‌خواهم", "کن", "کنم", "کنی", "است", "هست", "شما", "من", "ما",
+]);
+
+/** Persian/English aliases so a Persian request can activate the same skill as English. */
+const ALIASES: Record<string, string[]> = {
+  design: ["design", "ui", "ux", "layout", "css", "tailwind", "landing", "website", "frontend", "طراحی", "رابط", "سایت", "وب", "صفحه", "ظاهر"],
+  code: ["code", "react", "next", "api", "bug", "refactor", "typescript", "javascript", "function", "test", "build", "کد", "برنامه", "تابع", "خطا", "دیباگ", "باگ"],
+  media: ["image", "video", "canvas", "animation", "svg", "illustration", "تصویر", "عکس", "ویدیو", "انیمیشن", "نقاشی"],
+  writing: ["copy", "seo", "blog", "article", "writing", "copywriting", "متن", "مقاله", "سئو", "نوشتن", "کپی"],
+  research: ["research", "paper", "source", "citation", "deep", "پژوهش", "تحقیق", "منبع", "مقاله"],
+  agent: ["agent", "tool", "workflow", "mcp", "ایجنت", "ابزار", "ورک‌فلو"],
+};
+
+function escapeRe(value: string) {
+  return value.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+}
+
+function hasWord(hay: string, term: string) {
+  if (!term) return false;
+  if (term.length <= 3) return new RegExp(`(^|[^a-z0-9])${escapeRe(term)}([^a-z0-9]|$)`, "i").test(hay);
+  return hay.includes(term);
+}
+
+function canonicalQuery(query: string) {
+  const raw = query.toLowerCase();
+  const extra: string[] = [];
+  for (const group of Object.values(ALIASES)) {
+    if (group.some((term) => hasWord(raw, term))) extra.push(...group.filter((t) => /^[a-z0-9]+$/.test(t)));
+  }
+  return `${raw} ${extra.join(" ")}`.trim();
+}
+
+function repoOf(skill: Skill) {
+  if (skill.builtin) return "built-in";
+  const match = /^https?:\/\/github\.com\/([^/]+\/[^/]+)/i.exec(skill.source);
+  return match ? match[1].toLowerCase() : skill.source || skill.id;
+}
+
+function scoreSkill(skill: Skill, canonical: string) {
+  const tags = skill.tags.map((t) => t.toLowerCase());
+  let score = 0;
+  for (const tag of tags) {
+    if (hasWord(canonical, tag)) score += 60;
+  }
+  const nameWords = skill.name.toLowerCase().split(/[^a-z0-9\u0600-\u06ff]+/).filter((w) => w.length >= 4 && !STOP.has(w));
+  for (const word of nameWords) if (hasWord(canonical, word)) score += 30;
+  const desc = `${skill.description} ${repoOf(skill)}`.toLowerCase();
+  for (const tag of tags) if (desc.includes(tag) && hasWord(canonical, tag)) score += 10;
+  const repoWords = repoOf(skill).split(/[^a-z0-9]+/).filter((w) => w.length >= 4 && !STOP.has(w));
+  for (const word of repoWords) if (hasWord(canonical, word)) score += 30;
+  return score;
+}
+
+export interface SkillRoute {
+  chosen: { skill: Skill; instructions: string; tokens: number; reason: "pinned" | "explicit" | "match" }[];
+  skipped: Skill[];
+  budget: number;
+  usedTokens: number;
+  matched: Record<string, number>;
+}
 
 /**
- * Installed repos are custom skills and must beat the built-ins. Without this
- * ordering the token budget filled up with defaults and imported style packs
- * never reached the model — which looked like "install did nothing".
+ * Lazy skill router. A normal message injects nothing: only pinned skills,
+ * explicitly selected ids, or skills whose tags/name/repo match the message
+ * (with Persian aliases) enter the prompt. A query that matches nothing is free.
  */
-export function selectSkillsForPrompt(skills: Skill[], budget = SKILL_BUDGET, query = "") {
-  const words = [...new Set((query.toLowerCase().match(/[a-z0-9\u0600-\u06ff]{3,}/g) || []))].slice(0, 40);
-  const relevance = (s: Skill) => {
-    if (!words.length) return 0;
-    const hay = `${s.name} ${s.category} ${s.tags.join(" ")} ${s.description}`.toLowerCase();
-    let hits = 0;
-    for (const w of words) if (hay.includes(w)) hits++;
-    return Math.min(240, hits * 40);
-  };
-  const score = (s: Skill) => {
-    let n = 0;
-    if (!s.builtin) n += 1000;
-    if (STYLE_RE.test(`${s.category} ${s.name} ${s.tags.join(" ")}`)) n += 300;
-    if (!s.builtin) n += Math.min(200, Math.floor((s.installedAt || 0) / 1e10));
-    return n + relevance(s);
-  };
-  const repoOf = (s: Skill) => {
-    if (s.builtin) return "built-in";
-    const match = /^https?:\/\/github\.com\/([^/]+\/[^/]+)/i.exec(s.source);
-    return match ? match[1].toLowerCase() : s.source || s.id;
-  };
-  const sorted = [...skills].sort((a, b) => score(b) - score(a) || (b.installedAt || 0) - (a.installedAt || 0));
-  const custom = sorted.filter((s) => !s.builtin);
-  const builtin = sorted.filter((s) => s.builtin);
+export function selectSkillsForPrompt(
+  skills: Skill[],
+  budget = SKILL_BUDGET,
+  query = "",
+  opts: { explicitIds?: string[]; mode?: Mode } = {}
+): SkillRoute {
+  const canonical = canonicalQuery(query);
+  const explicit = new Set(opts.explicitIds || []);
+  const available = skills.filter((s) => s.enabled || s.pinned || explicit.has(s.id));
+  const scored = available.map((skill) => ({ skill, score: scoreSkill(skill, canonical) }));
+  const matched: Record<string, number> = {};
+  for (const row of scored) if (row.score > 0) matched[row.skill.id] = row.score;
 
-  // One best skill per installed repo first, so one large README cannot fill
-  // the whole budget while seven other repos never reach the model.
-  const repos = new Map<string, Skill[]>();
-  for (const skill of custom) {
-    const key = repoOf(skill);
-    repos.set(key, [...(repos.get(key) || []), skill]);
-  }
-  const firstPass = [...repos.values()]
-    .map((group) => [...group].sort((a, b) => score(b) - score(a) || (b.installedAt || 0) - (a.installedAt || 0))[0])
-    .sort((a, b) => score(b) - score(a) || (b.installedAt || 0) - (a.installedAt || 0));
-  const picked = new Set(firstPass.map((s) => s.id));
-  const ordered = [...firstPass, ...custom.filter((s) => !picked.has(s.id)), ...builtin];
+  const priority = (row: { skill: Skill; score: number }) => {
+    if (row.skill.pinned) return 3000 + row.score;
+    if (explicit.has(row.skill.id)) return 2000 + row.score;
+    return row.score;
+  };
+  const candidates = scored
+    .filter((row) => row.skill.pinned || explicit.has(row.skill.id) || row.score >= MATCH_THRESHOLD)
+    .sort(
+      (a, b) =>
+        priority(b) - priority(a) || (b.skill.installedAt || 0) - (a.skill.installedAt || 0)
+    );
 
   let left = budget;
-  const chosen: { skill: Skill; instructions: string; tokens: number }[] = [];
+  const chosen: SkillRoute["chosen"] = [];
   const skipped: Skill[] = [];
-  for (const skill of ordered) {
+  for (const { skill } of candidates) {
     if (chosen.length >= MAX_SKILLS) {
       skipped.push(skill);
       continue;
@@ -68,9 +121,14 @@ export function selectSkillsForPrompt(skills: Skill[], budget = SKILL_BUDGET, qu
       continue;
     }
     left -= cost;
-    chosen.push({ skill, instructions, tokens: cost });
+    chosen.push({
+      skill,
+      instructions,
+      tokens: cost,
+      reason: skill.pinned ? "pinned" : explicit.has(skill.id) ? "explicit" : "match",
+    });
   }
-  return { chosen, skipped, budget, usedTokens: budget - left };
+  return { chosen, skipped, budget, usedTokens: budget - left, matched };
 }
 
 export function basePrompt(opts: {
@@ -87,6 +145,8 @@ export function basePrompt(opts: {
   extra?: string;
   /** Latest user message, used to pick the most relevant installed skills. */
   query?: string;
+  /** Skills explicitly selected in the UI for this turn. */
+  skillIds?: string[];
 }) {
   const date = new Date().toISOString().slice(0, 10);
   const lines: string[] = [
@@ -186,6 +246,12 @@ export function basePrompt(opts: {
       `## Chat mode`,
       `Tools are disabled this turn. If the task requires files, connectors or execution, tell the user to switch to Agent or Darli Code mode. You may still write code in chat.`
     );
+  } else if (!opts.agent) {
+    lines.push(
+      ``,
+      `## Tools disabled for this turn`,
+      `This request did not look like it needs files, connectors or execution, so no tool schemas were sent and no tool loop will run. Answer directly and never claim to have read a file or called a service. If an action is genuinely required, finish what you can and tell the user to resend with "use tools" (or set Tool policy to Always on).`
+    );
   }
 
   if (opts.connectors.length) {
@@ -221,12 +287,15 @@ export function basePrompt(opts: {
   }
 
   if (opts.skills.length) {
-    const { chosen } = selectSkillsForPrompt(opts.skills, SKILL_BUDGET, opts.query);
+    const { chosen } = selectSkillsForPrompt(opts.skills, SKILL_BUDGET, opts.query, {
+      explicitIds: opts.skillIds,
+      mode: opts.mode,
+    });
     if (chosen.length) {
       lines.push(
         ``,
-        `## Active skills`,
-        `Follow these installed playbooks. They encode the user's craft standards, tone and workflow. Imported/user-installed skills take priority over the defaults.`
+        `## Active skills (selected for this request)`,
+        `These were activated because they match this request or the user pinned them. Follow them where relevant; ignore anything that does not fit the task.`
       );
       for (const { skill, instructions } of chosen) {
         lines.push(``, `### Skill: ${skill.name}`, instructions);

@@ -31,6 +31,7 @@ const K = {
   workspace: (s: string) => `s:${s}:workspace`,
   memory: (s: string) => `s:${s}:memory`,
   usage: (s: string) => `s:${s}:usage`,
+  usageDay: (s: string) => `s:${s}:usage:day`,
   settings: (s: string) => `s:${s}:settings`,
   studioJobs: (s: string) => `s:${s}:studio_jobs`,
 };
@@ -579,19 +580,27 @@ export function openConfig(c: Connector): Record<string, string> {
 /* ─────────────────────────── skills ─────────────────────────── */
 
 export async function getSkills(sid: string): Promise<Skill[]> {
-  const states = (await kvGet<Record<string, { enabled: boolean }>>(K.skills(sid))) ?? {};
+  const states = (await kvGet<Record<string, { enabled: boolean; pinned?: boolean }>>(K.skills(sid))) ?? {};
   const custom = (await kvGet<Skill[]>(`s:${sid}:skills:custom`)) ?? [];
   const merged: Skill[] = [...BUILTIN_SKILLS, ...custom].map((s) => ({
     ...s,
     enabled: states[s.id]?.enabled ?? s.enabled,
+    pinned: states[s.id]?.pinned ?? s.pinned ?? false,
     tokens: estimateTokens(s.instructions),
   }));
   return merged;
 }
 
 export async function setSkillEnabled(sid: string, id: string, enabled: boolean) {
-  const states = (await kvGet<Record<string, { enabled: boolean }>>(K.skills(sid))) ?? {};
-  states[id] = { enabled };
+  const states = (await kvGet<Record<string, { enabled: boolean; pinned?: boolean }>>(K.skills(sid))) ?? {};
+  states[id] = { ...states[id], enabled };
+  await kvSet(K.skills(sid), states);
+}
+
+export async function setSkillPinned(sid: string, id: string, pinned: boolean) {
+  const states = (await kvGet<Record<string, { enabled: boolean; pinned?: boolean }>>(K.skills(sid))) ?? {};
+  const prev = states[id] ?? { enabled: true };
+  states[id] = { ...prev, pinned };
   await kvSet(K.skills(sid), states);
 }
 
@@ -748,15 +757,60 @@ export async function getUsage(sid: string): Promise<UsageEvent[]> {
   return (await kvGet<UsageEvent[]>(K.usage(sid))) ?? [];
 }
 
+function localDayKey(at = Date.now()) {
+  const d = new Date(at);
+  return `${d.getFullYear()}-${d.getMonth() + 1}-${d.getDate()}`;
+}
+
+interface DayUsage {
+  day: string;
+  tokens: number;
+  requests: number;
+  images: number;
+}
+
+/**
+ * Daily total backed by its own small record. Reading the last 1,000 events was
+ * both slow and wrong once a session exceeded that many requests, which would
+ * silently disable the daily cap.
+ */
+export async function getDailyUsage(sid: string): Promise<DayUsage> {
+  const day = localDayKey();
+  const stored = await kvGet<DayUsage>(K.usageDay(sid)).catch(() => null);
+  if (stored?.day === day) return stored;
+  const events = await getUsage(sid).catch(() => []);
+  const today = events.filter((e) => localDayKey(e.at) === day);
+  const migrated: DayUsage = {
+    day,
+    tokens: today.reduce((n, e) => n + (e.promptTokens || 0) + (e.completionTokens || 0), 0),
+    requests: today.length,
+    images: today.filter((e) => e.kind === "image" || e.kind === "video").length,
+  };
+  // Persist the migration so the next logUsage call does not reset the day.
+  await kvSet(K.usageDay(sid), migrated).catch(() => {});
+  return migrated;
+}
+
 export async function logUsage(sid: string, event: UsageEvent) {
   const all = await getUsage(sid);
   all.unshift(event);
-  await kvSet(K.usage(sid), all.slice(0, 400));
+  await kvSet(K.usage(sid), all.slice(0, 1000));
 
-  // Keep per-key counters next to the key so rotation can enforce limits
-  // without scanning the full usage log on every request.
-  if (!event.keyId || event.keyId === "env") return;
   await withProviderLock(sid, async () => {
+    const day = localDayKey();
+    const prev = await kvGet<DayUsage>(K.usageDay(sid)).catch(() => null);
+    const daily: DayUsage =
+      prev?.day === day
+        ? prev
+        : { day, tokens: 0, requests: 0, images: 0 };
+    daily.tokens += (event.promptTokens || 0) + (event.completionTokens || 0);
+    daily.requests += 1;
+    if (event.kind === "image" || event.kind === "video") daily.images += 1;
+    await kvSet(K.usageDay(sid), daily);
+
+    // Keep per-key counters next to the key so rotation can enforce limits
+    // without scanning the full usage log on every request.
+    if (!event.keyId || event.keyId === "env") return;
     const stored = await providerRecords(sid);
     const key = stored[event.providerId]?.apiKeys?.find((k) => k.id === event.keyId);
     if (!key) return;

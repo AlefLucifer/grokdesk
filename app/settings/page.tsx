@@ -182,17 +182,17 @@ export default function SettingsPage() {
             </label>
             <input
               type="number"
-              min={8000}
+              min={0}
               max={200000}
               step={4000}
-              value={prefs.contextBudget ?? 24000}
-              onChange={(e) => prefs.set({ contextBudget: Number(e.target.value) || 24000 })}
+              value={prefs.contextBudget ?? 0}
+              onChange={(e) => prefs.set({ contextBudget: Math.max(0, Number(e.target.value) || 0) })}
               className="input"
             />
             <p className="mt-1 text-[9.5px] text-ink-400/70">
               {locale === "fa"
-                ? "تاریخچهٔ قدیمی‌تر از این مقدار حذف/خلاصه می‌شود. کمتر = ارزان‌تر."
-                : "Older history is compacted past this size. Lower costs less per call."}
+                ? "۰ = خودکار (۸ هزار گفتگو / ۱۲ هزار ایجنت / ۲۴ هزار کد). تاریخچهٔ قدیمی‌تر خلاصه می‌شود."
+                : "0 = automatic (8k chat / 12k agent / 24k code). Older history is compacted."}
             </p>
           </div>
           <div>
@@ -201,37 +201,75 @@ export default function SettingsPage() {
             </label>
             <input
               type="number"
-              min={10000}
+              min={0}
               max={400000}
               step={10000}
-              value={prefs.turnTokenBudget ?? 60000}
-              onChange={(e) => prefs.set({ turnTokenBudget: Number(e.target.value) || 60000 })}
+              value={prefs.turnTokenBudget ?? 0}
+              onChange={(e) => prefs.set({ turnTokenBudget: Math.max(0, Number(e.target.value) || 0) })}
               className="input"
             />
             <p className="mt-1 text-[9.5px] text-ink-400/70">
               {locale === "fa"
-                ? "اگر مصرف یک پاسخ از این بیشتر شود، حلقهٔ ایجنت متوقف می‌شود."
-                : "The agent loop stops once this reply has spent this many tokens."}
+                ? "۰ = خودکار (۱۲ هزار گفتگو / ۴۰ هزار ایجنت / ۶۰ هزار کد). با عبور از سقف، حلقه متوقف می‌شود."
+                : "0 = automatic (12k chat / 40k agent / 60k code). The loop stops at the cap."}
+            </p>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-ink-300">
+              {locale === "fa" ? "سیاست ابزار" : "Tool policy"}
+            </label>
+            <select
+              value={prefs.toolPolicy ?? "auto"}
+              onChange={(e) => prefs.set({ toolPolicy: e.target.value as "auto" | "always" | "off" })}
+              className="input"
+            >
+              <option value="auto">{locale === "fa" ? "خودکار — فقط وقتی لازم است" : "Auto — only when needed"}</option>
+              <option value="always">{locale === "fa" ? "همیشه روشن" : "Always on"}</option>
+              <option value="off">{locale === "fa" ? "همیشه خاموش" : "Always off"}</option>
+            </select>
+            <p className="mt-1 text-[9.5px] text-ink-400/70">
+              {locale === "fa"
+                ? "در حالت خودکار، پیام ساده بدون ارسال طرح‌وارهٔ ابزارها و بدون حلقهٔ اضافی پاسخ می‌گیرد."
+                : "Auto answers a simple message without tool schemas or an extra tool loop."}
+            </p>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-ink-300">
+              {locale === "fa" ? "سقف مصرف روزانه (توکن)" : "Daily token cap"}
+            </label>
+            <input
+              type="number"
+              min={0}
+              max={20000000}
+              step={100000}
+              value={prefs.dailyTokenBudget ?? 1000000}
+              onChange={(e) => prefs.set({ dailyTokenBudget: Math.max(0, Number(e.target.value) || 0) })}
+              className="input"
+            />
+            <p className="mt-1 text-[9.5px] text-ink-400/70">
+              {locale === "fa"
+                ? "۰ = بدون محدودیت. با رسیدن به سقف، درخواست‌های جدید تا فردا رد می‌شوند."
+                : "0 = unlimited. Once reached, new requests are refused until tomorrow."}
             </p>
           </div>
         </div>
         <div className="mt-3 space-y-1.5 rounded-xl border border-violet-500/15 bg-violet-500/[0.04] px-3 py-2.5 text-[10.5px] leading-relaxed text-violet-100/75">
           <p>
             {locale === "fa"
-              ? "چرا مصرف بالا می‌رود؟ در حالت ایجنت، هر مرحلهٔ ابزار کل زمینه (دستور سیستم + تاریخچه) دوباره به مدل فرستاده و دوباره حساب می‌شود. مدل‌های تصویر هم بر اساس پیکسل خروجی صورتحساب می‌شوند؛ برخی درگاه‌ها برای یک رندر بزرگ حدود ۲۰۰ هزار توکن گزارش می‌کنند."
-              : "Why usage is high: in Agent mode every tool step re-sends the whole context (system prompt + history) and is billed again. Image models bill by output pixels, and some gateways report ~200k tokens for a large render."}
+              ? "چرا مصرف بالا می‌رود؟ هر مرحلهٔ ابزار کل زمینه (دستور سیستم + تاریخچه) را دوباره می‌فرستد و دوباره حساب می‌شود. مهارت‌ها حالا تنبل‌اند: پیام ساده هیچ مهارتی تزریق نمی‌کند. مدل‌های تصویر هم بر اساس پیکسل خروجی صورتحساب می‌شوند؛ برخی درگاه‌ها برای یک رندر بزرگ حدود ۲۰۰ هزار توکن گزارش می‌کنند."
+              : "Why usage is high: every tool step re-sends the whole context (system prompt + history) and is billed again. Skills are now lazy — a simple message injects none. Image models bill by output pixels, and some gateways report ~200k tokens for a large render."}
           </p>
           <p>
             {locale === "fa"
-              ? "کنترل‌های بالا پیش‌فرض‌های محافظه‌کارانه‌اند. برای گفتگوی ساده حالت «گفتگو» را انتخاب کنید تا ابزارها و طرح‌واره‌هایشان ارسال نشوند."
-              : "The limits above are conservative defaults. For plain conversation, use Chat mode so tool schemas are not sent at all."}
+              ? "در حالت «خودکار»، پیام ساده بدون طرح‌وارهٔ ابزار و بدون حلقهٔ اضافی پاسخ می‌گیرد. سقف روزانه جلوی مصرف انفجاری را می‌گیرد."
+              : "In Auto, a simple message is answered without tool schemas or an extra loop. The daily cap prevents runaway spend."}
           </p>
         </div>
         <div className="mt-3 flex flex-col gap-2">
           <Toggle
             icon={<Sparkles className="size-3.5" />}
             label={t("agentMode")}
-            hint={locale === "fa" ? "ابزارها، فایل‌ها، کانکتورها و پلن به‌صورت پیش‌فرض فعال باشند" : "Tools, files, connectors and plans on by default"}
+            hint={locale === "fa" ? "ایجنت فعال باشد؛ پیام‌های ساده به‌صورت خودکار بدون ابزار پاسخ می‌گیرند" : "Agent available; simple messages automatically skip tools"}
             checked={prefs.agentMode}
             onChange={(v) => prefs.set({ agentMode: v })}
           />

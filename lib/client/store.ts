@@ -12,8 +12,12 @@ interface PrefsState {
   mode: Mode;
   temperature: number;
   maxTokens: number;
+  /** 0 = automatic (8k chat / 12k agent / 24k code). */
   contextBudget: number;
+  /** 0 = automatic (12k chat / 40k agent / 60k code). */
   turnTokenBudget: number;
+  toolPolicy: "auto" | "always" | "off";
+  dailyTokenBudget: number;
   autoSpeak: boolean;
   compact: boolean;
   sidebarCollapsed: boolean;
@@ -31,8 +35,10 @@ export const usePrefs = create<PrefsState>()(
       mode: "agent",
       temperature: 0.7,
       maxTokens: 4096,
-      contextBudget: 24000,
-      turnTokenBudget: 60000,
+      contextBudget: 0,
+      turnTokenBudget: 0,
+      toolPolicy: "auto",
+      dailyTokenBudget: 1000000,
       autoSpeak: false,
       compact: true,
       sidebarCollapsed: false,

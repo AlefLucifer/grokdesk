@@ -34,7 +34,7 @@ import { workspaceObjectUrl } from "@/lib/client/media";
 export default function StudioPage() {
   const { t, locale } = useI18n();
   const toast = useToast();
-  const { providerId, model, set } = usePrefs();
+  const { providerId, model, dailyTokenBudget, set } = usePrefs();
   const [tab, setTab] = useState<"image" | "video">("image");
   const [prompt, setPrompt] = useState("");
   const [aspect, setAspect] = useState<"square" | "landscape" | "portrait">("square");
@@ -218,6 +218,7 @@ export default function StudioPage() {
           engine: source,
           mediaProviderId: mediaProviderId || undefined,
           mediaModel: mediaModel || undefined,
+          dailyTokenBudget: dailyTokenBudget ?? 1000000,
         }),
       });
       setJob(data.job);
@@ -549,8 +550,8 @@ export default function StudioPage() {
               ) : (
                 <p className="mt-2 text-[10px] leading-relaxed text-ink-400">
                   {locale === "fa"
-                    ? "مدل از کاتالوگ واقعی provider انتخاب می‌شود؛ اگر مدیا پشتیبانی نکند، خودکار به موتور کد برمی‌گردد."
-                    : "Chosen from the live provider catalog. If the model rejects media, Darli falls back to the code engine."}
+                    ? "مدل از کاتالوگ واقعی provider انتخاب می‌شود. رندرها حدود ۱ مگاپیکسل‌اند و بعد از timeout دوباره ارسال نمی‌شوند (ممکن است provider همان رندر را حساب کرده باشد)."
+                    : "Chosen from the live provider catalog. Renders are capped near 1MP and are not retried after a timeout — the provider may already have billed that render."}
                 </p>
               )}
               {mediaModels.length === 0 && (

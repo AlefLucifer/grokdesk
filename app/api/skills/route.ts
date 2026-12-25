@@ -5,6 +5,7 @@ import {
   getSkills,
   removeSkill,
   setSkillEnabled,
+  setSkillPinned,
 } from "@/lib/server/state";
 import { installFromGitHub } from "@/lib/skills/installer";
 import { selectSkillsForPrompt } from "@/lib/prompt";
@@ -18,16 +19,21 @@ export async function GET(req: NextRequest) {
   if (!authorized(req)) return unauthorized();
   const sid = sessionId(req);
   const skills = await getSkills(sid);
-  const enabled = skills.filter((s) => s.enabled);
-  const selected = selectSkillsForPrompt(enabled);
+  const query = new URL(req.url).searchParams.get("q")?.slice(0, 500) || "";
+  const selected = selectSkillsForPrompt(skills, undefined, query);
   return json({
     skills,
     injection: {
       budget: selected.budget,
       usedTokens: selected.usedTokens,
+      query,
       included: selected.chosen.map((c) => c.skill.id),
       includedTokens: Object.fromEntries(selected.chosen.map((c) => [c.skill.id, c.tokens])),
+      reasons: Object.fromEntries(selected.chosen.map((c) => [c.skill.id, c.reason])),
+      matched: selected.matched,
       skipped: selected.skipped.map((s) => s.id),
+      pinned: skills.filter((s) => s.pinned).map((s) => s.id),
+      enabled: skills.filter((s) => s.enabled).length,
     },
   });
 }
@@ -35,7 +41,7 @@ export async function GET(req: NextRequest) {
 export async function POST(req: NextRequest) {
   if (!authorized(req)) return unauthorized();
   const sid = sessionId(req);
-  let body: { action?: string; id?: string; enabled?: boolean; repo?: string; skill?: Partial<Skill> };
+  let body: { action?: string; id?: string; enabled?: boolean; pinned?: boolean; repo?: string; skill?: Partial<Skill> };
   try {
     body = await req.json();
   } catch {
@@ -45,6 +51,10 @@ export async function POST(req: NextRequest) {
   try {
     if (body.action === "toggle" && body.id) {
       await setSkillEnabled(sid, body.id, Boolean(body.enabled));
+      return json({ skills: await getSkills(sid) });
+    }
+    if (body.action === "pin" && body.id) {
+      await setSkillPinned(sid, body.id, Boolean(body.pinned));
       return json({ skills: await getSkills(sid) });
     }
     if (body.action === "remove" && body.id) {

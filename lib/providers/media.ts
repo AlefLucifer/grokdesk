@@ -1,6 +1,7 @@
 import "server-only";
 import {
   activateProviderKey,
+  getDailyUsage,
   listProviders,
   logUsage,
   providerKeyCandidates,
@@ -20,6 +21,8 @@ export interface ImageRequest {
   timeoutMs?: number;
   /** Overall budget across keys/models, so retries cannot exceed the function cap. */
   totalTimeoutMs?: number;
+  /** Shared daily ledger ceiling; 0/undefined disables the check. */
+  dailyTokenBudget?: number;
 }
 
 export interface ImageSuccess {
@@ -108,6 +111,16 @@ async function buildPlan(sid: string, req: ImageRequest) {
 }
 
 export async function generateImageReliable(sid: string, req: ImageRequest): Promise<ImageSuccess> {
+  if (req.dailyTokenBudget && req.dailyTokenBudget > 0) {
+    const spent = (await getDailyUsage(sid).catch(() => ({ tokens: 0 }))).tokens;
+    if (spent >= req.dailyTokenBudget) {
+      throw new ImageGenerationError(
+        `Daily token cap reached (${spent.toLocaleString("en-US")} / ${req.dailyTokenBudget.toLocaleString("en-US")}). Raise it in Settings or wait until tomorrow.`,
+        0,
+        []
+      );
+    }
+  }
   const plan = await buildPlan(sid, req);
   if (!plan.length) {
     throw new ImageGenerationError(

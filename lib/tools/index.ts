@@ -220,14 +220,14 @@ export async function buildAgentTools(ctx: ToolContext): Promise<{ schemas: Tool
         continue;
       }
       const slug = connector.name.toLowerCase().replace(/[^a-z0-9]+/g, "_").slice(0, 24) || "server";
-      for (const t of tools.slice(0, 24)) {
+      for (const t of tools.slice(0, 8)) {
         const name = `mcp_${slug}_${t.name.replace(/[^a-zA-Z0-9_]/g, "_")}`.slice(0, 64);
         if (bindings.has(name)) continue;
         schemas.push({
           type: "function",
           function: {
             name,
-            description: `${connector.name} MCP · ${t.description || t.name}`.slice(0, 900),
+            description: `${connector.name} MCP · ${t.description || t.name}`.slice(0, 600),
             parameters: (t.inputSchema as Record<string, unknown>) || req({}),
           },
         });
@@ -244,7 +244,11 @@ export async function buildAgentTools(ctx: ToolContext): Promise<{ schemas: Tool
     bindings.set(name, { name, kind: "connector", connector, type: connector.type });
   }
 
-  return { schemas, bindings };
+  // Schema JSON is re-sent on every model call. Keep the built-ins and the
+  // connectors matched to this request; drop the long tail rather than paying
+  // for dozens of MCP tools the model is unlikely to call.
+  const MAX_TOOL_SCHEMAS = 14;
+  return { schemas: schemas.slice(0, MAX_TOOL_SCHEMAS), bindings };
 }
 
 export async function runTool(name: string, args: Record<string, unknown>, ctx: ToolContext): Promise<ToolOutcome> {
@@ -262,7 +266,7 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
           ? { ok: true, status: 200, data: await mcpCallTool(cfg, binding.tool, (args.args as Record<string, unknown>) || args || {}), summary: `${name} ok` }
           : await callConnector(binding.type, cfg, args);
       return {
-        content: `✓ ${result.summary}\n\n${pruneToolOutput(JSON.stringify(result.data, null, 2), 12000)}`,
+        content: `✓ ${result.summary}\n\n${pruneToolOutput(JSON.stringify(result.data, null, 2), 6000)}`,
         meta: { connector: binding.connector.type },
       };
     } catch (err) {
@@ -290,8 +294,9 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
       if (!files.length) return { content: "Workspace is empty." };
       return {
         content: files
+          .slice(0, 200)
           .map((f) => `- ${f.path} (${f.kind}, ${(f.size / 1024).toFixed(1)}KB, ${new Date(f.updatedAt).toISOString()})`)
-          .join("\n"),
+          .join("\n") + (files.length > 200 ? `\n…and ${files.length - 200} more` : ""),
       };
     }
     case "read_file": {
@@ -309,7 +314,7 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         const slice = allLines.slice(start - 1, end).join("\n");
         return { content: `# ${file.path} · lines ${start}-${end} of ${allLines.length}\n\n${slice}` };
       }
-      const max = Number(args.maxChars) || 12000;
+      const max = Number(args.maxChars) || 8000;
       return { content: `# ${file.path}\n\n${file.content.slice(0, max)}${file.content.length > max ? `\n…[truncated at ${max} chars — request a line range]` : ""}` };
     }
     case "write_file": {
@@ -365,8 +370,9 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         });
         const engine = `${generated.providerName} · ${generated.model}`;
         const retry = generated.attempts > 1 ? ` after ${generated.attempts} attempts (${generated.keyLabel})` : "";
+        const billed = generated.tokens > 0 ? ` · provider reported ${generated.tokens.toLocaleString("en-US")} tokens` : "";
         return {
-          content: `Image ready: ${saved.path} (${engine}${retry}). It is saved and shown inline in the chat.`,
+          content: `Image ready: ${saved.path} (${engine}${retry}${billed}). It is saved and shown inline in the chat.`,
           files: [{ path: saved.path, kind: saved.kind }],
           meta: { image: saved.path, engine, attempts: generated.attempts, keyId: generated.keyId },
         };

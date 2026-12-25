@@ -257,6 +257,14 @@ await test("modes: think + search", async () => {
 });
 
 let imagePath = "";
+await test("simple message skips tools", async () => {
+  const events = await chat("hello, how are you?", true);
+  assert(events.some((e) => e.type === "done"), "chat did not finish");
+  assert(!events.some((e) => e.type === "tool_start"), "a greeting still started a tool");
+  assert(events.some((e) => e.type === "status" && /without tool|ابزار/.test(e.message || "")), "tool skip was not reported");
+  ok("simple message skips tools", "no schemas · no tool loop");
+});
+
 await test("agent loop → image tool", async () => {
   const events = await chat("Generate a poster image for a synthwave coffee brand");
   const toolStart = events.find((e) => e.type === "tool_start" && e.call.name === "generate_image");
@@ -336,10 +344,47 @@ await test("skills library", async () => {
   const { res, json } = await req("/api/skills");
   assert(res.ok, `HTTP ${res.status}`);
   assert(json.skills.length >= 11, `expected 11 built-ins, got ${json.skills.length}`);
-  assert(json.injection?.budget > 0 && json.injection.budget <= 4000, "skill injection budget missing or too large");
+  assert(json.injection?.budget > 0 && json.injection.budget <= 3000, "skill injection budget missing or too large");
   assert(json.injection.usedTokens <= json.injection.budget, "skill injection exceeded its budget");
+  assert((json.injection.included || []).length <= 2, "more than 2 skills injected at once");
   assert(json.skills.some((s) => s.id === "token-optimizer" && s.enabled), "token optimizer not enabled");
   ok("skills library", `${json.skills.length} installed`);
+});
+
+await test("skills are lazy", async () => {
+  const plain = await req("/api/skills?q=hello%20there");
+  assert(plain.res.ok, `HTTP ${plain.res.status}`);
+  assert(plain.json.injection.usedTokens === 0, `a greeting injected ${plain.json.injection.usedTokens} tokens`);
+  const design = await req("/api/skills?q=tailwind%20landing%20page%20design");
+  assert(design.json.injection.usedTokens > 0, "a matching request injected no skill");
+  assert(design.json.injection.included.length <= 2, "too many skills for one matching request");
+  const pin = await req("/api/skills", {
+    method: "POST",
+    body: JSON.stringify({ action: "pin", id: "canvas-video", pinned: true }),
+  });
+  assert(pin.res.ok, `pin HTTP ${pin.res.status}`);
+  const pinned = await req("/api/skills");
+  assert(pinned.json.injection.included.includes("canvas-video"), "pinned skill was not injected");
+  await req("/api/skills", {
+    method: "POST",
+    body: JSON.stringify({ action: "pin", id: "canvas-video", pinned: false }),
+  });
+  ok("skills are lazy", "greeting → 0 tokens · match → relevant · pin → prioritised");
+});
+
+await test("daily token cap", async () => {
+  const capped = await req("/api/chat", {
+    method: "POST",
+    body: JSON.stringify({
+      providerId: "demo",
+      model: "demo-engine",
+      dailyTokenBudget: 1,
+      messages: [{ role: "user", content: "hello" }],
+    }),
+  });
+  assert(capped.res.status === 429, `expected 429, got ${capped.res.status}`);
+  assert(capped.json.code === "daily_budget", "daily budget error code missing");
+  ok("daily token cap", "refuses once the ledger ceiling is reached");
 });
 
 await test("skills discovery (GitHub)", async () => {

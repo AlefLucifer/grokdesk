@@ -198,8 +198,9 @@ export function MessageView({
               </IconAction>
             )}
             {message.usage && (
-              <span className="ms-2 text-[10px] text-ink-400/80">
+              <span className="ms-2 text-[10px] text-ink-400/80" title="Provider-reported usage for every model call in this reply">
                 {cxNumber(message.usage.totalTokens)} tokens
+                <span className="text-ink-500"> · {cxNumber(message.usage.promptTokens)} in / {cxNumber(message.usage.completionTokens)} out</span>
                 {message.usage.savedTokens ? <span className="text-emerald-400/80"> · −{cxNumber(message.usage.savedTokens)} saved</span> : null}
               </span>
             )}
