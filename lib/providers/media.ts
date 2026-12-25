@@ -32,6 +32,8 @@ export interface ImageSuccess {
   keyLabel: string;
   attempts: number;
   notes: string[];
+  /** Tokens the provider reported for the successful render (0 when unreported). */
+  tokens: number;
 }
 
 export class ImageGenerationError extends Error {
@@ -47,8 +49,18 @@ export class ImageGenerationError extends Error {
   }
 }
 
-function isRetryableStatus(status: number) {
-  return [401, 402, 403, 408, 409, 425, 429, 500, 502, 503, 504].includes(status);
+/**
+ * Only failures that fail *before* a render can be retried safely. Timeouts and
+ * 5xx responses mean the provider may already have generated (and billed) the
+ * image, so retrying would pay for the same picture twice. That is why this set
+ * is much narrower than the chat retry set.
+ */
+function isSafeToRetry(status?: number) {
+  return Boolean(status && [401, 402, 403, 429, 400, 404, 422].includes(status));
+}
+
+function looksLikeTimeout(message: string) {
+  return /timeout|timed out|aborted|abort|deadline|ETIMEDOUT/i.test(message);
 }
 
 function isQuotaOrAuth(status: number) {
@@ -107,7 +119,10 @@ export async function generateImageReliable(sid: string, req: ImageRequest): Pro
   const notes: string[] = [];
   const failedKeys = new Set<string>();
   let attempts = 0;
-  const MAX_ATTEMPTS = 4;
+  // A second render is only allowed against a different key/model after a
+  // failure that cannot have produced a billable image. Otherwise one click can
+  // silently cost several generations.
+  const MAX_ATTEMPTS = 2;
   let lastStatus: number | undefined;
   const deadline = Date.now() + (req.totalTimeoutMs ?? 180_000);
 
@@ -119,7 +134,8 @@ export async function generateImageReliable(sid: string, req: ImageRequest): Pro
     }
     for (const model of route.models) {
       for (const key of keys) {
-        if (failedKeys.has(key.id)) continue;
+        const keyTag = `${route.providerId}:${key.id}`;
+        if (failedKeys.has(keyTag)) continue;
         if (attempts >= MAX_ATTEMPTS || Date.now() >= deadline) break;
         attempts++;
         let imageTokens = 0;
@@ -161,6 +177,7 @@ export async function generateImageReliable(sid: string, req: ImageRequest): Pro
             keyLabel: key.label,
             attempts,
             notes,
+            tokens: imageTokens,
           };
         } catch (err) {
           const pe = err as ProviderError;
@@ -177,10 +194,24 @@ export async function generateImageReliable(sid: string, req: ImageRequest): Pro
           }
           const quotaProblem = isQuotaMessage(detail);
           if ((pe.status && isQuotaOrAuth(pe.status)) || quotaProblem) {
-            failedKeys.add(key.id);
+            failedKeys.add(keyTag);
             await recordProviderKeyFailure(sid, route.providerId, key.id, detail).catch(() => {});
           }
-          if (pe.status && !isRetryableStatus(pe.status) && !quotaProblem) {
+          if (!isSafeToRetry(pe.status) && !quotaProblem) {
+            // Timeout / 5xx / network: the provider may already be rendering and
+            // charging for this image. Surface the failure instead of paying twice.
+            throw new ImageGenerationError(
+              `${
+                looksLikeTimeout(detail)
+                  ? "The image provider did not answer in time and may still finish this render, so it was not retried (a retry could be billed twice)."
+                  : "The image provider failed, so Darli did not retry automatically to avoid a duplicate charge."
+              } ${detail.slice(0, 300)}`,
+              attempts,
+              notes,
+              pe.status
+            );
+          }
+          if (pe.status && !isQuotaOrAuth(pe.status) && !quotaProblem) {
             // A model-specific 400/404 should not burn the other keys.
             break;
           }

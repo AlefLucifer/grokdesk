@@ -222,6 +222,30 @@ async function chatMode(prompt, mode, stopAfter = 0) {
   return events;
 }
 
+await test("context budget compaction", async () => {
+  const messages = Array.from({ length: 40 }, (_, i) => ({
+    role: i % 2 === 0 ? "user" : "assistant",
+    content: `turn ${i} ` + "context filler ".repeat(110),
+  }));
+  const res = await fetch(`${BASE}/api/chat`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json", "x-gd-session": SID, ...(ACCESS ? { "x-gd-access": ACCESS } : {}) },
+    body: JSON.stringify({
+      providerId: "demo",
+      model: "demo-engine",
+      agentMode: false,
+      mode: "chat",
+      compact: true,
+      contextBudget: 8000,
+      messages,
+    }),
+  });
+  assert(res.ok, `HTTP ${res.status}`);
+  const text = await res.text();
+  assert(/compacted/i.test(text), "long history was not compacted to the context budget");
+  ok("context budget compaction", "40 turns → compacted");
+});
+
 await test("modes: think + search", async () => {
   const think = await chatMode("Compare two architectures", "think");
   const start = think.find((e) => e.type === "start");
@@ -312,7 +336,7 @@ await test("skills library", async () => {
   const { res, json } = await req("/api/skills");
   assert(res.ok, `HTTP ${res.status}`);
   assert(json.skills.length >= 11, `expected 11 built-ins, got ${json.skills.length}`);
-  assert(json.injection?.budget === 12000, "skill injection budget missing");
+  assert(json.injection?.budget > 0 && json.injection.budget <= 4000, "skill injection budget missing or too large");
   assert(json.injection.usedTokens <= json.injection.budget, "skill injection exceeded its budget");
   assert(json.skills.some((s) => s.id === "token-optimizer" && s.enabled), "token optimizer not enabled");
   ok("skills library", `${json.skills.length} installed`);

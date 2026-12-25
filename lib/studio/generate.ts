@@ -97,7 +97,7 @@ export async function generateStudioResult(sid: string, req: StudioRequest): Pro
   let nativeNote = routeNote;
   const persian = isPersian(prompt);
   const aspect = req.aspect || "square";
-  const size = aspect === "landscape" ? "1536x1024" : aspect === "portrait" ? "1024x1536" : "1024x1024";
+  const size = aspect === "landscape" ? "1280x720" : aspect === "portrait" ? "720x1280" : "1024x1024";
   const videoSize = aspect === "portrait" ? "720x1280" : aspect === "square" ? "1024x1024" : "1280x720";
   const engineMode = req.engine || "auto";
   const model = req.model || "gpt-5";
@@ -124,6 +124,7 @@ export async function generateStudioResult(sid: string, req: StudioRequest): Pro
           size,
           // Keep key rotation + model retry inside the 180s function cap.
           timeoutMs: 65_000,
+          totalTimeoutMs: 140_000,
         });
         return {
           code: generated.dataUrl.startsWith("data:image/") ? generated.dataUrl : "",

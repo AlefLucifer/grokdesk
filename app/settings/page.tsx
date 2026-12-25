@@ -176,6 +176,56 @@ export default function SettingsPage() {
             />
             <p className="mt-1 text-[9.5px] text-ink-400/70">{locale === "fa" ? "سقف خروجی هر پاسخ" : "Per-response output ceiling"}</p>
           </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-ink-300">
+              {locale === "fa" ? "بودجهٔ زمینه (توکن)" : "Context budget (tokens)"}
+            </label>
+            <input
+              type="number"
+              min={8000}
+              max={200000}
+              step={4000}
+              value={prefs.contextBudget ?? 24000}
+              onChange={(e) => prefs.set({ contextBudget: Number(e.target.value) || 24000 })}
+              className="input"
+            />
+            <p className="mt-1 text-[9.5px] text-ink-400/70">
+              {locale === "fa"
+                ? "تاریخچهٔ قدیمی‌تر از این مقدار حذف/خلاصه می‌شود. کمتر = ارزان‌تر."
+                : "Older history is compacted past this size. Lower costs less per call."}
+            </p>
+          </div>
+          <div>
+            <label className="mb-1 block text-[11px] text-ink-300">
+              {locale === "fa" ? "سقف توکن هر پاسخ (همهٔ مراحل)" : "Per-reply token cap (all steps)"}
+            </label>
+            <input
+              type="number"
+              min={10000}
+              max={400000}
+              step={10000}
+              value={prefs.turnTokenBudget ?? 60000}
+              onChange={(e) => prefs.set({ turnTokenBudget: Number(e.target.value) || 60000 })}
+              className="input"
+            />
+            <p className="mt-1 text-[9.5px] text-ink-400/70">
+              {locale === "fa"
+                ? "اگر مصرف یک پاسخ از این بیشتر شود، حلقهٔ ایجنت متوقف می‌شود."
+                : "The agent loop stops once this reply has spent this many tokens."}
+            </p>
+          </div>
+        </div>
+        <div className="mt-3 space-y-1.5 rounded-xl border border-violet-500/15 bg-violet-500/[0.04] px-3 py-2.5 text-[10.5px] leading-relaxed text-violet-100/75">
+          <p>
+            {locale === "fa"
+              ? "چرا مصرف بالا می‌رود؟ در حالت ایجنت، هر مرحلهٔ ابزار کل زمینه (دستور سیستم + تاریخچه) دوباره به مدل فرستاده و دوباره حساب می‌شود. مدل‌های تصویر هم بر اساس پیکسل خروجی صورتحساب می‌شوند؛ برخی درگاه‌ها برای یک رندر بزرگ حدود ۲۰۰ هزار توکن گزارش می‌کنند."
+              : "Why usage is high: in Agent mode every tool step re-sends the whole context (system prompt + history) and is billed again. Image models bill by output pixels, and some gateways report ~200k tokens for a large render."}
+          </p>
+          <p>
+            {locale === "fa"
+              ? "کنترل‌های بالا پیش‌فرض‌های محافظه‌کارانه‌اند. برای گفتگوی ساده حالت «گفتگو» را انتخاب کنید تا ابزارها و طرح‌واره‌هایشان ارسال نشوند."
+              : "The limits above are conservative defaults. For plain conversation, use Chat mode so tool schemas are not sent at all."}
+          </p>
         </div>
         <div className="mt-3 flex flex-col gap-2">
           <Toggle

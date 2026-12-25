@@ -364,7 +364,7 @@ export async function generateImage(opts: {
   onUsage?: (tokens: number) => void;
 }): Promise<string> {
   const url = `${assertUrl(opts.baseUrl).replace(/\/$/, "")}/images/generations`;
-  const attempt = async (withFormat: boolean) => {
+  const attempt = async (withFormat: boolean, size: string) => {
     const res = await fetch(url, {
       method: "POST",
       headers: {
@@ -375,7 +375,7 @@ export async function generateImage(opts: {
         model: opts.model,
         prompt: opts.prompt,
         n: 1,
-        size: opts.size || "1024x1024",
+        size,
         ...(withFormat ? { response_format: "b64_json" } : {}),
       }),
       signal: AbortSignal.timeout(opts.timeoutMs ?? 150000),
@@ -384,13 +384,31 @@ export async function generateImage(opts: {
     const text = await res.text();
     return { res, text };
   };
-  let { res, text } = await attempt(true);
-  if (res.status === 400 && /response_format|unknown|unsupported/i.test(text)) {
-    ({ res, text } = await attempt(false));
+  let withFormat = true;
+  let size = opts.size || "1024x1024";
+  let { res, text } = await attempt(withFormat, size);
+  if (res.status === 400) {
+    // 400 means the request was rejected before rendering, so a corrected retry
+    // is free. Never retry a timeout or 5xx here: those may already be billed.
+    let retry = false;
+    if (/response_format|unknown|unsupported/i.test(text)) {
+      withFormat = false;
+      retry = true;
+    }
+    if (size !== "1024x1024" && /size|dimension|resolution|width|height/i.test(text)) {
+      size = "1024x1024";
+      retry = true;
+    }
+    if (retry) ({ res, text } = await attempt(withFormat, size));
   }
   if (!res.ok) throw new ProviderError(friendly(res.status, text), res.status, text);
   const json = JSON.parse(text);
-  const totalTokens = Number(json.usage?.total_tokens ?? json.usage?.total ?? 0);
+  const u = json.usage || {};
+  const totalTokens = Number(
+    u.total_tokens ??
+      u.total ??
+      (Number(u.output_tokens ?? u.completion_tokens ?? 0) + Number(u.input_tokens ?? u.prompt_tokens ?? 0))
+  );
   if (Number.isFinite(totalTokens) && totalTokens > 0) opts.onUsage?.(totalTokens);
   const b64 = json.data?.[0]?.b64_json || json.b64_json;
   const remote = json.data?.[0]?.url || json.url;

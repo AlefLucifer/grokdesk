@@ -309,7 +309,7 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
         const slice = allLines.slice(start - 1, end).join("\n");
         return { content: `# ${file.path} · lines ${start}-${end} of ${allLines.length}\n\n${slice}` };
       }
-      const max = Number(args.maxChars) || 24000;
+      const max = Number(args.maxChars) || 12000;
       return { content: `# ${file.path}\n\n${file.content.slice(0, max)}${file.content.length > max ? `\n…[truncated at ${max} chars — request a line range]` : ""}` };
     }
     case "write_file": {
@@ -349,8 +349,9 @@ export async function runTool(name: string, args: Record<string, unknown>, ctx: 
       try {
         const generated = await generateImageReliable(ctx.sid, {
           prompt,
-          size: aspect === "landscape" ? "1536x1024" : aspect === "portrait" ? "1024x1536" : "1024x1024",
-          timeoutMs: 80_000,
+          size: aspect === "landscape" ? "1280x720" : aspect === "portrait" ? "720x1280" : "1024x1024",
+          timeoutMs: 75_000,
+          totalTimeoutMs: 150_000,
         });
         if (!generated.dataUrl.startsWith("data:image/")) {
           return {

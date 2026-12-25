@@ -156,11 +156,11 @@ OAuth-only services (e.g. Google Workspace) are intentionally not faked — use 
 
 ## Skills
 
-Skills are instruction packs injected into the system prompt (12k-token budget). User-installed repos outrank built-ins, the best skill from **each** installed repo is packed first so one long README cannot crowd out the rest, and each instruction file is clipped to 8k characters. The Skills header shows how many enabled skills were actually injected and flags ones that did not fit.
+Skills are instruction packs injected into the system prompt (3.5k-token budget, max 3 skills). User-installed repos outrank built-ins, the best skill from **each** installed repo is packed first so one long README cannot crowd out the rest, and each instruction file is clipped to 6k characters. The Skills header shows how many enabled skills were actually injected and flags ones that did not fit.
 
 Built-in: **Arena-grade Web Design**, **Tailwind v4 Craft**, **Video by Code**, **Generative Image Art**, **Direct Mode · Low-Friction Answers**, **Agent Operating Discipline**, **Token Economy**, **React/Next Architecture**, **Connector Playbook**, **Conversion Copy & SEO**, **MCP Server Builder**, **Data Visualization**, **Context Economy Pro**, **APK App Factory**, **APK Game Studio**, **Deep Research Operator**.
 
-- Toggle per skill — the header shows the injected token cost, the 12k budget, and per-skill `in prompt` / `over budget` badges.
+- Toggle per skill — the header shows the injected token cost, the 3.5k budget, and per-skill `in prompt` / `over budget` badges.
 - **Install from GitHub**: repo or `SKILL.md` URL. Parses Agent Skills frontmatter; installs up to 8 skill files; falls back to the README as a repo playbook.
 - **Discover**: real GitHub code search for `filename:SKILL.md`, enriched with stars, one-click install.
 - **Starter pack**: installs Anthropic's skills, curated community packs, the MCP servers playbook and UX/UI design systems in one call (~20s; up to 8 `SKILL.md` files per repo).
@@ -246,12 +246,15 @@ components/                shell, palette, composer, messages, artifacts, UI
 ## Token economy
 
 1. **System prefix stability** — static rules first, dynamic workspace/memory last.
-2. **Compaction** — oversized tool outputs are pruned to head/tail; oldest turns drop while keeping the task anchor; a visible notice reports tokens saved.
-3. **Skill budget** — enabled skills are packed up to 12k tokens: installed repos first, one lead skill per repo, then built-ins; skipped skills are reported in the UI.
-4. **No re-paste** — artifacts go to the workspace; the agent references paths.
-5. **Usage ledger** — `/api/usage` + Settings show prompt/completion/saved tokens per request, and per-key used/remaining counters with provider-reported quota when the gateway sends rate-limit headers.
-6. **Memory** — explicit durable facts are captured server-side (no tool call required) and the newest 20 are injected into every future prompt; manage them in Settings → Long-term memory.
-7. **Routing** — switch to a smaller model per thread; automations default to a cheaper model.
+2. **Compaction** — history is capped at 24k tokens by default (adjustable in Settings), oversized tool outputs are pruned to head/tail, oldest turns drop while keeping the task anchor, and a visible notice reports tokens saved. Attachments older than the last three prompt-bearing turns are replaced by a one-line note instead of being re-sent as base64.
+3. **Skill budget** — at most 3 relevant skills are packed into 3.5k tokens (installed repos first, one lead skill per repo, relevance-boosted by the current message); skipped skills are reported in the UI.
+4. **Per-reply ceiling** — the agent loop stops after 4 tool steps or when the reply reaches 60k prompt+completion tokens (both adjustable in Settings). Agent mode re-sends the whole context on every tool step, so Chat mode is the cheap path for plain conversation.
+5. **No re-paste** — artifacts go to the workspace; the agent references paths.
+6. **Usage ledger** — `/api/usage` + Settings show prompt/completion/saved tokens per request, and per-key used/remaining counters with provider-reported quota when the gateway sends rate-limit headers.
+7. **Memory** — explicit durable facts are captured server-side (no tool call required) and the newest 12 are injected into every future prompt; manage them in Settings → Long-term memory.
+8. **Routing** — switch to a smaller model per thread; automations default to a cheaper model.
+
+**Image cost:** image models bill by output pixels, not by prompt size. Some gateways report a large render as ~200k “tokens” in their usage meter. Darli now renders at ~1 megapixel (1024×1024, or 1280×720 / 720×1280 for aspect), shows the provider-reported tokens on the message, and **never retries a render after a timeout or 5xx** — those may already be billed, so a blind retry would pay twice. Only definitive pre-render failures (401/402/403/429, 400/404/422) are retried. A failed prompt or exhausted keys still surface an error without saving a placeholder.
 
 ---
 

@@ -12,6 +12,8 @@ interface PrefsState {
   mode: Mode;
   temperature: number;
   maxTokens: number;
+  contextBudget: number;
+  turnTokenBudget: number;
   autoSpeak: boolean;
   compact: boolean;
   sidebarCollapsed: boolean;
@@ -29,6 +31,8 @@ export const usePrefs = create<PrefsState>()(
       mode: "agent",
       temperature: 0.7,
       maxTokens: 4096,
+      contextBudget: 24000,
+      turnTokenBudget: 60000,
       autoSpeak: false,
       compact: true,
       sidebarCollapsed: false,

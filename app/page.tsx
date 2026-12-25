@@ -39,7 +39,7 @@ import { Logo } from "@/components/brand";
 export default function ChatPage() {
   const { t, locale } = useI18n();
   const toast = useToast();
-  const { providerId, model, agentMode, mode: storedMode, temperature, maxTokens, autoSpeak, customSystem, set } = usePrefs();
+  const { providerId, model, agentMode, mode: storedMode, temperature, maxTokens, autoSpeak, customSystem, compact, contextBudget, turnTokenBudget, set } = usePrefs();
   const mode: Mode = storedMode ?? (agentMode ? "agent" : "chat");
   const router = useRouter();
   const [panelOpen, setPanelOpen] = useState(false);
@@ -140,6 +140,9 @@ export default function ChatPage() {
             mode: opts.mode,
             temperature,
             maxTokens,
+            contextBudget,
+            turnTokenBudget,
+            compact,
             system: customSystem || undefined,
             messages: history
               .filter((m) => m.role === "user" || m.role === "assistant")
@@ -230,7 +233,7 @@ export default function ChatPage() {
         void finish;
       }
     },
-    [addMessage, autoSpeak, customSystem, locale, maxTokens, set, temperature, toast]
+    [addMessage, autoSpeak, compact, contextBudget, customSystem, locale, maxTokens, set, temperature, toast, turnTokenBudget]
   );
 
   const send = async (attachmentsPayload: Attachment[], textOverride?: string) => {

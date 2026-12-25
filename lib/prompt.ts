@@ -2,8 +2,12 @@ import "server-only";
 import type { Connector, MemoryItem, Mode, Skill, WorkspaceFile } from "@/lib/types";
 import { estimateTokens } from "@/lib/tokens";
 
-const SKILL_BUDGET = 12_000;
-const SKILL_CHAR_CAP = 8_000;
+// Prompt size is billed on every model call, and agent mode re-sends the whole
+// prompt once per tool step. Keep the always-on prefix small; skills still get
+// enough room to shape tone and workflow.
+const SKILL_BUDGET = 3_500;
+const SKILL_CHAR_CAP = 6_000;
+const MAX_SKILLS = 3;
 const STYLE_RE = /style|persona|tone|voice|writing|character|roleplay|conversation|chat|persian|farsi|design|brand|ux|ui|copy/i;
 
 /**
@@ -11,13 +15,21 @@ const STYLE_RE = /style|persona|tone|voice|writing|character|roleplay|conversati
  * ordering the token budget filled up with defaults and imported style packs
  * never reached the model — which looked like "install did nothing".
  */
-export function selectSkillsForPrompt(skills: Skill[], budget = SKILL_BUDGET) {
+export function selectSkillsForPrompt(skills: Skill[], budget = SKILL_BUDGET, query = "") {
+  const words = [...new Set((query.toLowerCase().match(/[a-z0-9\u0600-\u06ff]{3,}/g) || []))].slice(0, 40);
+  const relevance = (s: Skill) => {
+    if (!words.length) return 0;
+    const hay = `${s.name} ${s.category} ${s.tags.join(" ")} ${s.description}`.toLowerCase();
+    let hits = 0;
+    for (const w of words) if (hay.includes(w)) hits++;
+    return Math.min(240, hits * 40);
+  };
   const score = (s: Skill) => {
     let n = 0;
     if (!s.builtin) n += 1000;
     if (STYLE_RE.test(`${s.category} ${s.name} ${s.tags.join(" ")}`)) n += 300;
     if (!s.builtin) n += Math.min(200, Math.floor((s.installedAt || 0) / 1e10));
-    return n;
+    return n + relevance(s);
   };
   const repoOf = (s: Skill) => {
     if (s.builtin) return "built-in";
@@ -45,6 +57,10 @@ export function selectSkillsForPrompt(skills: Skill[], budget = SKILL_BUDGET) {
   const chosen: { skill: Skill; instructions: string; tokens: number }[] = [];
   const skipped: Skill[] = [];
   for (const skill of ordered) {
+    if (chosen.length >= MAX_SKILLS) {
+      skipped.push(skill);
+      continue;
+    }
     const instructions = skill.instructions.slice(0, SKILL_CHAR_CAP).trim();
     const cost = estimateTokens(instructions);
     if (!instructions || cost > left) {
@@ -69,6 +85,8 @@ export function basePrompt(opts: {
   memories: MemoryItem[];
   connectors: Connector[];
   extra?: string;
+  /** Latest user message, used to pick the most relevant installed skills. */
+  query?: string;
 }) {
   const date = new Date().toISOString().slice(0, 10);
   const lines: string[] = [
@@ -153,7 +171,8 @@ export function basePrompt(opts: {
       ``,
       `## ${mode === "agent" ? "Agent mode" : "Tool use"}`,
       `You have tools: workspace files, a JS sandbox, image/video generation, URL fetch, memory, and live connectors.`,
-      `- For multi-step work call \`update_plan\` first, then execute.`,
+      `- Every tool step re-sends this whole prompt and costs tokens. For a question you can answer directly, do not call a tool.`,
+      `- Only for work that truly needs 3+ dependent actions, call \`update_plan\` first, then execute.`,
       `- Batch independent reads. Write complete files. Read before you edit.`,
       `- Verify: read back written files, run generated JS, confirm connector writes returned ids/urls.`,
       `- If a tool fails twice, change approach or report the blocker — never loop.`,
@@ -181,7 +200,7 @@ export function basePrompt(opts: {
   }
 
   if (opts.files.length) {
-    const shown = opts.files.slice(0, 60);
+    const shown = opts.files.slice(0, 24);
     lines.push(
       ``,
       `## Workspace files (${opts.files.length})`,
@@ -197,12 +216,12 @@ export function basePrompt(opts: {
       ``,
       `## Durable memory`,
       `These facts persist across chats. Honour them without being reminded.`,
-      ...opts.memories.slice(0, 20).map((m) => `- ${m.text}`)
+      ...opts.memories.slice(0, 12).map((m) => `- ${m.text}`)
     );
   }
 
   if (opts.skills.length) {
-    const { chosen } = selectSkillsForPrompt(opts.skills);
+    const { chosen } = selectSkillsForPrompt(opts.skills, SKILL_BUDGET, opts.query);
     if (chosen.length) {
       lines.push(
         ``,

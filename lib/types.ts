@@ -268,4 +268,10 @@ export interface ChatRequest {
   mode?: Mode;
   skillIds?: string[];
   threadId?: string;
+  /** History budget in tokens before old turns are compacted away. */
+  contextBudget?: number;
+  /** Hard ceiling for prompt+completion tokens across all steps of one reply. */
+  turnTokenBudget?: number;
+  /** Set false to disable context compaction entirely (costs more). */
+  compact?: boolean;
 }

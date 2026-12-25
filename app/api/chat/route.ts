@@ -48,13 +48,23 @@ function rateLimited(sid: string) {
 }
 
 function wireFromHistory(messages: ChatRequest["messages"]): WireMessage[] {
-  return messages.map((m) => {
+  // Attachments are re-sent (and re-billed) on every model call, and image
+  // base64 is especially expensive. Keep the last three prompt-bearing turns
+  // intact; older attachments become a one-line note.
+  const userIndexes = messages.map((m, i) => (m.role === "user" ? i : -1)).filter((i) => i >= 0);
+  const keepAttachments = new Set(userIndexes.slice(-3));
+  return messages.map((m, index) => {
     if (m.role === "user" && m.attachments?.length) {
-      const images = m.attachments.filter((a) => a.dataUrl && a.mime.startsWith("image/"));
+      const keep = keepAttachments.has(index);
+      const images = keep ? m.attachments.filter((a) => a.dataUrl && a.mime.startsWith("image/")) : [];
       const parts: Array<Record<string, unknown>> = [];
       if (m.content?.trim()) parts.push({ type: "text", text: m.content });
       for (const a of m.attachments) {
-        if (a.text) parts.push({ type: "text", text: `--- ${a.name} ---\n${a.text}` });
+        if (!keep) {
+          parts.push({ type: "text", text: `[earlier attachment "${a.name}" omitted from history to save tokens]` });
+        } else if (a.text) {
+          parts.push({ type: "text", text: `--- ${a.name} ---\n${a.text}` });
+        }
       }
       for (const img of images) {
         parts.push({ type: "image_url", image_url: { url: img.dataUrl, detail: "auto" } });
@@ -134,18 +144,24 @@ function imageReplyStream(opts: {
       send({ type: "tool_start", call, step: 1 });
 
       const aspect = imageAspect(opts.prompt);
-      const size = aspect === "landscape" ? "1536x1024" : aspect === "portrait" ? "1024x1536" : "1024x1024";
+      // Keep every render near one megapixel. Image APIs bill by output pixels
+      // (some gateways report ~200k "tokens" for a large render), so 1.5MP
+      // defaults were quietly 50% more expensive for no visible gain.
+      const size = aspect === "landscape" ? "1280x720" : aspect === "portrait" ? "720x1280" : "1024x1024";
       let saved;
       let attempts = 0;
+      let billedTokens = 0;
       try {
         const generated = await generateImageReliable(opts.sid, {
           providerId: opts.provider.id,
           model: opts.model,
           prompt: opts.prompt,
           size,
-          timeoutMs: 80_000,
+          timeoutMs: 75_000,
+          totalTimeoutMs: 150_000,
         });
         attempts = generated.attempts;
+        billedTokens = generated.tokens || 0;
         const result = {
           code: generated.dataUrl.startsWith("data:image/") ? generated.dataUrl : "",
           url: generated.remoteUrl,
@@ -219,10 +235,20 @@ function imageReplyStream(opts: {
         : opts.persian
           ? `ساخت تصویر ناموفق بود: ${saved.note || "خطای نامشخص"}`
           : `Image generation failed: ${saved.note || "unknown error"}`;
-      const text = remoteImage ? `${baseText}\n\n![generated image](${remoteImage})` : baseText;
+      const billed =
+        billedTokens > 0
+          ? opts.persian
+            ? `\n\nمصرف گزارش‌شدهٔ provider: حدود ${billedTokens.toLocaleString("en-US")} توکن برای همین رندر.`
+            : `\n\nProvider-reported usage: ~${billedTokens.toLocaleString("en-US")} tokens for this render.`
+          : "";
+      const text = `${remoteImage ? `${baseText}\n\n![generated image](${remoteImage})` : baseText}${billed}`;
       send({ type: "text", delta: text });
       if (saved.note) send({ type: "status", message: saved.note, level: "info" });
-      const usage: Usage = { promptTokens: 0, completionTokens: 0, totalTokens: 0 };
+      const usage: Usage = {
+        promptTokens: 0,
+        completionTokens: billedTokens,
+        totalTokens: billedTokens,
+      };
       send({ type: "usage", usage });
       send({ type: "done", finish: "stop", steps: 1, usage });
       finish();
@@ -311,6 +337,7 @@ export async function POST(req: NextRequest) {
     memories,
     connectors,
     extra: body.system,
+    query: lastUserPrompt,
   });
 
   let schemas: ToolSchema[] = [];
@@ -326,10 +353,18 @@ export async function POST(req: NextRequest) {
 
   const win = contextWindow(model);
   const reserve = Math.min(8000, Math.max(2000, body.maxTokens || 4000));
-  const compacted = compactMessages(
-    body.messages.map((m) => ({ role: m.role, content: m.content, attachments: m.attachments })),
-    { budget: Math.min(win, 200_000), reserve }
-  );
+  // 200k was effectively "never compact" and made every agent step re-bill a
+  // giant history. 24k keeps a normal thread intact while capping the cost of
+  // each model call; users who need a long context can raise it in Settings.
+  const contextBudget = Math.min(win, Math.max(8_000, Math.round(body.contextBudget || 24_000)));
+  const turnTokenBudget = Math.min(400_000, Math.max(8_000, Math.round(body.turnTokenBudget || 60_000)));
+  const compacted =
+    body.compact === false
+      ? { messages: body.messages, dropped: 0, savedTokens: 0, summary: undefined }
+      : compactMessages(
+          body.messages.map((m) => ({ role: m.role, content: m.content, attachments: m.attachments })),
+          { budget: contextBudget, reserve }
+        );
   const droppedNotice = compacted.dropped > 0;
 
   const wire: WireMessage[] = [
@@ -391,11 +426,20 @@ export async function POST(req: NextRequest) {
           });
         }
 
-        const MAX_STEPS = 6;
+        const MAX_STEPS = toolsOn ? 4 : 1;
         let finishReason = "stop";
 
         while (steps < MAX_STEPS) {
           if (req.signal.aborted) throw new ProviderError("Stopped", 499);
+          if (steps > 0 && usage.totalTokens >= turnTokenBudget) {
+            finishReason = "token_budget";
+            send({
+              type: "status",
+              message: `Token budget reached (${usage.totalTokens.toLocaleString("en-US")} / ${turnTokenBudget.toLocaleString("en-US")}) — stopping this reply. Raise the cap in Settings if you need more steps.`,
+              level: "warn",
+            });
+            break;
+          }
           steps++;
           let assistantText = "";
           let reasoningText = "";
@@ -498,6 +542,8 @@ export async function POST(req: NextRequest) {
             continue;
           }
 
+          usage.totalTokens = usage.promptTokens + usage.completionTokens;
+
           if (!toolCalls.length || !toolsOn) {
             finishReason = finish || "stop";
             totalText = assistantText;
@@ -558,7 +604,7 @@ export async function POST(req: NextRequest) {
               role: "tool",
               tool_call_id: call.id,
               name: call.name,
-              content: truncate(outcome.content, 14000),
+              content: truncate(outcome.content, 8000),
             });
           }
 
