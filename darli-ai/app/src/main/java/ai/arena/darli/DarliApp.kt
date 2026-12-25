@@ -12,7 +12,7 @@ class DarliApp : Application() {
         Thread.setDefaultUncaughtExceptionHandler { t, e ->
             val sw = java.io.StringWriter()
             e.printStackTrace(java.io.PrintWriter(sw))
-            val trace = "thread=${t.name}\n$sw\n\n${android.os.Build.FINGERPRINT}\nDarli Ai 0.1.1"
+            val trace = "thread=${t.name}\n$sw\n\n${android.os.Build.FINGERPRINT}\nDarli Ai 0.1.2"
             try { java.io.File(filesDir, "last_crash.txt").writeText(trace) } catch (_: Throwable) {}
             try {
                 val i = Intent(this, CrashActivity::class.java)

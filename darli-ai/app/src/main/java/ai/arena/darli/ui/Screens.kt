@@ -630,7 +630,7 @@ object Screens {
             body.addView(C.vspace(c, 8))
             body.addView(C.listRow(c, "🔌", "کانکتورها", "GitHub · Notion · Linear · Supabase · Vercel · Figma"))
             body.addView(C.vspace(c, 8))
-            body.addView(C.listRow(c, "ℹ️", "دربارهٔ Darli Ai", "نسخهٔ ۰.۱.۱"))
+            body.addView(C.listRow(c, "ℹ️", "دربارهٔ Darli Ai", "نسخهٔ ۰.۱.۲"))
         }
 
         buildRows()

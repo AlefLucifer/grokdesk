@@ -7,8 +7,8 @@ ROOT="$(cd "$(dirname "$0")" && pwd)"
 REPO="$(dirname "$ROOT")"
 TC="$REPO/toolchain"
 OUT="$ROOT/build"
-VER_NAME="0.1.1"
-VER_CODE=2
+VER_NAME="0.1.2"
+VER_CODE=3
 APK_NAME="DarliAi-${VER_NAME}.apk"
 
 # ---- java (jdk4py runtime; symlink kept inside toolchain/) ----

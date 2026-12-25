@@ -30,6 +30,12 @@ class MainActivity : Activity() {
     private val tabGlyphs = listOf("💬", "</>", "✦", "▤", "⚙")
     private val navGlyphs = ArrayList<TextView>()
     private val navLabels = ArrayList<TextView>()
+    private lateinit var modelChip: TextView
+
+    private fun modelChipText(): String {
+        val m = ai.arena.darli.data.Prefs.model(this)
+        return if (m.isEmpty()) "انتخاب مدل ▾" else m + " ▾"
+    }
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
@@ -44,7 +50,7 @@ class MainActivity : Activity() {
     private fun fatalView(t: Throwable): View {
         val sw = java.io.StringWriter()
         t.printStackTrace(java.io.PrintWriter(sw))
-        val trace = "$sw\n\n${android.os.Build.FINGERPRINT}\nDarli Ai 0.1.1"
+        val trace = "$sw\n\n${android.os.Build.FINGERPRINT}\nDarli Ai 0.1.2"
         val root = LinearLayout(this).apply {
             orientation = LinearLayout.VERTICAL
             setBackgroundColor(T.BG)
@@ -65,7 +71,7 @@ class MainActivity : Activity() {
         root.addView(C.primaryBtn(this, "📋  کپی خطا").apply {
             setOnClickListener {
                 val cm = getSystemService(CLIPBOARD_SERVICE) as android.content.ClipboardManager
-                cm.setPrimaryClip(android.content.ClipData.newPlainText("nova-crash", trace))
+                cm.setPrimaryClip(android.content.ClipData.newPlainText("darli-crash", trace))
                 android.widget.Toast.makeText(this@MainActivity, "کپی شد ✓", android.widget.Toast.LENGTH_SHORT).show()
             }
         })
@@ -91,10 +97,12 @@ class MainActivity : Activity() {
         root.addView(main)
 
         // ── drawer ──
+        // IMPORTANT: setOnClickListener forces isClickable=true, so an alpha=0 scrim would
+        // swallow every touch screen-wide. Gate hit-testing with visibility=GONE instead.
         scrim = View(this).apply {
             setBackgroundColor(Color.BLACK)
             alpha = 0f
-            isClickable = false
+            visibility = View.GONE
             setOnClickListener { closeDrawer() }
         }
         root.addView(scrim, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
@@ -124,13 +132,15 @@ class MainActivity : Activity() {
             addView(C.vspace(this@MainActivity, 0).apply { layoutParams = LinearLayout.LayoutParams(T.dp(this@MainActivity, 8), 1) })
             addView(T.tv(this@MainActivity, "Darli Ai", 17f, T.TEXT, bold = true))
             addView(C.spacer(this@MainActivity, 0), LinearLayout.LayoutParams(0, 1, 1f))
-            addView(T.tv(this@MainActivity, "GPT-6 Luna  ▾", 12f, T.TEXT).apply {
+            modelChip = T.tv(this@MainActivity, modelChipText(), 12f, T.TEXT).apply {
                 background = T.rounded(this@MainActivity, T.USER_BUBBLE, 100, 1, T.BORDER)
                 typeface = Typeface.create("sans-serif-medium", Typeface.NORMAL)
                 val p = T.dp(this@MainActivity, 12)
                 setPadding(p, T.dp(this@MainActivity, 6), p, T.dp(this@MainActivity, 6))
                 includeFontPadding = false
-            })
+                setOnClickListener { switchTab(4) }
+            }
+            addView(modelChip)
         }
 
     // ───────────────── bottom nav ─────────────────
@@ -174,6 +184,7 @@ class MainActivity : Activity() {
         }
         screenHost.removeAllViews()
         screenHost.addView(screen, FrameLayout.LayoutParams(FrameLayout.LayoutParams.MATCH_PARENT, FrameLayout.LayoutParams.MATCH_PARENT))
+        if (::modelChip.isInitialized) modelChip.text = modelChipText()
         for (j in navGlyphs.indices) {
             val color = if (j == i) T.ACCENT else T.TEXT3
             navGlyphs[j].setTextColor(color)
@@ -209,17 +220,18 @@ class MainActivity : Activity() {
             addView(View(this@MainActivity).apply { setBackgroundColor(T.BORDER) },
                 LinearLayout.LayoutParams(LinearLayout.LayoutParams.MATCH_PARENT, T.dp(this@MainActivity, 1)))
 
+            // dest >= 0: switch to that tab; dest = -1: honest "coming in Fx" toast
             val items = listOf(
-                "💬" to "چت‌های من",
-                "📂" to "ورک‌اسپیس",
-                "🖼" to "ساخت عکس",
-                "🎬" to "ساخت ویدیو",
-                "📄" to "فایل‌ها",
-                "🔌" to "کانکتورها",
-                "🧩" to "اسکیل‌ها",
-                "⚙" to "تنظیمات"
+                Triple("💬", "چت‌های من", 0),
+                Triple("📂", "ورک‌اسپیس", -1),
+                Triple("🖼", "ساخت عکس", 3),
+                Triple("🎬", "ساخت ویدیو", 3),
+                Triple("📄", "فایل‌ها", -1),
+                Triple("🔌", "کانکتورها", -1),
+                Triple("🧩", "اسکیل‌ها", -1),
+                Triple("⚙", "تنظیمات", 4)
             )
-            for ((g, t) in items) {
+            for ((g, t, dest) in items) {
                 addView(C.row(this@MainActivity).apply {
                     val p = T.dp(this@MainActivity, 16)
                     setPadding(p, T.dp(this@MainActivity, 13), p, T.dp(this@MainActivity, 13))
@@ -227,12 +239,23 @@ class MainActivity : Activity() {
                     addView(T.tv(this@MainActivity, t, 14f, T.TEXT))
                     addView(C.spacer(this@MainActivity, 0), LinearLayout.LayoutParams(0, 1, 1f))
                     addView(T.tv(this@MainActivity, "›", 16f, T.TEXT3))
-                    setOnClickListener { closeDrawer() }
+                    setOnClickListener {
+                        if (dest >= 0) {
+                            switchTab(dest)
+                        } else {
+                            closeDrawer()
+                            android.widget.Toast.makeText(
+                                this@MainActivity,
+                                "«" + t + "» در فاز بعدی فعال می‌شود",
+                                android.widget.Toast.LENGTH_SHORT
+                            ).show()
+                        }
+                    }
                 })
             }
 
             addView(C.spacer(this@MainActivity, 0), LinearLayout.LayoutParams(1, 1, 1f))
-            addView(T.tv(this@MainActivity, "Darli Ai  v0.1.1 — ساخته‌شده با اسکیل‌های حرفه‌ای", 10.5f, T.TEXT3).apply {
+            addView(T.tv(this@MainActivity, "Darli Ai  v0.1.2 — ساخته‌شده با اسکیل‌های حرفه‌ای", 10.5f, T.TEXT3).apply {
                 gravity = Gravity.CENTER
                 val p = T.dp(this@MainActivity, 16)
                 setPadding(p, T.dp(this@MainActivity, 14), p, T.dp(this@MainActivity, 24))
@@ -242,7 +265,7 @@ class MainActivity : Activity() {
     private fun openDrawer() {
         if (drawerOpen) return
         drawerOpen = true
-        scrim.isClickable = true
+        scrim.visibility = View.VISIBLE
         ObjectAnimator.ofFloat(panel, "translationX", 0f).setDuration(220).start()
         ObjectAnimator.ofFloat(scrim, "alpha", 0f, 0.55f).setDuration(220).start()
     }
@@ -250,9 +273,14 @@ class MainActivity : Activity() {
     private fun closeDrawer() {
         if (!drawerOpen) return
         drawerOpen = false
-        scrim.isClickable = false
         ObjectAnimator.ofFloat(panel, "translationX", hiddenX).setDuration(200).start()
-        ObjectAnimator.ofFloat(scrim, "alpha", 0f).setDuration(200).start()
+        val fade = ObjectAnimator.ofFloat(scrim, "alpha", 0f).setDuration(200)
+        fade.addListener(object : android.animation.AnimatorListenerAdapter() {
+            override fun onAnimationEnd(animation: android.animation.Animator) {
+                if (!drawerOpen) scrim.visibility = View.GONE
+            }
+        })
+        fade.start()
     }
 
     @Deprecated("Deprecated in Java")
