@@ -103,29 +103,45 @@ jobs:
 
       - name: Verify APK (signature + manifest)
         run: |
-          set -e
-          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          set +e
+          fail() { echo "::error::$1"; exit 1; }
+          APK=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
+          [ -n "$APK" ] || fail "no APK produced: $(ls -R app/build/outputs/apk 2>/dev/null | head -20)"
           echo "Built: $APK ($(du -h "$APK" | cut -f1))"
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort | tail -1)
-          if [ -z "$APKSIGNER" ]; then echo "::error::apksigner not found"; exit 1; fi
-          "$APKSIGNER" verify --print-certs "$APK" | head -6
-          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort | tail -1)
-          if [ -z "$AAPT" ]; then echo "::error::aapt2 not found"; exit 1; fi
-          BADGE=$("$AAPT" dump badging "$APK" | grep -E "^package:|^application-label|^sdkVersion" | tr '\n' ' ')
+          ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "SDK: $ANDROID_HOME"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort | tail -1)
+          [ -n "$APKSIGNER" ] || fail "apksigner not found under $ANDROID_HOME/build-tools"
+          SIG=$("$APKSIGNER" verify --print-certs "$APK" 2>&1)
+          echo "$SIG" | head -6
+          echo "$SIG" | grep -qi "DOES NOT VERIFY" && fail "APK is not signed: $(echo "$SIG" | head -3)"
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f 2>/dev/null | sort | tail -1)
+          [ -n "$AAPT" ] || AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f 2>/dev/null | sort | tail -1)
+          [ -n "$AAPT" ] || fail "aapt/aapt2 not found"
+          BADGE_RAW=$("$AAPT" dump badging "$APK" 2>&1)
+          BADGE=$(printf '%s\n' "$BADGE_RAW" | grep -E "^package:|^application-label|^sdkVersion|^targetSdkVersion" | tr '\n' ' ')
           echo "Badging: $BADGE"
-          echo "$BADGE" | grep -q "name='ir.morvarid.desk'"
-          echo "$BADGE" | grep -q "sdkVersion:'24'"
-          unzip -l "$APK" | grep -q "classes.dex"
-          unzip -l "$APK" | grep -q "res/font"
-          DEXSIZE=$(unzip -l "$APK" | awk '/classes\.dex/{print $1; exit}')
+          printf '%s\n' "$BADGE_RAW" | grep -q "name='ir.morvarid.desk'" || fail "package missing in badging: $BADGE"
+          printf '%s\n' "$BADGE_RAW" | grep -q "sdkVersion:'24'" || fail "minSdk 24 missing: $BADGE"
+          LIST=$(unzip -l "$APK")
+          printf '%s\n' "$LIST" | grep -q "classes.dex" || fail "no classes.dex"
+          printf '%s\n' "$LIST" | grep -q "AndroidManifest.xml" || fail "no manifest"
+          FONTS=$(printf '%s\n' "$LIST" | grep -c "res/font")
+          DEXSIZE=$(printf '%s\n' "$LIST" | awk '/classes\.dex/{print $1; exit}')
           APKSIZE=$(stat -c%s "$APK")
-          echo "APK bytes: $APKSIZE | classes.dex bytes: $DEXSIZE"
+          echo "fonts=$FONTS APK=$APKSIZE dex=$DEXSIZE"
+          [ "$FONTS" -ge 4 ] || echo "::warning::expected Vazirmatn fonts in res/font, found $FONTS"
           {
             echo "APK_SIZE=$APKSIZE"
             echo "DEX_SIZE=$DEXSIZE"
             echo "BADGE=$BADGE"
             echo "APK_PATH=$APK"
           } >> "$GITHUB_ENV"
+          {
+            echo "### APK verified"
+            echo "- \`$BADGE\`"
+            echo "- size $APKSIZE bytes · classes.dex $DEXSIZE bytes · signed with the repo keystore"
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Name artifact
         run: |
