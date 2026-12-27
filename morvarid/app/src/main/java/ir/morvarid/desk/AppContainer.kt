@@ -1,6 +1,9 @@
 package ir.morvarid.desk
 
 import android.content.Context
+import ir.morvarid.desk.ai.AiGateway
+import ir.morvarid.desk.ai.SecureKeys
+import ir.morvarid.desk.ai.AiStore
 import ir.morvarid.desk.analytics.PriceEngine
 import ir.morvarid.desk.cloud.CloudSync
 import ir.morvarid.desk.data.db.AppDatabase
@@ -39,6 +42,11 @@ class AppContainer(val context: Context) {
     val scrapeEngine: ScrapeEngine by lazy {
         ScrapeEngine(context, settings, areaRepository, listingRepository, notifier)
     }
+
+    /** The assistant's three building blocks; the agent itself lives in the ViewModel. */
+    val aiGateway: AiGateway by lazy { AiGateway() }
+    val aiStore: AiStore by lazy { AiStore(context) }
+    val secureKeys: SecureKeys by lazy { SecureKeys(context) }
 
     val cloudSync: CloudSync by lazy {
         CloudSync(context, syncStore, areaRepository, listingRepository, crmRepository)

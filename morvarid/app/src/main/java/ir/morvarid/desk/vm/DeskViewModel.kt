@@ -6,6 +6,13 @@ import androidx.lifecycle.viewModelScope
 import ir.morvarid.desk.MorvaridApp
 import ir.morvarid.desk.analytics.AreaStats
 import ir.morvarid.desk.analytics.FairResult
+import ir.morvarid.desk.ai.AiConfig
+import ir.morvarid.desk.ai.AiModel
+import ir.morvarid.desk.ai.AiUsage
+import ir.morvarid.desk.ai.AgentActivity
+import ir.morvarid.desk.ai.ChatMessage
+import ir.morvarid.desk.ai.MorvaridAgent
+import ir.morvarid.desk.ai.SkillSet
 import ir.morvarid.desk.analytics.PriceEngine
 import ir.morvarid.desk.analytics.isOpportunity
 import ir.morvarid.desk.core.TextNorm
@@ -83,6 +90,7 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
     val areaStats: StateFlow<Map<Long, AreaStats>> = _areaStats
 
     init {
+        observeAi()
         viewModelScope.launch {
             Seeder.seedIfNeeded(container)
             container.settings.flow.collect { s ->
@@ -479,4 +487,125 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
     fun consumeToast() {
         _toast.value = null
     }
+
+    // ---- AI core -----------------------------------------------------------
+
+    /** A navigation request coming from the assistant, consumed by the app shell. */
+    data class NavCommand(val route: String, val areaId: Long?)
+
+    private val _aiConfig = MutableStateFlow(AiConfig())
+    val aiConfig: StateFlow<AiConfig> = _aiConfig
+
+    private val _aiUsage = MutableStateFlow(AiUsage())
+    val aiUsage: StateFlow<AiUsage> = _aiUsage
+
+    private val _navCommand = MutableStateFlow<NavCommand?>(null)
+    val navCommand: StateFlow<NavCommand?> = _navCommand
+
+    private val aiSkills: SkillSet by lazy {
+        SkillSet(
+            areas = container.areaRepository,
+            listings = container.listingRepository,
+            crm = container.crmRepository,
+            currentRows = { filteredRows() },
+            allRows = { rows() },
+            stats = { _areaStats.value },
+            areaList = { areas.value },
+            applyFilter = { _filter.value = it },
+            openScreen = { route, areaId -> _navCommand.value = NavCommand(route, areaId) },
+            addRule = { name, project, locality, keywords, onlyReady, color, active ->
+                addArea(name, keywords, color, project, locality, onlyReady, active)
+            },
+            editRule = { area, name, project, locality, keywords, onlyReady, color, active ->
+                updateArea(area, name, project, locality, keywords, onlyReady, color, active)
+            },
+            removeRule = { deleteArea(it) },
+            setListingStatus = { id, status -> markListingStatus(id, status) },
+            saveCustomer = { customer, note, at -> saveCustomerWithFollowUp(customer, note, at) },
+            addReminder = { customerId, note, at -> addReminder(customerId, note, at) },
+            finishReminder = { completeReminder(it) },
+            runScan = { scanNow() },
+            usageNow = { _aiUsage.value },
+            configNow = { _aiConfig.value }
+        )
+    }
+
+    private val aiAgent: MorvaridAgent by lazy {
+        MorvaridAgent(
+            gateway = container.aiGateway,
+            store = container.aiStore,
+            keys = container.secureKeys,
+            skills = aiSkills,
+            scope = viewModelScope
+        )
+    }
+
+    val chatMessages: StateFlow<List<ChatMessage>> get() = aiAgent.messages
+    val agentActivity: StateFlow<AgentActivity> get() = aiAgent.activity
+    val agentStatus: StateFlow<String> get() = aiAgent.status
+    val aiModels: StateFlow<List<AiModel>> get() = aiAgent.models
+
+    fun sendChat(text: String) = aiAgent.send(text) { err -> if (err != null) _toast.value = err }
+
+    fun stopAgent() = aiAgent.stop()
+
+    fun clearChat() = viewModelScope.launch { aiAgent.clearChat() }
+
+    fun aiSaveKey(providerId: String, key: String) {
+        aiAgent.saveKey(providerId, key)
+        _toast.value = if (key.isBlank()) "کلید پاک شد" else "کلید در حافظهٔ رمزنگاری‌شدهٔ گوشی ذخیره شد"
+    }
+
+    fun aiKeyPreview(providerId: String): String = aiAgent.keyPreview(providerId)
+
+    fun aiHasKey(providerId: String): Boolean = aiAgent.hasKey(providerId)
+
+    fun aiRefreshModels(providerId: String? = null, onDone: (Int, String?) -> Unit = { _, _ -> }) =
+        aiAgent.refreshModels(providerId, onDone)
+
+    fun aiSetEnabled(on: Boolean) = viewModelScope.launch {
+        container.aiStore.setEnabled(on)
+        _toast.value = if (on) "دستیار روشن شد" else "دستیار خاموش شد"
+    }
+
+    fun aiSetProvider(id: String) = viewModelScope.launch {
+        container.aiStore.setProvider(id)
+        container.aiStore.setModel("")
+        aiAgent.refreshModels(id) { count, err ->
+            _toast.value = err ?: (count.toString() + " مدل از " + id + " خوانده شد")
+        }
+    }
+
+    fun aiSetModel(id: String) = viewModelScope.launch { container.aiStore.setModel(id) }
+
+    fun aiSetAllowWrites(on: Boolean) = viewModelScope.launch { container.aiStore.setAllowWrites(on) }
+
+    fun aiSetDailyLimit(tokens: Int) = viewModelScope.launch { container.aiStore.setDailyLimit(tokens) }
+
+    fun aiSetMaxTokens(tokens: Int) = viewModelScope.launch { container.aiStore.setMaxTokens(tokens) }
+
+    fun aiSetTemperature(value: Double) = viewModelScope.launch { container.aiStore.setTemperature(value) }
+
+    fun aiSetHistoryTurns(turns: Int) = viewModelScope.launch { container.aiStore.setHistoryTurns(turns) }
+
+    fun aiAddProvider(label: String, baseUrl: String, note: String = "") = viewModelScope.launch {
+        val p = container.aiStore.addProvider(label, baseUrl, note)
+        _toast.value = "«" + p.label + "» اضافه شد؛ کلیدش را وارد کن"
+    }
+
+    fun aiRemoveProvider(id: String) = viewModelScope.launch { container.aiStore.removeProvider(id) }
+
+    fun aiResetLedger() = viewModelScope.launch {
+        container.aiStore.resetLedger()
+        _toast.value = " شمارش مصرف توکن صفر شد"
+    }
+
+    /** Lets the shell know a command was handled. */
+    fun consumeNavCommand() { _navCommand.value = null }
+
+    private fun observeAi() {
+        viewModelScope.launch { container.aiStore.config.collect { _aiConfig.value = it } }
+        viewModelScope.launch { container.aiStore.usage.collect { _aiUsage.value = it } }
+    }
+
 }

@@ -1,8 +1,14 @@
 package ir.morvarid.desk.ui.components
 
 import androidx.compose.animation.animateContentSize
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.spring
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -19,42 +25,78 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import ir.morvarid.desk.ui.theme.LocalExtras
 import ir.morvarid.desk.ui.theme.Format
 
-/** Glassy card used across the dashboard and lists. */
+/**
+ * The glass card every block sits on: a layered fill (diagonal tint + top highlight), a
+ * hairline border, and a soft press response so the interface answers to the finger.
+ */
 @Composable
 fun GlassCard(
     modifier: Modifier = Modifier,
     onClick: (() -> Unit)? = null,
+    accent: Color? = null,
     content: @Composable () -> Unit
 ) {
     val extras = LocalExtras.current
     val shape = RoundedCornerShape(20.dp)
+    val interaction = remember { MutableInteractionSource() }
+    val pressed by interaction.collectIsPressedAsState()
+    val scale by animateFloatAsState(
+        if (pressed) 0.978f else 1f,
+        spring(dampingRatio = 0.55f, stiffness = 620f),
+        label = "card-press"
+    )
+    val edge by animateFloatAsState(if (pressed) 0.30f else 0.16f, tween(220), label = "edge")
+    val tint = accent ?: extras.teal
+
     Box(
-        modifier = modifier
+        modifier
+            .graphicsLayer {
+                scaleX = scale
+                scaleY = scale
+            }
             .clip(shape)
             .background(
                 Brush.linearGradient(
                     listOf(
-                        MaterialTheme.colorScheme.surface.copy(alpha = 0.96f),
-                        extras.card.copy(alpha = 0.75f)
+                        MaterialTheme.colorScheme.surface.copy(alpha = 0.97f),
+                        extras.card.copy(alpha = 0.80f)
                     )
                 )
             )
+            .border(0.7.dp, tint.copy(alpha = edge), shape)
             .then(
-                if (onClick != null) Modifier.clickable { onClick() } else Modifier
+                if (onClick != null) {
+                    Modifier.clickable(interactionSource = interaction, indication = null) { onClick() }
+                } else Modifier
             )
             .animateContentSize()
     ) {
+        // top sheen — the light that makes glass look like glass
+        Box(
+            Modifier
+                .align(Alignment.TopCenter)
+                .fillMaxWidth()
+                .height(34.dp)
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color.White.copy(alpha = 0.045f), Color.Transparent)
+                    )
+                )
+        )
         Box(Modifier.padding(16.dp)) { content() }
     }
 }

@@ -31,14 +31,17 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ir.morvarid.desk.ui.components.GlassCard
 import ir.morvarid.desk.ui.components.LabeledValue
+import ir.morvarid.desk.ui.components.Pill
 import ir.morvarid.desk.ui.components.SectionHeader
 import ir.morvarid.desk.ui.theme.Format
 import ir.morvarid.desk.ui.theme.LocalExtras
 import ir.morvarid.desk.vm.DeskViewModel
 
 @Composable
-fun SettingsScreen(vm: DeskViewModel) {
+fun SettingsScreen(vm: DeskViewModel, onOpenAssistant: () -> Unit = {}) {
     val settings = vm.settings.collectAsStateWithLifecycle().value
+    val aiConfig = vm.aiConfig.collectAsStateWithLifecycle().value
+    val aiUsage = vm.aiUsage.collectAsStateWithLifecycle().value
     val sync = vm.sync.collectAsStateWithLifecycle().value
     val areas = vm.areas.collectAsStateWithLifecycle().value
     val listings = vm.listings.collectAsStateWithLifecycle().value
@@ -76,6 +79,41 @@ fun SettingsScreen(vm: DeskViewModel) {
         contentPadding = PaddingValues(16.dp),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
+        item {
+            SectionHeader("دستیار هوشمند")
+        }
+        item {
+            GlassCard(onClick = onOpenAssistant, accent = extras.gold) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (aiConfig.enabled) "دستیار روشن است" else "دستیار خاموش است",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                aiConfig.provider.label +
+                                    (if (aiConfig.modelId.isBlank()) " · مدل انتخاب نشده" else " · " + aiConfig.modelId),
+                                style = MaterialTheme.typography.labelMedium,
+                                color = extras.secondaryText
+                            )
+                        }
+                        Pill(
+                            Format.count(aiUsage.today) + " توکن امروز",
+                            if (aiUsage.today > aiConfig.dailyTokenLimit) extras.rose else extras.teal
+                        )
+                    }
+                    Spacer(Modifier.height(8.dp))
+                    Text(
+                        "کلید API را وارد کن (FreeModel، AnyModel یا هر سرویس OpenAI-ساز)، " +
+                            "مدل را انتخاب کن و سقف مصرف روزانه را تعیین کن.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extras.secondaryText
+                    )
+                }
+            }
+        }
         item {
             SectionHeader("پروفایل مشاور")
         }

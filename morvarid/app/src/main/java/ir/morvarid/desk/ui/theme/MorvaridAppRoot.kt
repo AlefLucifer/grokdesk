@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Home
 import androidx.compose.material.icons.rounded.List
 import androidx.compose.material.icons.rounded.LocationOn
@@ -43,9 +44,12 @@ import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
+import ir.morvarid.desk.ui.components.AuroraBackground
 import ir.morvarid.desk.ui.components.MorvaridNavBar
 import ir.morvarid.desk.ui.components.NavTab
 import ir.morvarid.desk.ui.screens.AreasScreen
+import ir.morvarid.desk.ui.screens.AiSetupScreen
+import ir.morvarid.desk.ui.screens.AssistantScreen
 import ir.morvarid.desk.ui.screens.CrmScreen
 import ir.morvarid.desk.ui.screens.DashboardScreen
 import ir.morvarid.desk.ui.screens.ListingDetailScreen
@@ -70,6 +74,7 @@ private data class TabSpec(
 private val Tabs = listOf(
     TabSpec("dash", "خانه", "dash", Icons.Rounded.Home),
     TabSpec("files", "فایل‌ها", "files", Icons.Rounded.List),
+    TabSpec("assistant", "دستیار", "assistant", Icons.Rounded.AutoAwesome),
     TabSpec("areas", "پروژه‌ها", "areas", Icons.Rounded.LocationOn),
     TabSpec("crm", "مشتریان", "crm", Icons.Rounded.Person),
     TabSpec("follow", "پیگیری", "reminders", Icons.Rounded.Notifications)
@@ -104,15 +109,19 @@ private fun AppShell(vm: DeskViewModel) {
 
 
         currentRoute.startsWith("files") -> "files"
+        currentRoute.startsWith("assistant") || currentRoute == "ai" -> "assistant"
         currentRoute.startsWith("areas") -> "areas"
         currentRoute.startsWith("crm") -> "crm"
         else -> "follow"
     }
 
     val areaArg = backStack?.arguments?.getLong("areaId")
-    val isDetail = currentRoute.startsWith("listing") || currentRoute.startsWith("settings")
+    val isDetail = currentRoute.startsWith("listing") || currentRoute.startsWith("settings") ||
+        currentRoute == "ai"
 
     val headerTitle = when {
+        currentRoute == "assistant" -> "دستیار دفتر"
+        currentRoute == "ai" -> "تنظیمات دستیار"
         currentRoute.startsWith("listing") -> "فایل"
         currentRoute.startsWith("settings") -> "تنظیمات"
         areaArg != null -> areas.firstOrNull { it.id == areaArg }?.name ?: "فایل‌های پروژه"
@@ -121,6 +130,18 @@ private fun AppShell(vm: DeskViewModel) {
     }
 
     val pendingFollowUps = remember(reminders) { reminders.count { !it.done } }
+    val navCommand by vm.navCommand.collectAsStateWithLifecycle()
+
+    // The assistant can move the user around the app when it acts on a request.
+    LaunchedEffect(navCommand) {
+        navCommand?.let { cmd ->
+            if (cmd.areaId != null && cmd.route == "files") vm.focusArea(cmd.areaId)
+            navController.navigate(if (cmd.route == "files" && cmd.areaId != null) "files/${cmd.areaId}" else cmd.route) {
+                launchSingleTop = true
+            }
+            vm.consumeNavCommand()
+        }
+    }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
@@ -173,6 +194,7 @@ private fun AppShell(vm: DeskViewModel) {
             )
         }
     ) { innerPadding ->
+      AuroraBackground {
         NavHost(
             navController = navController,
             startDestination = "dash",
@@ -244,9 +266,18 @@ private fun AppShell(vm: DeskViewModel) {
             }
 
             composable("settings") {
-                SettingsScreen(vm)
+                SettingsScreen(vm, onOpenAssistant = { navController.navigate("ai") })
+            }
+
+            composable("assistant") {
+                AssistantScreen(vm, onOpenSetup = { navController.navigate("ai") })
+            }
+
+            composable("ai") {
+                AiSetupScreen(vm)
             }
         }
+      }
     }
 
     LaunchedEffect(toast) {
