@@ -1,0 +1,2053 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="utf-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1" />
+<!--
+  页面标题与页面内可见标题保持一致（都是「Darli 管理控制台」）——
+  packages/worker-core/test/panel.test.ts 断言解压后的面板包含该字面量，
+  改名会打破该冒烟测试。页面内可见标题仍是新版的「Darli 管理控制台」。
+-->
+<title>پنل مدیریت دارلی</title>
+<style>
+  :root {
+    --bg-base: #090d16;
+    --bg-elevated: #111827;
+    --bg-card: rgba(17, 24, 39, 0.82);
+    --bg-input: #0b111e;
+    --bg-hover: rgba(255, 255, 255, 0.04);
+    --border: rgba(255, 255, 255, 0.08);
+    --border-focus: #12B7C7;
+    --text-main: #f3f4f6;
+    --text-secondary: #9ca3af;
+    --text-muted: #6b7280;
+    --primary: #12B7C7;
+    --primary-hover: #35CBD9;
+    --primary-fill: #12B7C7;
+    --primary-fill-hover: #35CBD9;
+    --primary-on-fill: #142D43;
+    --primary-glow: rgba(18, 183, 199, 0.18);
+    --accent: #0C8C99;
+    --ok: #10b981;
+    --ok-bg: rgba(16, 185, 129, 0.12);
+    --warn: #f59e0b;
+    --warn-bg: rgba(245, 158, 11, 0.12);
+    --err: #ef4444;
+    --err-bg: rgba(239, 68, 68, 0.12);
+    --radius-sm: 8px;
+    --radius-md: 12px;
+    --radius-lg: 16px;
+    --shadow: 0 10px 30px -10px rgba(0, 0, 0, 0.5);
+  }
+
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; }
+  body {
+    background-color: var(--bg-base);
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -15%, rgba(18, 183, 199, 0.18), transparent),
+      radial-gradient(ellipse 50% 40% at 85% 10%, rgba(12, 140, 153, 0.1), transparent);
+    background-attachment: fixed;
+    color: var(--text-main);
+    font-family: "Vazirmatn", "Noto Sans Arabic", -apple-system, BlinkMacSystemFont, "Inter", "Segoe UI", sans-serif;
+    font-size: 14px;
+    line-height: 1.5;
+    min-height: 100vh;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  a { color: var(--primary); text-decoration: none; transition: color .15s; }
+  a:hover { color: #35CBD9; text-decoration: underline; }
+
+  .wrap { max-width: 1140px; margin: 0 auto; padding: 24px 20px 72px; }
+
+  /* === Top Header === */
+  header.top {
+    display: flex; align-items: center; gap: 14px;
+    padding-bottom: 20px; margin-bottom: 22px;
+    border-bottom: 1px solid var(--border);
+    flex-wrap: wrap;
+  }
+  /* 标识：圆角底板 + 开口 C 形网关 + 出站路由（与 scripts/brand.mjs 同源）。
+     面板必须单文件零框架，所以内联 SVG，不引用外部图片。 */
+  .logo { width: 42px; height: 42px; flex: 0 0 auto; }
+  .logo svg { width: 100%; height: 100%; display: block; }
+  /* logo 下方的版本号：一眼看清跑的是哪个版本 */
+  .logo-box { display: flex; flex-direction: column; align-items: center; gap: 4px; }
+  .logo-ver {
+    font-size: 10.5px; line-height: 1; color: var(--text-secondary);
+    font-variant-numeric: tabular-nums; white-space: nowrap;
+  }
+  header.top h1 { font-size: 18px; font-weight: 600; margin: 0; letter-spacing: -0.01em; }
+  header.top p { margin: 2px 0 0; color: var(--text-secondary); font-size: 12.5px; }
+  .spacer { flex: 1; }
+
+  /* === Navigation Tabs (Segmented Bar) === */
+  nav.tabs {
+    display: inline-flex; gap: 4px; flex-wrap: wrap;
+    background: #0d1322; border: 1px solid var(--border);
+    padding: 5px; border-radius: var(--radius-md);
+    margin-bottom: 22px; width: 100%;
+    position: sticky; top: 0; z-index: 50;
+    box-shadow: 0 6px 18px -10px rgba(0, 0, 0, 0.55);
+  }
+  nav.tabs button {
+    flex: 1; min-width: 110px;
+    background: transparent; color: var(--text-secondary);
+    border: none; border-radius: var(--radius-sm);
+    padding: 9px 14px; font-size: 13.5px; font-weight: 500;
+    display: inline-flex; align-items: center; justify-content: center; gap: 7px;
+    transition: all .15s ease;
+  }
+  nav.tabs button:hover { color: var(--text-main); background: var(--bg-hover); transform: none; }
+  nav.tabs button.active {
+    background: var(--primary-fill);
+    color: var(--primary-on-fill); font-weight: 600;
+    box-shadow: 0 2px 10px rgba(18, 183, 199, 0.28);
+  }
+
+  /* === Buttons === */
+  button {
+    cursor: pointer; border: 1px solid transparent; border-radius: var(--radius-sm);
+    padding: 8px 15px; background: #1e293b; color: var(--text-main);
+    font-size: 13.5px; font-weight: 500; font-family: inherit;
+    display: inline-flex; align-items: center; justify-content: center; gap: 6px;
+    transition: background .15s, border-color .15s, transform .1s;
+    /* 按钮文字不换行：flex 子项默认会被压缩，窄按钮里的中文会折成两行 */
+    white-space: nowrap;
+  }
+  button:hover:not(:disabled) { background: #334155; }
+  button:active:not(:disabled) { transform: translateY(1px); }
+  button.primary {
+    background: var(--primary-fill);
+    color: var(--primary-on-fill); border-color: rgba(255,255,255,0.1);
+    box-shadow: 0 2px 10px rgba(18, 183, 199, 0.24);
+  }
+  button.primary:hover:not(:disabled) { background: var(--primary-fill-hover); }
+  button.ghost { background: rgba(255,255,255,0.03); border-color: var(--border); color: var(--text-main); }
+  /* 内核通道有更新时的横幅按钮（橙色提示态） */
+  button.warn-btn { color: var(--warn); border-color: var(--warn); font-weight: 600; }
+  button.ghost:hover:not(:disabled) { background: rgba(255,255,255,0.08); border-color: rgba(255,255,255,0.18); }
+  button.danger { background: var(--err-bg); border-color: rgba(239,68,68,0.3); color: #fca5a5; }
+  button.danger:hover:not(:disabled) { background: rgba(239,68,68,0.2); }
+  button.sm { padding: 5px 10px; font-size: 12px; border-radius: 6px; }
+  button:disabled { opacity: .45; cursor: not-allowed; }
+
+  /* === Inputs & Forms === */
+  input, select, textarea {
+    width: 100%; background: var(--bg-input); color: var(--text-main);
+    border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 9px 12px; font-size: 13.5px; font-family: inherit; outline: none;
+    transition: border-color .15s, box-shadow .15s;
+  }
+  input:focus, select:focus, textarea:focus {
+    border-color: var(--border-focus);
+    box-shadow: 0 0 0 3px var(--primary-glow);
+  }
+  input[readonly] { background: rgba(11, 17, 30, 0.6); color: #cbd5e1; }
+  textarea { resize: vertical; min-height: 92px; line-height: 1.6; font-size: 13px; }
+  label { display: block; font-size: 12.5px; font-weight: 500; color: #cbd5e1; margin: 0 0 6px; }
+  .field { margin-bottom: 16px; }
+  .grid { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(250px, 1fr)); }
+  .grid-3 { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(200px, 1fr)); }
+  #tab-advanced .grid, #tab-advanced .grid-3, #tab-sub .grid, #tab-sub .grid-3 { gap: 10px; }
+  #tab-advanced .grid-2col, #tab-inbound .grid-2col { grid-template-columns: 1fr 1fr; }
+  @media (max-width: 760px) { #tab-advanced .grid-2col, #tab-inbound .grid-2col { grid-template-columns: 1fr; } }
+  #tab-advanced .grid-2col > div, #tab-inbound .grid-2col > div { display: grid; gap: 16px; align-content: start; }
+  #tab-advanced .grid-pair, #tab-inbound .grid-pair { display: grid; gap: 16px; grid-template-columns: 1fr 1fr; align-content: start; }
+  @media (max-width: 760px) { #tab-advanced .grid-pair, #tab-inbound .grid-pair { grid-template-columns: 1fr; } }
+  #tab-advanced .field .tip { font-size: 11px; line-height: 1.35; margin-top: 4px; }
+
+  /* === Cards === */
+  .card {
+    background: var(--bg-card);
+    backdrop-filter: blur(12px);
+    border: 1px solid var(--border);
+    border-radius: var(--radius-lg);
+    padding: 22px; margin-bottom: 18px;
+    box-shadow: var(--shadow);
+  }
+  .card-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin-bottom: 6px; flex-wrap: wrap; }
+  .card h2 { margin: 0 0 6px; font-size: 15.5px; font-weight: 600; display: flex; align-items: center; gap: 9px; }
+  .card h2 .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--primary); box-shadow: 0 0 8px var(--primary); }
+  .card .hint, .tip { color: var(--text-secondary); font-size: 12.5px; line-height: 1.65; margin: 0 0 14px; }
+  .tip { background: rgba(255,255,255,0.025); border-left: 3px solid var(--primary); padding: 8px 12px; border-radius: 0 6px 6px 0; margin-top: 8px; }
+
+  /* === Stat Metrics === */
+  .stat { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); margin-top: 12px; }
+  .stat .item {
+    background: rgba(255,255,255,.025); border: 1px solid var(--border);
+    border-radius: var(--radius-md); padding: 14px 16px;
+  }
+  .stat .k { color: var(--text-secondary); font-size: 12px; }
+  .stat .v { font-size: 16px; font-weight: 600; margin-top: 6px; word-break: break-all; font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
+
+  /* === Source Cards & Toggle Switches === */
+  .source {
+    border: 1px solid var(--border); border-radius: var(--radius-md);
+    padding: 16px; margin-bottom: 12px; background: rgba(255,255,255,.015);
+    transition: border-color .2s, background .2s;
+  }
+  .source.on { border-color: rgba(18, 183, 199, 0.5); background: rgba(18, 183, 199, 0.05); }
+  .source-top { display: flex; align-items: flex-start; justify-content: space-between; gap: 12px; }
+  .source .chk { display: flex; align-items: center; gap: 10px; margin: 0; color: var(--text-main); font-size: 14.5px; font-weight: 600; cursor: pointer; }
+  .source .chk input { width: 16px; height: 16px; accent-color: var(--primary); cursor: pointer; }
+  .source .desc { color: var(--text-secondary); font-size: 12.5px; margin-left: 26px; margin-top: 4px; line-height: 1.55; }
+  .source .src-body { margin-top: 14px; padding-top: 14px; border-top: 1px dashed var(--border); display: none; }
+  .source.on .src-body { display: block; }
+
+  /* === Check-pills (Ports & Variants) === */
+  .check-group { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 6px; }
+  label.check-pill {
+    display: inline-flex; align-items: center; gap: 7px;
+    padding: 7px 13px; border-radius: var(--radius-sm);
+    border: 1px solid var(--border); background: var(--bg-input);
+    font-size: 13px; color: var(--text-secondary); cursor: pointer;
+    user-select: none; margin: 0; transition: all .15s;
+  }
+  label.check-pill:hover { border-color: rgba(255,255,255,0.2); color: var(--text-main); }
+  label.check-pill input { width: 14px; height: 14px; margin: 0; accent-color: var(--primary); }
+  label.check-pill:has(input:checked) {
+    background: var(--primary-glow); border-color: var(--primary); color: #fff; font-weight: 500;
+  }
+
+  /* === Switch Rows === */
+  .switch-box {
+    display: flex; align-items: flex-start; justify-content: space-between; gap: 14px;
+    padding: 12px 14px; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    background: rgba(255,255,255,0.015); margin-bottom: 10px;
+  }
+  .switch-box .sw-info { flex: 1; }
+  .switch-box .sw-title { font-size: 13.5px; font-weight: 500; color: var(--text-main); cursor: pointer; }
+  .switch-box .sw-desc { font-size: 12px; color: var(--text-secondary); margin-top: 3px; line-height: 1.5; }
+  .switch-box input[type="checkbox"] { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--primary); cursor: pointer; }
+
+  /* === Accordion / Fold === */
+  .fold { border: 1px solid var(--border); border-radius: var(--radius-md); margin: 14px 0; background: rgba(11, 17, 30, 0.65); overflow: hidden; }
+  .fold > summary {
+    cursor: pointer; padding: 12px 16px; font-size: 13.5px; font-weight: 500; color: #cbd5e1;
+    list-style: none; user-select: none; display: flex; align-items: center; justify-content: space-between;
+  }
+  .fold > summary::-webkit-details-marker { display: none; }
+  .fold > summary::after { content: '展开设置 ▾'; font-size: 12px; color: var(--text-secondary); font-weight: 400; }
+  .fold[open] > summary::after { content: '收起 ▴'; }
+  .fold > summary:hover { background: var(--bg-hover); color: #fff; }
+  .fold-body { padding: 16px; border-top: 1px solid var(--border); }
+
+  /* === Terminal & Code Blocks === */
+  .cmd-box { position: relative; margin-bottom: 12px; }
+  pre.cmd {
+    background: #060911; border: 1px solid var(--border); border-radius: var(--radius-sm);
+    padding: 13px 14px; overflow-x: auto; white-space: pre-wrap; word-break: break-all;
+    color: #7FDCE6; margin: 0; font-size: 12.5px;
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+  }
+  /* === Tables === */
+  .table-wrap { max-height: 400px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); }
+  table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+  th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); }
+  th { color: var(--text-secondary); font-weight: 500; font-size: 12px; position: sticky; top: 0; background: #111827; z-index: 1; }
+  tbody tr:hover { background: rgba(255,255,255,0.025); }
+
+  /* === Badges & Pills === */
+  .tag { display: inline-block; padding: 2px 8px; border-radius: 999px; font-size: 11px; font-weight: 500; border: 1px solid var(--border); }
+  .tag.official { color: var(--ok); background: var(--ok-bg); border-color: rgba(16,185,129,.3); }
+  .tag.domain { color: #35CBD9; background: rgba(18,183,199,.12); border-color: rgba(18,183,199,.3); }
+  .tag.manual, .tag.local, .tag.add { color: var(--warn); background: var(--warn-bg); border-color: rgba(245,158,11,.3); }
+  .tag.api, .tag.addapi, .tag.csv, .tag.addcsv { color: #a78bfa; background: rgba(139,92,246,.12); border-color: rgba(139,92,246,.3); }
+  .summary-bar { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; margin-top: 8px; }
+  .pill { padding: 4px 12px; border-radius: 999px; background: rgba(255,255,255,.04); border: 1px solid var(--border); font-size: 12.5px; }
+
+  /* === Alerts === */
+  .warn {
+    border: 1px solid rgba(245,158,11,.35); background: var(--warn-bg);
+    color: #fde68a; border-radius: var(--radius-sm); padding: 10px 14px; font-size: 12.5px; line-height: 1.65; margin-bottom: 12px;
+  }
+  .warn.err { border-color: rgba(239,68,68,.4); background: var(--err-bg); color: #fca5a5; }
+
+  /* === Helpers === */
+  .row { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
+  .row.end { justify-content: flex-end; }
+  .row.nowrap { flex-wrap: nowrap; }
+  .muted { color: var(--text-secondary); font-size: 12.5px; }
+  .muted.err, .err { color: #fca5a5; font-size: 12.5px; }
+  .mono { font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; font-size: 12.5px; }
+  code.inline, code { background: var(--bg-input); padding: 2px 6px; border-radius: 5px; border: 1px solid var(--border); font-family: ui-monospace, SFMono-Regular, monospace; font-size: 12px; color: #7FDCE6; }
+  .hidden { display: none !important; }
+
+  /* === Login View === */
+  .login-wrap { max-width: 400px; margin: 14vh auto; padding: 0 16px; }
+  .login-head { text-align: center; margin-bottom: 20px; }
+  .login-head .logo { margin: 0 auto 12px; width: 48px; height: 48px; }
+
+  /* === Toast === */
+  .toast {
+    position: fixed; right: 20px; bottom: 20px; background: #1e293b; border: 1px solid rgba(255,255,255,0.12);
+    border-left: 4px solid var(--primary); padding: 12px 16px; border-radius: var(--radius-sm); font-size: 13px;
+    box-shadow: var(--shadow); opacity: 0; transform: translateY(10px); transition: .2s; pointer-events: none; z-index: 99; max-width: 360px;
+  }
+  .toast.show { opacity: 1; transform: none; }
+  .toast.err { border-left-color: var(--err); }
+
+  /* === Step Guide Cards === */
+  .steps { display: grid; gap: 12px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); margin-top: 10px; }
+  .step-card { background: rgba(255,255,255,0.02); border: 1px solid var(--border); border-radius: var(--radius-md); padding: 14px; }
+  .step-num { display: inline-block; width: 22px; height: 22px; line-height: 22px; text-align: center; border-radius: 6px; background: var(--primary-glow); color: #35CBD9; font-weight: 700; font-size: 12px; margin-bottom: 8px; }
+  .step-card h4 { margin: 0 0 4px; font-size: 13.5px; }
+  .step-card p { margin: 0; color: var(--text-secondary); font-size: 12px; line-height: 1.55; }
+
+  /* ===== دارلی — لایهٔ راست‌به‌چپ =====
+     The console was authored left-to-right, so RTL is layered on as a stylesheet block rather
+     than rewriting hundreds of rules. Monospace/config samples deliberately stay LTR: hostnames,
+     YAML and URLs must remain copy-pasteable. */
+  html[dir="rtl"] body { font-family: "Vazirmatn", "Noto Sans Arabic", "Segoe UI", Tahoma, sans-serif; letter-spacing: 0; }
+  html[dir="rtl"] .top, html[dir="rtl"] .top-left, html[dir="rtl"] nav.tabs,
+  html[dir="rtl"] .card-head, html[dir="rtl"] .row, html[dir="rtl"] .actions,
+  html[dir="rtl"] .stat-row, html[dir="rtl"] .grid-2, html[dir="rtl"] .grid-3,
+  html[dir="rtl"] .flex-row, html[dir="rtl"] .head-row, html[dir="rtl"] .sub { flex-direction: row-reverse; }
+  html[dir="rtl"] input[type="text"], html[dir="rtl"] input[type="password"],
+  html[dir="rtl"] input[type="number"], html[dir="rtl"] input[type="url"],
+  html[dir="rtl"] select, html[dir="rtl"] textarea { text-align: right; }
+  html[dir="rtl"] input[type="checkbox"], html[dir="rtl"] input[type="radio"] { direction: ltr; }
+  html[dir="rtl"] .mono, html[dir="rtl"] code, html[dir="rtl"] pre, html[dir="rtl"] table,
+  html[dir="rtl"] .url, html[dir="rtl"] .sub-url { direction: ltr; text-align: left; unicode-bidi: embed; }
+  html[dir="rtl"] h1, html[dir="rtl"] h2, html[dir="rtl"] h3, html[dir="rtl"] p,
+  html[dir="rtl"] label, html[dir="rtl"] li, html[dir="rtl"] td, html[dir="rtl"] th,
+  html[dir="rtl"] .hint, html[dir="rtl"] .warn, html[dir="rtl"] .muted { unicode-bidi: plaintext; }
+</style>
+</head>
+<body>
+
+<!-- ==================== 主控台视图 ==================== -->
+<div id="app" class="wrap hidden">
+  <header class="top">
+    <div class="logo-box">
+      <div class="logo"><svg viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" rx="57" fill="#142D43"/><g transform="translate(34.92 32.3) scale(0.75)"><path d="M195.65 68.9 A96 96 0 1 0 195.65 187.1" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round"/><circle cx="55" cy="128" r="10" fill="#FFFFFF"/><path d="M83 128 L186 128" fill="none" stroke="#12B7C7" stroke-width="16" stroke-linecap="round"/><path d="M186 101 L236 128 L186 155 Z" fill="#12B7C7"/></g></svg></div>
+      <span class="logo-ver" id="logoVer" title=" نسخهٔ هسته "></span>
+    </div>
+    <div>
+      <h1>پنل مدیریت دارلی</h1>
+      <p>دیتاپلین شبکهٔ لبهٔ Cloudflare · یکپارچه‌سازی استخر گره و بهینه‌یابی اتصال واقعی</p>
+    </div>
+    <div class="spacer"></div>
+    <button class="ghost" id="btnKernelCheck" title=" بررسی کانال رسمی هسته برای نسخهٔ جدید ">بررسی هسته</button>
+    <button class="ghost" id="btnRefresh">↻ نوسازی وضعیت</button>
+    <button class="ghost" id="btnLogout">خروج از حساب</button>
+    <button class="ghost" id="btnTheme" title=" تغییر پوستهٔ روشن / تیره " aria-label="تغییر پوسته " style="padding:8px 12px">🎨</button>
+  </header>
+  <div id="kernelHint" class="hint" hidden style="margin:-6px 0 10px"></div>
+
+  <nav class="tabs" id="tabs">
+    <button data-tab="overview" class="active">📊 نمای کلی</button>
+    <button data-tab="pool">🌐 منابع گره</button>
+    <button data-tab="sub">🔗 مرکز اشتراک</button>
+    <button data-tab="optimize">⚡ بهینه‌یابی محلی</button>
+    <button data-tab="inbound">🛡️ تنظیمات ورودی</button>
+    <button data-tab="advanced">⚙️ خروجی و پیشرفته</button>
+  </nav>
+
+  <!-- Tab 1: 运行概览 -->
+  <section class="tab-page" id="tab-overview">
+    <div class="card">
+      <h2><span class="dot"></span>وضعیت اجرای سامانه</h2>
+      <div class="stat" id="statusBox"></div>
+      <p class="hint" id="statusMeta" style="margin:12px 0 0"></p>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2><span class="dot"></span>نشانی اشتراک خودانطباق (توصیه‌شده)</h2>
+        <button class="ghost sm" data-goto="sub">گزینه‌های بیشتر ←</button>
+      </div>
+      <p class="hint">
+        یک لینک برای همه: بر پایهٔ User-Agent کلاینت، قالب مناسب تحویل داده می‌شود؛ در صورت شناسایی‌نشدن به Base64 عمومی بازمی‌گردد.</p>
+      <div class="field" style="margin-bottom:0">
+        <div class="row nowrap">
+          <input class="mono" id="subAdaptive" readonly />
+          <button class="primary" data-copy="subAdaptive">کپی لینک اشتراک</button>
+        </div>
+      </div>
+    </div>
+
+    <div class="card">
+      <div class="card-head">
+        <h2><span class="dot"></span>توزیع استخر فعال گره‌ها</h2>
+        <button class="ghost sm" data-goto="pool">مدیریت منابع گره ←</button>
+      </div>
+      <p class="hint">جدول زیر ترکیب واقعی گره‌های ارسال‌شده در لینک اشتراک و آمار حذف تکرار را نشان می‌دهد.</p>
+      <div class="summary-bar" id="overviewSummary"></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>راهنمای سریع پیکربندی</h2>
+      <div class="steps">
+        <div class="step-card">
+          <span class="step-num">1</span>
+          <h4>یکپارچه‌سازی منابع گره</h4>
+          <p>در بخش «منابع گره» هرکدام از IP رسمی، دامنه‌های بهینه یا استخر دستی را فعال کنید. اگر هیچ منبعی انتخاب نشود، سیاست پشتیبان ۲۰+۱۰ به‌طور خودکار اعمال می‌شود.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">2</span>
+          <h4>اجرای بهینه‌یابی اتصال واقعی محلی</h4>
+          <p>در بخش «بهینه‌یابی محلی» با دامنهٔ اختصاصی دیتاپلین به‌عنوان SNI آزمون WebSocket 101 انجام می‌شود و بهترین IPهای لبه از نظر اتصال مستقیم این دستگاه برگزیده می‌شوند.</p>
+        </div>
+        <div class="step-card">
+          <span class="step-num">3</span>
+          <h4>وارد کردن اشتراک به کلاینت</h4>
+          <p>به «مرکز اشتراک» بروید و لینک خودانطباق را کپی کنید (پشتیبانی از V2Ray / Clash Mihomo / Sing-box / Surge)؛ سپس در کلاینت جای‌گذاری کنید.</p>
+        </div>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 2: 节点来源 -->
+  <section class="tab-page hidden" id="tab-pool">
+    <div class="card">
+      <h2><span class="dot"></span>چیدمان منابع استخر گره</h2>
+      <p class="hint">
+        · سه نوع منبع گره را آزادانه ترکیب کنید؛ سامانه به ترتیب <b>IPهای رسمی بهینه → دامنه‌های بهینه → IP دستی</b> ترکیب و حذف تکرار می‌کند.<br>
+         · اگر هیچ‌کدام انتخاب نشود، سامانه خودکار تولید می‌کند: <b>۲۰ IP رسمی بهینه + ۱۰ دامنهٔ بهینه</b> تا اشتراک همیشه در دسترس بماند.<br>
+        · <b>منبع مستقل </b>: <b>منبع اشتراک بهینهٔ شخص ثالث </b>(فهرست TXT / جدول سرعت CSV) — در صفحهٔ «مرکز اشتراک» وارد می‌شود، <b>از سه گزینهٔ این صفحه متأثر نمی‌شود </b>و بلافاصله اعمال می‌گردد.</p>
+
+      <!-- 来源 1：官方优选 -->
+      <div class="source" id="src-official">
+        <label class="chk"><input type="checkbox" id="poolOfficial" />۱. IP تصادفی Anycast رسمی</label>
+        <div class="desc">از بازه‌های IPv4 اعلامی Cloudflare با وزن‌دهی تصادفی نمونه‌گیری می‌شود؛ به همین دلیل جدول IP ثابت منقضی نمی‌شود.</div>
+        <div class="src-body">
+          <div class="grid">
+            <div class="field" style="margin-bottom:0">
+              <label>تعداد نمونه‌گیری (۱ تا ۲۰۰)</label>
+              <input id="officialCount" type="number" min="1" max="200" step="1" />
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- 来源 2：优选域名 -->
+      <div class="source" id="src-domain">
+        <label class="chk"><input type="checkbox" id="poolDomain" />۲. کتابخانهٔ دامنه‌های CNAME بهینه</label>
+        <div class="desc">IP لبه از حل پویای دامنه‌های شناخته‌شدهٔ متصل به Cloudflare به دست می‌آید (SNI و Host در دست‌دهی واقعی کلاینت همان دامنهٔ دیتاپلین شما می‌ماند).</div>
+        <div class="src-body">
+          <div class="grid">
+            <div class="field">
+              <label>تعداد انتخاب تصادفی (۱ تا ۱۰۰)</label>
+              <input id="domainCount" type="number" min="1" max="100" step="1" />
+            </div>
+            <div class="field">
+              <label>آمار کتابخانهٔ داخلی سامانه</label>
+              <input id="builtinDomains" readonly />
+            </div>
+          </div>
+          <div class="field" style="margin-bottom:0">
+            <label>کتابخانهٔ دامنهٔ سفارشی (هر خط یک دامنه)</label>
+            <textarea id="domainLib" placeholder="cf.example.com&#10;bestcf.example.net"></textarea>
+            <p class="tip">در کنار دامنه‌های تصادفی داخلی ارسال می‌شود و موارد تکراری خودکار ادغام می‌گردند.</p>
+          </div>
+        </div>
+      </div>
+
+      <!-- 来源 3：手动与本地优选 -->
+      <div class="source" id="src-manual">
+        <label class="chk"><input type="checkbox" id="poolManual" />۳. IP دستی</label>
+        <div class="desc">«استخر اتصال واقعی محلی» IPهای اندازه‌گیری‌شده را ماندگار نگه می‌دارد؛ گره‌های دستی به‌صورت افزوده می‌شوند.</div>
+        <div class="src-body">
+          <div class="field">
+            <label>گره‌های دستی ثابت (هر خط یک مورد؛ قالب‌های پشتیبانی‌شده: <code class="inline">IP</code> / <code class="inline">IP:پورت</code> / <code class="inline">IP:پورت#یادداشت </code>)</label>
+            <textarea id="cfgAdd" class="mono" placeholder="104.16.1.1:443#US-SJC&#10;[2606:4700::1]:443#US-LAX"></textarea>
+            <p class="tip" id="cfgAddHint" style="display:none"></p>
+          </div>
+          <div class="row" style="background:rgba(0,0,0,0.2);padding:10px 12px;border-radius:8px;border:1px solid var(--border)">
+            <span class="muted" id="localState" style="color:var(--text-main);font-weight:500">استخر اتصال واقعی محلی: ۰ مورد</span>
+            <div class="spacer"></div>
+            <button class="ghost sm" id="btnToggleLocal">نمایش / ویرایش جزئیات</button>
+            <button class="danger sm" id="btnClearIps">پاک‌سازی استخر محلی</button>
+          </div>
+
+          <div id="localBox" class="hidden" style="margin-top: 12px">
+            <div class="field">
+              <label>محتوای ذخیره‌شدهٔ استخر اتصال واقعی<span class="muted" id="localCount"></span></label>
+              <textarea
+                id="localIpsText"
+                class="mono"
+                placeholder=" هنوز نتیجهٔ بهینه‌یابی محلی‌ای نیست — با CLI یا نسخهٔ دسکتاپ بهینه‌یابی را اجرا و بازگردانی کنید، یا دستی وارد نمایید "
+                style="min-height: 140px"
+              ></textarea>
+              <p class="muted" style="margin: 6px 0 0">
+                قالب مجاز: <code class="inline">IP:پورت#سالن_تأخیر_سرعت </code>— آنچه اینجا می‌بینید داده‌های اندازه‌گیری‌شدهٔ ذخیره‌شده در KV ( <code>LOCAL_PREFERRED_IPS</code>) است که با «گره‌های دستی» بالا ادغام و اعمال می‌شود.</p>
+            </div>
+            <div class="row">
+              <button class="ghost sm" id="btnReloadLocal">↻ خواندن دوبارهٔ KV</button>
+              <div class="spacer"></div>
+              <button class="primary sm" id="btnSaveLocal">ذخیرهٔ تغییرات استخر محلی</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="row end" style="margin-top:16px">
+        <button class="ghost" id="btnPreview">↻ نوسازی پیش‌نمایش پایین</button>
+        <button class="primary" id="btnSavePool">ذخیره و اعمال منابع گره</button>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>پیش‌نمایش زندهٔ گره‌های ارسالی<span class="muted" id="previewSummary" style="font-weight:400"></span></h2>
+      <div id="previewWarn" class="warn hidden"></div>
+      <div class="table-wrap">
+        <table id="nodeTable">
+          <thead><tr><th>#</th><th> نوع منبع </th><th>نشانی گره </th><th>سالن لبه </th><th>تأخیر (ms) </th><th>سرعت دریافت (MB/s)</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 3: 本地优选 -->
+  <section class="tab-page hidden" id="tab-optimize">
+    <div class="card">
+      <h2><span class="dot"></span>بهینه‌یابی اتصال واقعی محلی (True-Connect Scanner)</h2>
+      <p class="hint">
+        روی این دستگاه با <b>دامنهٔ اختصاصی دیتاپلین </b>به‌عنوان SNI در TLS و Host در HTTP، دست‌دهی TCP / TLS / WebSocket 101 عملاً سنجیده می‌شود و IPهای پرسرعت به «استخر اتصال واقعی محلی» بازگردانی می‌شوند. بهینه‌یابی را <b>CLI</b> انجام می‌دهد؛ این صفحه فقط راهنمای استفاده است.</p>
+
+      <div class="grid" style="margin-top:14px">
+        <div>
+          <label>① نصب و اجرا (توصیه‌شده)</label>
+          <div class="cmd-box">
+            <pre class="cmd">npm i -g cfpilot cfpilot scan --host &lt;دامنه-دیتاپلین&gt; --panel &lt;دامنه-کنترل‌پلین&gt;</pre>
+          </div>
+          <p class="muted" style="margin:6px 0 0">
+            بدون نصب: کافی است <code class="inline">npm i -g cfpilot</code>را با <code class="inline">npx -y cfpilot@latest scan …</code> جایگزین کنید. به Node.js 18+ نیاز است؛ هنگام اسکن، حالت TUN و پروکسی سیستم را خاموش کنید تا کیفیت اتصال واقعی سنجیده شود.</p>
+        </div>
+        <div>
+          <label>② دیدن همهٔ پارامترها</label>
+          <div class="cmd-box">
+            <pre class="cmd">cfpilot scan --help</pre>
+          </div>
+          <p class="muted" style="margin:6px 0 0">
+            پرکاربرد: <code class="inline">--top</code>تعداد گره‌های نهایی، <code class="inline">--sample</code> حجم نمونه‌گیری، <code class="inline">--countries</code>پالایش منطقه، <code class="inline">--no-callback</code> فقط خروجی، بدون بازگردانی.</p>
+        </div>
+      </div>
+
+      <div class="row" style="margin:16px 0 0;padding:12px 14px;background:rgba(18,183,199,0.06);border:1px solid rgba(18,183,199,0.25);border-radius:10px">
+        <span class="muted" style="color:var(--text-main)">
+          با خط فرمان راحت نیستید؟ نسخهٔ دسکتاپ را بارگیری کنید: بهینه‌یابی داخلی و استقرار تک‌کلیکی با رابط گرافیکی.</span>
+        <div class="spacer"></div>
+        <a class="ghost sm" href="https://github.com/xmwengxing/CFPilot/releases" target="_blank" rel="noopener">بارگیری نسخهٔ دسکتاپ ↗</a>
+      </div>
+
+      <p class="tip">
+        <b>دامنهٔ دیتاپلین و کنترل‌پلین را جابه‌جا وارد نکنید </b>: <code class="inline">--host</code> دیتاپلین است (دامنه‌ای که کلاینت واقعاً به آن وصل می‌شود)، <code class="inline">--panel</code> کنترل‌پلین است (دامنهٔ پنل). در صورت جابه‌جا وارد کردن، «اعتبارسنجی توکن ناموفق بود» می‌گیرید یا بازگردانی اعمال نمی‌شود.</p>
+    </div>
+  </section>
+
+  <!-- Tab 4: 订阅中心 -->
+  <section class="tab-page hidden" id="tab-sub">
+    <div class="card">
+      <div class="card-head">
+        <h2><span class="dot"></span>نشانی اشتراک کلاینت</h2>
+        <button class="primary sm" id="btnRefreshSub">↻ نوسازی اشتراک و گره‌ها</button>
+      </div>
+      <p class="hint">لینک اشتراک را با قالب مناسب کلاینت کپی و وارد کنید. پس از تغییر «منابع گره» یا «تنظیمات ورودی»، کلاینت با نوسازی اشتراک به آخرین گره‌ها می‌رسد.</p>
+
+      <div class="field">
+        <label>اشتراک Base64 عمومی (مناسب v2rayN / v2rayNG / Shadowrocket / Nekoray)</label>
+        <div class="row nowrap"><input class="mono" id="subBase64" readonly /><button class="ghost" data-copy="subBase64">کپی لینک</button></div>
+      </div>
+      <div class="field">
+        <label>اشتراک ویژهٔ Clash / Mihomo (قالب YAML، گروه‌بندی خودکار بر پایهٔ منبع گره)</label>
+        <div class="row nowrap"><input class="mono" id="subClash" readonly /><button class="ghost" data-copy="subClash">کپی لینک</button></div>
+      </div>
+      <div class="field">
+        <label>اشتراک ویژهٔ Sing-box (استاندارد JSON 1.12 به بعد، گروه‌بندی خودکار بر پایهٔ منبع)</label>
+        <div class="row nowrap"><input class="mono" id="subSingbox" readonly /><button class="ghost" data-copy="subSingbox">کپی لینک</button></div>
+      </div>
+      <div class="field" style="margin-bottom:0">
+        <label>اشتراک ویژهٔ Surge (پروفایل کامل؛ برای VLESS نگارش iOS 6.0.0+ / Mac 6.12.0+ لازم است)</label>
+        <div class="row nowrap"><input class="mono" id="subSurge" readonly /><button class="ghost" data-copy="subSurge">کپی لینک</button></div>
+      </div>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>منابع اشتراک بهینهٔ راه دور (افزونهٔ اختیاری)</h2>
+      <p class="hint">
+        منابع گرهٔ بیرونی را متصل می‌کند؛ هنگام ساخت اشتراک خودکار خوانده شده و **به‌صورت استخر جدا** افزوده می‌شوند.<br>
+        <b>فهرست TXT </b>: هر خط یک مورد <code>IP:پورت</code> یا <code>IP:پورت#یادداشت </code>، خط‌به‌خط تجزیه می‌شود.<br>
+        <b>جدول سرعت CSV </b>: خروجی ابزار بهینه‌یابی شخص ثالث <code>result.csv</code>.<br>
+         ⚠️ استخر راه دور <b>تأثیر نمی‌پذیرد از </b>آن سه گزینهٔ صفحهٔ «منابع گره». اگر خواندن ناموفق باشد در «منابع گره ← پیش‌نمایش زندهٔ گره‌ها» نمایش داده می‌شود.</p>
+      <div class="grid">
+        <div class="field"><label>نشانی فهرست TXT راه دور (ADDAPI، هر خط یک نشانی https)</label><textarea id="cfgAddApi" class="mono" placeholder="https://example.com/ips.txt"></textarea></div>
+        <div class="field"><label>نشانی جدول سرعت CSV راه دور (ADDCSV، هر خط یک نشانی)</label><textarea id="cfgAddCsv" class="mono" placeholder="https://example.com/result.csv"></textarea></div>
+      </div>
+      <div class="row end"><button class="primary" id="btnSaveRemote">ذخیرهٔ تنظیمات منابع اشتراک راه دور</button></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>قوانین تفکیک Clash (پیشرفته)</h2>
+      <p class="hint">
+        ویرایش اشتراک Clash <code class="inline">rules</code> / <code class="inline">proxy-groups</code> منبع (قالب ini). با «پاک‌سازی (بازگشت به داخلی)» می‌توانید به قوانین GEOSITE/GEOIP داخلی برگردید. پیشنهاد می‌شود با «نوسازی پیش‌نمایش» (کمی زمان می‌برد) مطمئن شوید و سپس به کلاینت وارد کنید.</p>
+      <div class="field">
+        <label>متن قوانین تفکیک<span class="muted" id="routeProfileState"></span></label>
+        <textarea id="cfgRouteProfile" class="mono" rows="8" placeholder="[custom]&#10;ruleset=🎯 全球直连,[]GEOIP,CN&#10;custom_proxy_group=🚀 节点选择`select`[]♻️ 自动选择`[]DIRECT"></textarea>
+        <p class="tip">قالب: <code class="inline">ruleset=&lt;گروه‌استراتژی&gt;,&lt;نشانی-قانون یا قانون درون []&gt;</code> / <code class="inline">custom_proxy_group=&lt;نام-گروه&gt;`&lt;نوع&gt;`[regex]`&lt;نشانی&gt;`&lt;فاصله&gt;`[اعضا...] </code>. قوانین ruleset راه دور نادیده گرفته می‌شوند (فقط قواعد درون‌خطی GEOIP/GEOSITE استفاده می‌شوند تا کل اشتراک از بار بیفتد).</p>
+      </div>
+      <div class="row">
+        <button class="ghost" id="btnReloadRouteProfile">↻ خواندن دوباره</button>
+        <button class="ghost" id="btnClearRouteProfile">پاک‌سازی (بازگشت به داخلی)</button>
+        <div class="spacer"></div>
+        <button class="primary" id="btnSaveRouteProfile">ذخیرهٔ قوانین تفکیک</button>
+      </div>
+      <div class="field" style="margin-top:14px">
+        <label>پیش‌نمایش YAML اشتراک Clash (فقط خواندنی)</label>
+        <textarea id="clashYamlPreview" class="mono" rows="10" readonly placeholder=" با «نوسازی پیش‌نمایش» متن کامل YAML اشتراک فعلی Clash را ببینید "></textarea>
+      </div>
+      <div class="row">
+        <button class="ghost" id="btnPreviewClashYaml">↻ نوسازی پیش‌نمایش</button>
+        <button class="ghost" data-copy="clashYamlPreview">کپی YAML</button>
+        <div class="spacer"></div>
+        <button class="ghost" id="btnGotoRelay">پر کردن استخر ورودی پروکسی معکوس ←</button>
+      </div>
+    </div>
+
+    <div class="card" id="subTokenCard">
+      <h2><span class="dot"></span>امنیت لینک اشتراک (پیشرفته) · پیش از تغییر، ریسک را بخوانید</h2>
+      <div class="warn err"><b>⚠ با رفتن به «حالت امضا» لینک کلاسیک (/sub/&lt;UUID&gt;) بلافاصله ۴۰۳ برمی‌گرداند و هر دستگاه باید دوباره وارد شود؛ «چرخش کلید» بازگشت‌ناپذیر است. </b><br>ترتیب درست: ① صدور ← ② وارد کردن و آزمون روی تک‌تک دستگاه‌ها ← ③ سپس تغییر حالت. بیشتر کاربران به این ویژگی نیاز ندارند.</div>
+      <div class="field">
+        <label>لینک امضاشده<span class="muted" id="subTokenState"></span></label>
+        <div class="row nowrap"><input class="mono" id="subSigned" readonly placeholder=" با «① صدور» ساخته می‌شود " /><button class="ghost" data-copy="subSigned">کپی</button></div>
+      </div>
+      <div class="row">
+        <button class="ghost" id="btnSignSub">① صدور</button>
+        <button class="danger" id="btnRotateSub">چرخش کلید</button>
+        <button class="primary" id="btnToggleSubMode">② تغییر حالت</button>
+      </div>
+    </div>
+  </section>
+
+  <!-- Tab 5: 入站配置 -->
+  <section class="tab-page hidden" id="tab-inbound">
+    <div class="card">
+      <h2><span class="dot"></span>احراز هویت هسته و مسیرهای انتقال</h2>
+      <p class="hint">اعتبارنامهٔ پروتکل‌های ورودی دیتاپلین و مسیرهای شنود WebSocket / XHTTP را مشخص کنید. مسیر طولانی و غیرقابل‌حدس، پنهان‌مانی را بالا می‌برد.</p>
+
+      <div class="grid grid-2col">
+        <div>
+          <div class="grid-pair">
+            <div class="field">
+              <label>نام گره در Clash</label>
+              <input id="cfgSubName" placeholder="Darli" maxlength="64" />
+            </div>
+            <div class="field">
+              <label>رمز احراز Trojan</label>
+              <input id="cfgTrojan" class="mono" placeholder=" اگر خالی بماند، هنگام ذخیره رمز تصادفی ساخته می‌شود " />
+            </div>
+          </div>
+          <div class="grid-pair">
+            <div class="field">
+              <label>مسیر شنود VLESS-XHTTP</label>
+              <input id="cfgXhttpPath" class="mono" placeholder="/xhttp" />
+            </div>
+            <div class="field">
+              <label>دامنهٔ سفارشی اشتراک (SNI / Host)</label>
+              <input id="cfgSubDomain" class="mono" placeholder=" خالی بماند = دامنهٔ دیتاپلین فعلی استفاده می‌شود " />
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="grid-pair">
+            <div class="field">
+              <label>مسیر شنود VLESS-WS</label>
+              <input id="cfgWsPath" class="mono" placeholder="/vless" />
+            </div>
+            <div class="field">
+              <label>مسیر شنود Trojan-WS</label>
+              <input id="cfgTrojanPath" class="mono" placeholder="/trojan" />
+            </div>
+          </div>
+          <div class="field">
+            <label>UUID کاربری VLESS</label>
+            <div class="row nowrap">
+              <input id="cfgUuid" class="mono" placeholder=" اگر خالی بماند، هنگام ذخیره UUID تصادفی ساخته می‌شود " />
+              <button type="button" class="ghost" id="btnGenUuid" title="ساخت UUID تصادفی ">🎲 تصادفی</button>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <div class="field">
+        <div class="row" style="margin-bottom:6px">
+          <label style="margin:0">پورت‌های TLS در اشتراک (چند انتخابی؛ برای هر IP نامزد به‌ازای هر پورت گره ساخته می‌شود)</label>
+          <div class="spacer"></div>
+          <button type="button" class="ghost sm" id="btnAllSubPorts">انتخاب همهٔ پورت‌ها</button>
+          <button type="button" class="ghost sm" id="btnClearSubPorts">پاک‌سازی پورت‌ها</button>
+        </div>
+        <div class="check-group">
+          <label class="check-pill"><input type="checkbox" name="subPort" value="443" checked />۴۴۳ (توصیه‌شده)</label>
+          <label class="check-pill"><input type="checkbox" name="subPort" value="2053" /> 2053</label>
+          <label class="check-pill"><input type="checkbox" name="subPort" value="2083" /> 2083</label>
+          <label class="check-pill"><input type="checkbox" name="subPort" value="2087" /> 2087</label>
+          <label class="check-pill"><input type="checkbox" name="subPort" value="2096" /> 2096</label>
+          <label class="check-pill"><input type="checkbox" name="subPort" value="8443" /> 8443</label>
+        </div>
+        <p class="tip">
+          هرگاه پورت استاندارد ۴۴۳ در منطقه‌ای مسدود باشد، پورت‌های HTTPS پشتیبان رسمی Cloudflare را انتخاب کنید. مواردی که در استخر دستی پورت مشخص دارند، تغییر نمی‌کنند. <br>پاک کردن و ذخیره برابر است با تنها ۴۴۳ (سمت سرور به پیش‌فرض بازمی‌گردد و اشتراک خالی نمی‌شود).</p>
+      </div>
+
+      <div class="field">
+        <div class="row" style="margin-bottom:6px">
+          <label style="margin:0">شکل‌های پروتکل در اشتراک (چند انتخابی)</label>
+          <div class="spacer"></div>
+          <button type="button" class="ghost sm" id="btnAllSubVariants">انتخاب همهٔ شکل‌ها</button>
+          <button type="button" class="ghost sm" id="btnClearSubVariants">پاک‌سازی شکل‌ها</button>
+        </div>
+        <div class="check-group">
+          <label class="check-pill"><input type="checkbox" id="cfgVarVlessWs" />VLESS + WebSocket (همهٔ کلاینت‌ها)</label>
+<label class="check-pill"><input type="checkbox" id="cfgVarVlessXhttp" />VLESS + XHTTP (نگارش mihomo 1.19 به بعد)</label>
+          <label class="check-pill"><input type="checkbox" id="cfgVarTrojan" /> Trojan + WebSocket</label>
+        </div>
+        <p class="tip">
+          اشتراک فقط برای شکل‌های انتخابی گره می‌سازد. اگر Trojan یا XHTTP را انتخاب می‌کنید، کلید ورودی متناظر در پایین باید فعال باشد. <br>اگر هیچ‌کدام انتخاب نشود، سمت سرور به VLESS + WebSocket بازمی‌گردد تا اشتراک خالی نماند. <br>⚠️ <b>XHTTP در دسترس است </b>: جعل سربرگ gRPC خاموش است (لبه دیگر ۴۰۳ نمی‌دهد)، جداسازی رفت و برگشت و تنزل H3 پشتیبانی می‌شود. حالت رفت در پایین انتخاب می‌شود.</p>
+       </div>
+
+      <div class="field">
+        <label for="cfgXhttpMode">حالت رفت XHTTP</label>
+        <select id="cfgXhttpMode">
+          <option value="packet-up">packet-up (پیش‌فرض، سازگارترین) — رفت به POSTهای کوتاه چندتایی، برگشت با GET مستقل</option>
+          <option value="stream-one">stream-one (یک درخواست، تمام‌دوطرفه) — روی دامنهٔ سفارشی + استقرار با gRPC فعال ممکن است پایدارتر باشد</option>
+        </select>
+        <p class="tip">
+          packet-up به تمام‌دوطرفگی وابسته نیست و روی Cloudflare Pages / Workers کار می‌کند؛ stream-one در لبهٔ Cloudflare بدنهٔ POST را نگه می‌دارد و اگر gRPC فعال نباشد سرور بستهٔ نخست را نمی‌بیند و قفل می‌شود — روی *.pages.dev معمولی انتخاب نکنید. پس از تغییر، کلاینت با نوسازی اشتراک به حالت تازه می‌رسد.</p>
+      </div>
+
+      <div class="grid" style="margin-top:12px">
+        <div class="switch-box" style="margin-bottom:0">
+          <div class="sw-info">
+            <label class="sw-title" for="cfgEnableTrojan">فعال‌سازی شنود ورودی Trojan</label>
+            <div class="sw-desc">دیتاپلین ترافیک Trojan over WebSocket را می‌پذیرد و پردازش می‌کند.</div>
+          </div>
+          <input type="checkbox" id="cfgEnableTrojan" />
+        </div>
+        <div class="switch-box" style="margin-bottom:0">
+          <div class="sw-info">
+            <label class="sw-title" for="cfgEnableXhttp">فعال‌سازی شنود ورودی XHTTP</label>
+            <div class="sw-desc">دیتاپلین درخواست‌های POST جریانی VLESS XHTTP را می‌پذیرد.</div>
+          </div>
+          <input type="checkbox" id="cfgEnableXhttp" />
+        </div>
+      </div>
+
+      <div class="row end" style="margin-top:18px"><button class="primary" id="btnSaveInbound">ذخیرهٔ تنظیمات ورودی</button></div>
+    </div>
+  </section>
+
+  <!-- Tab 6: 出站与高级 -->
+  <section class="tab-page hidden" id="tab-advanced">
+    <div class="card">
+      <h2><span class="dot"></span>مسیریابی خروجی، پروکسی زنجیره‌ای و سیاست مقابله با فیلترینگ</h2>
+      <p class="hint">
+        پیکربندی پروکسی SOCKS5 / HTTP(S) یا استخر پروکسی معکوس، محدودیت Cloudflare برای بازگشت به بازه‌های خودش را دور می‌زند و IP خروجی را پاک‌تر می‌کند.</p>
+
+      <div class="grid grid-2col">
+        <div>
+          <div class="grid-pair">
+            <div class="field">
+              <label>پروکسی خروجی SOCKS5</label>
+              <input id="cfgSocks5" class="mono" placeholder="user:pass@1.2.3.4:1080" />
+              <p class="tip">قالب user:pass@host:port پشتیبانی می‌شود.</p>
+            </div>
+            <div class="field">
+              <label>پروکسی خروجی HTTP / HTTPS</label>
+              <input id="cfgHttpProxy" class="mono" placeholder="https://user:pass@proxy.example.com:8443#sni=proxy.example.com" />
+              <p class="tip">از https:// و #sni= پشتیبانی می‌کند.</p>
+            </div>
+          </div>
+        </div>
+        <div>
+          <div class="grid-pair">
+            <div class="field">
+              <label>پیشوند NAT64</label>
+              <input id="cfgNat64" class="mono" placeholder="64:ff9b::" />
+              <p class="tip">پیشوند بازگشتی برای خروجی IPv6.</p>
+            </div>
+            <div class="field">
+              <label>جعل اثر انگشت TLS کلاینت</label>
+              <select id="cfgFingerprint"><option value="">هیچ (بدون جعل) </option><option value="chrome" selected>chrome</option><option value="firefox">firefox</option><option value="safari">safari</option><option value="ios">ios</option><option value="android">android</option><option value="edge">edge</option><option value="360">360</option><option value="qq">qq</option><option value="random">random</option></select>
+              <p class="tip">نام اثر انگشت uTLS؛ با ECH هم‌زمان نمی‌شود (با ECH فعال ارسال نمی‌گردد).</p>
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!--
+        三个出站映射填写框并列一行（2026-11-14）：链式代理 / 自定义反代入口池 /
+        固定落地 IP 同属「出站地址改写」，原来分散在两列里不易对照。
+        窄屏（auto-fit）自动落成单列。
+      -->
+      <div class="grid-3">
+        <div class="field">
+          <label>پروکسی زنجیره‌ای</label>
+          <textarea id="cfgProxyIp" class="mono" rows="3" placeholder="1.2.3.4:443"></textarea>
+          <p class="tip">به این نشانی وصل می‌شود و به سایت هدف ارسال می‌کند (بر پایهٔ حالت زمان‌بندی پایین در انتخاب مسیر شرکت می‌کند). <b>برای خروجی اینترنت خانگی اینجا را پر کنید </b>: نشانی‌ای که روی آن SOCKS5/HTTP در حال اجراست، مانند <code>socks5://user:pass@host:1080</code>؛ در این صورت IP خروجی همان اینترنت خانگی پروکسی است. نشانی صرفاً IP که سرویس پروکسی روی آن نیست، اینجا اثر ندارد.</p>
+        </div>
+        <div class="field">
+          <label>استخر ورودی پروکسی معکوس سفارشی</label>
+          <textarea id="cfgRelayPool" class="mono" rows="3" placeholder="1.2.3.4:443&#10;relay.example.com:443"></textarea>
+          <p class="tip">ورودی‌های معکوس شخص ثالث که خودتان اضافه می‌کنید بر استخر داخلی اولویت دارند؛ ورودی‌های داخلی هر روز سلامت‌سنجی و به‌روز می‌شوند (بدون نیاز به استقرار دوباره). وقتی هدف در بازهٔ Cloudflare باشد، اتصال مستقیم کامل شکست بخورد، یا مستقیم ظاهراً وصل باشد ولی داده‌ای نیاید، به کار می‌آیند. <b>پروکسی SOCKS5/HTTP خانگی را اینجا وارد نکنید </b>— این کادر فقط ورودی عبور SNI روی ۴۴۳ را می‌شناسد و پروتکل پروکسی را به‌اشتباه دامنه می‌پندارد؛ برای خروجی اینترنت خانگی از «پروکسی زنجیره‌ای» استفاده کنید.</p>
+        </div>
+        <div class="field">
+          <label>IP فرود ثابت / ورودی معکوس ثابت</label>
+          <textarea id="cfgPinnedHosts" class="mono" rows="3" placeholder="example.com=203.0.113.10&#10;cloudflare.com=r:198.51.100.7"></textarea>
+          <p class="tip">برای هر دامنه IP فرود ثابت می‌گذارد، <code>r:</code>پیشوند = ورودی معکوس ثابت (ارسال بر پایهٔ SNI، فقط برای دامنه‌های میزبانی‌شده در Cloudflare). <b>به‌طور پیش‌فرض هیچ دامنه‌ای ثابت نیست </b>: اگر خالی بماند مسیر معمول (بهینه‌یابی DoH + استخر معکوس داخلی) استفاده می‌شود. پیشنهاد می‌شود نخست با بهینه‌یابی معکوس درستی را بسنجید.</p>
+                  </div>
+      </div>
+
+      <!--
+        代理调度模式（PROXY_MODE）
+
+        语义见 packages/worker-core/src/config.ts 的 normalizeProxyMode()：
+        只有 'global' / 'fallback' / 'smart' 三个值有意义，其余一律回落 'only'。
+        'only' 是最保守的语义 —— 配了代理就只走代理，绝不静默改走直连。
+      -->
+      <div class="field">
+        <label for="cfgProxyMode">حالت زمان‌بندی پروکسی (PROXY_MODE)</label>
+        <select id="cfgProxyMode">
+          <option value="only">فقط پروکسی (پیش‌فرض) — با پروکسی پیکربندی‌شده فقط از همان‌جا می‌رود، هیچ اتصال مستقیمی نیست</option>
+          <option value="global">اولویت پروکسی عمومی — با از کار افتادن پروکسی به مستقیم بازمی‌گردد</option>
+          <option value="fallback">فقط به‌عنوان پشتیبان — اول مستقیم، در صورت شکست از پروکسی</option>
+          <option value="smart">تفکیک هوشمند — اهداف بازهٔ Cloudflare از پروکسی، بقیه اول مستقیم</option>
+        </select>
+        <p class="tip">
+          «فقط پروکسی» تضمین می‌کند IP خروجی با پیکربندی یکی باشد (اتصال مستقیم، خروجی بومی Cloudflare را فاش می‌کند). اگر همهٔ پروکسی‌ها شکست بخورند خطا داده می‌شود، <b>و </b>به اتصال مستقیم یا استخر معکوس داخلی نمی‌رود؛ دلیل شکست در عیب‌یابی (/__diag) ثبت می‌شود. این چهار حالت چیزی را عوض می‌کنند که <b>اولویت نامزدها و ترتیب بازگشت </b>است، نه یک کلید ساده: پروکسی و اتصال مستقیم در یک میدان رقابت قرار نمی‌گیرند.</p>
+        <p class="tip">
+          مرز پشتیبانی IPv6: در ورود می‌توان هدف IPv6 را حل کرد و در SOCKS5 و HTTP CONNECT بالادستی هم نشانی IPv6 قابل نوشتن است؛ اما خودِ Worker <b>اتصال مستقیم خروجی به هدف IPv6 را پشتیبانی نمی‌کند </b>، و چنین هدفی باید از پروکسی بگذرد یا با NAT64 تبدیل شود.</p>
+      </div>
+
+      <div class="switch-box">
+        <div class="sw-info">
+          <label class="sw-title" for="cfgConcurrent">فعال‌سازی شماره‌گیری هم‌زمان TCP (TCP_CONCURRENT_DIAL)</label>
+          <div class="sw-desc">وقتی چند نشانی خروجی نامزد باشد، همه را هم‌زمان وصل می‌کند و نخستین دست‌دهی موفق را برمی‌دارد تا تأخیر بستهٔ اول کم شود.</div>
+        </div>
+        <input type="checkbox" id="cfgConcurrent" />
+      </div>
+
+      <div class="switch-box">
+        <div class="sw-info">
+          <label class="sw-title" for="cfgBuiltinRelay">فعال‌سازی استخر معکوس اجتماعی داخلی (USE_BUILTIN_RELAY)</label>
+          <div class="sw-desc">اگر سایت هدف likewise روی Cloudflare باشد و پروکسی خصوصی نچینیده باشید، خودکار از استخر معکوس داخلی و بر پایهٔ SNI ارسال می‌کند.</div>
+        </div>
+        <input type="checkbox" id="cfgBuiltinRelay" />
+      </div>
+
+      <div class="switch-box">
+        <div class="sw-info">
+          <label class="sw-title" for="cfgResolvePreferred">پیش‌حل DoH و شناسایی بازه پیش از خروج (RESOLVE_PREFERRED)</label>
+          <div class="sw-desc">با فعال‌سازی، پیش از خروج با DoH بررسی می‌شود که IP هدف متعلق به Cloudflare است یا نه و اولویت شماره‌گیری تنظیم می‌شود (خاموش کردن، سهمیهٔ زیردرخواست را کم و تأخیر سایت‌های معمولی را کاهش می‌دهد).</div>
+        </div>
+        <input type="checkbox" id="cfgResolvePreferred" />
+      </div>
+
+      <div class="switch-box">
+        <div class="sw-info">
+          <label class="sw-title" for="cfgAggressiveRedial">گسترش شماره‌گیری دوبارهٔ خودکار (AGGRESSIVE_REDIAL)</label>
+          <div class="sw-desc">به‌طور پیش‌فرض خاموش است: تنها وقتی «خروج مستقیم روی پورت ۴۴۳/۸۰» درخواست را فرستاد و هیچ بایتی برنگشت، خودکار از ورودی معکوس داخلی دوباره آزمایش می‌کند. با فعال‌سازی، حتی اگر پروکسی فرود / ProxyIP چیده باشید یا پورت دیگری هدف باشد دوباره شماره‌گیری می‌شود؛ ممکن است یک درخواست روی بالادست دوم تکرار اجرا شود و از خروجی تعیین‌شدهٔ شما رد شود. این گزینه را موقتاً و فقط برای عیب‌یابی «وصل شد ولی داده نیامد» روشن کنید.</div>
+        </div>
+        <input type="checkbox" id="cfgAggressiveRedial" />
+      </div>
+
+      <div class="switch-box">
+        <div class="sw-info">
+          <label class="sw-title" for="cfgEchOn">ارسال پیکربندی ECH (Encrypted Client Hello) به کلاینت</label>
+          <div class="sw-desc">در <b>اشتراک Clash </b>و <b>لینک اشتراک </b>پارامترهای ECH درج می‌شود تا نام واقعی SNI در دست‌دهی TLS رمزنگاری گردد. دو محدودیت هسته: <b>① با فعال‌سازی، client-fingerprint در اشتراک Clash فرستاده نمی‌شود </b>(اثر انگشت uTLS و ECH با هم جا نمی‌شوند؛ هر دو روشن یعنی شکست دست‌دهی همهٔ گره‌ها)؛ <b>② در اشتراک sing-box هم ECH فرستاده نمی‌شود </b>(این فیلد از نگارش 1.13 وجود دارد؛ هستهٔ کهنه کل پیکربندی را ناشناخته می‌خواند و هیچ گره‌ای وارد نمی‌شود).</div>
+        </div>
+        <input type="checkbox" id="cfgEchOn" />
+      </div>
+
+      <div class="grid" style="margin-top:12px">
+        <div class="field">
+          <label>سقف ترافیک هر اتصال (مگابایت، ۰ = بدون سقف)</label>
+          <input id="cfgDataBudget" type="number" min="0" max="102400" step="1" placeholder="512" />
+          <p class="tip">
+            <b>پیش‌فرض ۵۱۲ </b>. با گذر هر اتصال از این مقدار، قطع می‌شود؛ <b>بارگیری فایل بزرگ </b>با رسیدن به سقف یک‌بار قطع می‌شود و کلاینتی که ادامهٔ دانلود را پشتیبانی نمی‌کند، مقدار را بالا ببرید. صفر یعنی بدون سقف؛ آنگاه در کلاینت کند داده انباشته می‌شود و در نهایت به سقف حافظه (۱۱۰۱) می‌رسید.</p>
+        </div>
+        <div class="field">
+          <label>سقف تغییر ورودی بی‌پاسخ (۱ تا ۸، پیش‌فرض ۲)</label>
+          <select id="cfgRelayRedial"><option value="1">1</option><option value="2" selected>2</option><option value="3">3</option><option value="4">4</option><option value="5">5</option><option value="6">6</option><option value="7">7</option><option value="8">8</option></select>
+          <p class="tip">
+            وقتی اتصال مستقیم برقرار می‌شود ولی داده نمی‌آید، چند بار از ورودی معکوس دوباره آزمایش شود. هر تلاش = حل نام + رقابت اتصال، که تأخیر و CPU را بالا می‌برد. مقدار زیاد شانس چند هدف سرسخت را بهتر می‌کند و مقدار کم منابع را حفظ می‌کند.</p>
+        </div>
+        <div class="field">
+          <label>دامنهٔ راهنمای عمومی ECH</label>
+          <input id="cfgEchHost" class="mono" placeholder="cloudflare-ech.com" disabled /><p class="tip">خالی = دامنهٔ پیش‌فرض. کلاینت پیکربندی ECH را از رکورد HTTPS همین دامنه می‌گیرد.</p>
+        </div>
+        <div class="field"><label>نشانی پرس‌وجوی DoH برای ECH </label><input id="cfgEchDns" class="mono" placeholder="https://223.5.5.5/dns-query" disabled /><p class="tip">خالی گذاشتن مطمئن‌ترین حالت است. اگر وارد کنید ولی آن DoH در دسترس نباشد، mihomo به‌دلیل نبود پیکربندی ECH اتصال را رد می‌کند (همهٔ گره‌ها از کار می‌افتند)؛ در تردید پر نکنید.</p></div>
+      </div>
+
+      <div class="row end" style="margin-top:12px"><button class="primary" id="btnSaveAdvanced">ذخیرهٔ تنظیمات خروجی و پیشرفته</button></div>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>پشتیبان و انتقال پیکربندی</h2>
+      <p class="hint">خروجی گرفتن <b>پیکربندی بدون اطلاعات حساس </b>: شامل UUID، رمز Trojan، مسیرهای ورودی، دامنهٔ سفارشی و پروکسی فرود با رمز نیست. پیش از وارد کردن، تفاوت‌ها نمایش داده می‌شود.</p>
+      <div class="field">
+        <label>JSON پیکربندی</label>
+        <textarea class="mono" id="cfgTransfer" rows="5" placeholder=" با «خروجی از پیکربندی فعلی» بسازید، یا پشتیبان را اینجا جای‌گذاری کنید "></textarea>
+      </div>
+      <div class="row">
+        <button class="ghost" id="btnCfgExport">خروجی از پیکربندی فعلی</button>
+        <button class="ghost" id="btnCfgPreview">پیش‌نمایش تفاوت ورود</button>
+        <button class="primary" id="btnCfgApply">اعمال واردسازی</button>
+      </div>
+      <p class="hint" id="cfgTransferHint"></p>
+    </div>
+  </section>
+</div>
+
+<!-- ==================== 登录视图 ==================== -->
+<div id="login" class="login-wrap hidden">
+  <div class="card">
+    <div class="login-head">
+      <div class="logo"><svg viewBox="0 0 256 256" aria-hidden="true"><rect width="256" height="256" rx="57" fill="#142D43"/><g transform="translate(34.92 32.3) scale(0.75)"><path d="M195.65 68.9 A96 96 0 1 0 195.65 187.1" fill="none" stroke="#FFFFFF" stroke-width="22" stroke-linecap="round"/><circle cx="55" cy="128" r="10" fill="#FFFFFF"/><path d="M83 128 L186 128" fill="none" stroke="#12B7C7" stroke-width="16" stroke-linecap="round"/><path d="M186 101 L236 128 L186 155 Z" fill="#12B7C7"/></g></svg></div>
+      <span class="logo-ver" title=" نسخهٔ هسته "></span>
+      <h2 style="justify-content:center;font-size:18px">پنل مدیریت دارلی</h2>
+      <p class="muted" style="margin:4px 0 0">رمز مدیر را وارد کنید تا تنظیمات پنل باز شود</p>
+    </div>
+    <div class="field">
+      <label for="loginPassword">رمز مدیر</label>
+      <input id="loginPassword" type="password" placeholder=" رمز پنل (PANEL_PASSWORD) را وارد کنید " autocomplete="current-password" />
+    </div>
+    <button class="primary" id="btnLogin" style="width:100%;padding:10px">ورود به کنسول</button>
+    <p class="muted" id="loginHint" style="margin:10px 0 0;text-align:center"></p>
+  </div>
+</div>
+
+<div class="toast" id="toast"></div>
+
+<style id="theme-light">
+  /* ===== 亮色主题：body.light 下覆盖变量与硬编码颜色 ===== */
+  body.light {
+    --bg-base: #f2f5fa;
+    --bg-elevated: #ffffff;
+    --bg-card: rgba(255, 255, 255, 0.92);
+    --bg-input: #eef2f7;
+    --bg-hover: rgba(0, 0, 0, 0.04);
+    --border: rgba(15, 23, 42, 0.12);
+    --border-focus: #0C8C99;
+    --text-main: #0f172a;
+    --text-secondary: #475569;
+    --text-muted: #94a3b8;
+    --primary: #0C8C99;
+    --primary-hover: #0A7480;
+    --primary-fill: #0A7480;
+    --primary-fill-hover: #086069;
+    --primary-on-fill: #FFFFFF;
+    --primary-glow: rgba(12, 140, 153, 0.14);
+    --accent: #0A7480;
+    --ok: #059669; --ok-bg: rgba(5, 150, 105, 0.12);
+    --warn: #d97706; --warn-bg: rgba(217, 119, 6, 0.14);
+    --err: #dc2626; --err-bg: rgba(220, 38, 38, 0.12);
+    --shadow: 0 10px 30px -12px rgba(15, 23, 42, 0.18);
+    background-color: var(--bg-base);
+    background-image:
+      radial-gradient(ellipse 80% 50% at 50% -15%, rgba(12, 140, 153, 0.10), transparent),
+      radial-gradient(ellipse 50% 40% at 85% 10%, rgba(10, 116, 128, 0.07), transparent);
+  }
+  body.light nav.tabs { background: #ffffff; }
+  body.light button:not(.primary):not(.danger) { background: #e5eaf2; color: var(--text-main); }
+  body.light button:not(.primary):not(.danger):hover:not(:disabled) { background: #d5dde8; }
+  body.light button.ghost { background: #ffffff; border-color: var(--border); }
+  body.light button.ghost:hover:not(:disabled) { background: #eef2f7; border-color: rgba(15, 23, 42, 0.22); }
+  body.light button.primary { color: var(--primary-on-fill); }
+  body.light label { color: #334155; }
+  body.light input[readonly] { background: #eef2f7; color: #334155; }
+  body.light th { background: #f6f8fc; color: var(--text-secondary); }
+  body.light tbody tr:hover { background: rgba(15, 23, 42, 0.035); }
+  body.light pre.cmd { background: #f6f8fc; color: #0A7480; }
+  body.light code, body.light code.inline { color: #0A7480; background: var(--bg-input); }
+  body.light .fold { background: rgba(255, 255, 255, 0.75); }
+  body.light .fold > summary { color: #334155; }
+  body.light .fold > summary:hover { background: var(--bg-hover); color: var(--text-main); }
+  body.light .stat .item,
+  body.light .step-card,
+  body.light .source,
+  body.light .switch-box { background: rgba(15, 23, 42, 0.02); }
+  body.light .source.on { background: rgba(12, 140, 153, 0.06); border-color: rgba(12, 140, 153, 0.45); }
+  body.light .pill { background: rgba(15, 23, 42, 0.04); }
+  body.light .tip { background: rgba(12, 140, 153, 0.06); }
+  body.light .toast { background: #ffffff; border-color: rgba(15, 23, 42, 0.12); color: var(--text-main); }
+  body.light .tag { border-color: var(--border); }
+</style>
+<script>
+/* ===== 主题切换：右上角色盘按钮，选择持久化到 localStorage ===== */
+(function () {
+  var KEY = 'cfpilot.theme';
+  function apply(light) { document.body.classList.toggle('light', light); }
+  try { apply(localStorage.getItem(KEY) === 'light'); } catch (e) {}
+  var btn = document.getElementById('btnTheme');
+  if (btn) {
+    btn.addEventListener('click', function () {
+      var light = !document.body.classList.contains('light');
+      apply(light);
+      try { localStorage.setItem(KEY, light ? 'light' : 'dark'); } catch (e) {}
+    });
+  }
+})();
+</script>
+<script>
+(function () {
+  'use strict';
+
+  // === [Module 1: Application State & DOM Helpers] ===
+  var state = {
+    config: null,
+    status: null,
+    nodes: []
+  };
+
+  var toastTimer = null;
+  function $(id) { return document.getElementById(id); }
+
+
+  /* ===== Darli faMsg — Persian layer for server messages ===== */
+
+    var FA_MSG_EXACT = {
+
+          "未登录或会话已过期": "نشست شما منقضی یا فعال نیست؛ دوباره وارد شوید",
+
+          "请输入密码": "رمز را وارد کنید",
+
+          "密码错误": "رمز نادرست است",
+
+          "Token 校验失败": "اعتبارسنجی توکن ناموفق بود",
+
+          "接口不存在": "این سرویس وجود ندارد",
+
+          "缺少配置对象": "شیء پیکربندی فرستاده نشده",
+
+          "缺少 raw 字段": "فیلد raw وجود ندارد",
+
+          "请求体过大": "بدنهٔ درخواست بیش از حد بزرگ است",
+
+          "请求体解析失败": "تجزیهٔ بدنهٔ درخواست ناموفق بود",
+
+          "面板数据损坏": "داده‌های پنل آسیب دیده‌اند",
+
+          "没有可导入的字段（确认是本项目导出的配置文件？）": "هیچ فیلدی برای واردسازی نیست (مطمئن شوید فایل خروجی همین پروژه است؟)",
+
+          "没有可识别的条目（已跳过": "هیچ مورد شناخته‌شده‌ای نیست (نادیده گرفته شد:",
+
+          "行）": "خط)",
+
+          "没有可识别的反代入口": "هیچ ورودی پروکسی معکوس شناخته‌شده‌ای نیست",
+
+          "分流规则过长（上限 20000 字符）": "قوانین تفکیک بیش از حد بلند است (سقف ۲۰٬۰۰۰ نویسه)",
+
+          "没有可用的出站拨号方式": "هیچ روش شماره‌گیری خروجی در دسترس نیست",
+
+          "未配置落地代理": "پروکسی فرود پیکربندی نشده",
+
+          "未配置 ProxyIP": "ProxyIP پیکربندی نشده",
+
+          "当前运行时不支持 startTls": "این زمان‌اجرا از startTls پشتیبانی نمی‌کند",
+
+          "VLESS 头未到达": "سربرگ VLESS نرسید",
+
+          "SOCKS5 握手失败：非法响应": "دست‌دهی SOCKS5 ناموفق: پاسخ نامعتبر",
+
+          "SOCKS5 用户名/密码认证失败": "احراز کاربر/رمز SOCKS5 ناموفق",
+
+          "SOCKS5 CONNECT 响应非法": "پاسخ SOCKS5 CONNECT نامعتبر است",
+
+          "SOCKS5 响应截断": "پاسخ SOCKS5 ناقص است",
+
+          "SOCKS5 响应地址类型非法": "نوع نشانی در پاسخ SOCKS5 نامعتبر است",
+
+          "HTTP 代理响应非法": "پاسخ پروکسی HTTP نامعتبر است",
+
+          "HTTP 代理响应不完整（连接被提前关闭）": "پاسخ پروکسی HTTP ناکامل است (اتصال زود بسته شد)",
+
+          "HTTP 代理响应头超过 8192 字节": "سربرگ پاسخ پروکسی HTTP از ۸۱۹۲ بایت بیشتر است",
+
+          "远程优选池响应超过 {bytes} 字节上限": "پاسخ استخر بهینه راه دور از سقف {bytes} بایت گذشته است",
+
+          "CPU 预算超限（{ms}ms），已提前中止": "بودجهٔ CPU تمام شد ({ms}ms)؛ عملیات زودتر متوقف شد"
+
+    };
+
+    var FA_MSG_RULES = [
+
+      [/^SOCKS5 不支持的认证方式：(.+)$/, "روش احراز SOCKS5 پشتیبانی نمی‌شود: $1"],
+
+      [/^HTTP 代理握手超时（(.+?) 无响应）$/, "مهلت دست‌دهی پروکسی HTTP تمام شد (بدون پاسخ: $1)"],
+
+      [/^(.+?)超时（(.+?) 无响应）$/, "$1 به مهلت رسید (بدون پاسخ: $2)"],
+
+      [/^远程优选池响应超过 (\d+) 字节上限$/, "پاسخ استخر بهینهٔ راه دور از سقف $1 بایت گذشته است"],
+
+      [/^CPU 预算超限（(.+?)ms），已提前中止$/, "بودجهٔ CPU فراتر رفت ($1ms)؛ عملیات متوقف شد"],
+
+      [/^(.+?)（已跳过 (\d+) 行）$/, "$1 (خط‌های ناخوانا: $2)"],
+
+      [/^\[自研数据面\] 101 响应构造失败：(.*)$/, "ساخت پاسخ 101 ناموفق بود: $1"]
+
+    ];
+
+
+    /* Server text arrives in upstream Chinese while the console is Persian. Every message the panel
+
+       shows goes through toast(), so this one hook covers the whole surface — no upstream edit, no
+
+       merge conflict, and the original string is kept for anything we have not translated yet. */
+
+    function faMsg(s) {
+
+      if (s == null) return s;
+
+      var t = String(s).replace(/\s+/g, " ").trim();
+
+      if (Object.prototype.hasOwnProperty.call(FA_MSG_EXACT, t)) return FA_MSG_EXACT[t];
+
+      for (var i = 0; i < FA_MSG_RULES.length; i++) {
+
+        if (FA_MSG_RULES[i][0].test(t)) return t.replace(FA_MSG_RULES[i][0], FA_MSG_RULES[i][1]);
+
+      }
+
+      return s;
+
+    }
+
+  /* ===== end Darli faMsg ===== */
+
+  function toast(msg, isErr) {
+    var t = $('toast');
+    t.textContent = faMsg(msg);
+    t.className = 'toast show' + (isErr ? ' err' : '');
+    if (toastTimer) clearTimeout(toastTimer);
+    toastTimer = setTimeout(function () { t.className = 'toast'; }, 3000);
+  }
+
+  function esc(s) {
+    return String(s == null ? '' : s).replace(/[&<>"']/g, function (c) {
+      return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c];
+    });
+  }
+
+  // IPv6 直接拼 `:端口` 会显示成 `2606:4700::1:443` —— 分不清地址到哪结束，
+  // 与订阅里 `[…]:443` 的写法也不一致，复制出去会被解析成另一个地址。
+  function hostTxt(ip) {
+    var v = String(ip == null ? '' : ip);
+    return v.indexOf(':') >= 0 ? '[' + v + ']' : v;
+  }
+
+  // === [Module 2: HTTP API Client] ===
+  function api(path, options) {
+    options = options || {};
+    options.credentials = 'same-origin';
+    options.headers = Object.assign({ 'Content-Type': 'application/json' }, options.headers || {});
+    return fetch(path, options).then(function (r) {
+      var isLogin = /\/api\/v1\/login$/.test(path);
+      // ⚠️ quiet401：等待会话生效时不弹登录页（见 waitSession 的说明）。
+      if (r.status === 401 && !isLogin && !options.quiet401) {
+        showLogin();
+        throw new Error(' نشست منقضی شده؛ دوباره وارد شوید ');
+      }
+      return r.json().then(function (data) {
+        if (!r.ok || data.ok === false) {
+          throw new Error(data.error || ('درخواست ناموفق بود (HTTP ' + r.status + ')'));
+        }
+        return data;
+      }).catch(function (e) {
+        if (e instanceof SyntaxError) throw new Error('سرور پاسخ غیر JSON فرستاد ( ' + r.status + ')');
+        throw e;
+      });
+    });
+  }
+
+  // === [Module 3: Authentication & Bootstrap] ===
+  function showLogin() {
+    $('app').classList.add('hidden');
+    $('login').classList.remove('hidden');
+    $('loginPassword').focus();
+  }
+
+  function showApp() {
+    $('login').classList.add('hidden');
+    $('app').classList.remove('hidden');
+  }
+
+  function doLogin() {
+    var pwd = $('loginPassword').value;
+    var hint = $('loginHint');
+    if (!pwd) { toast('رمز مدیر را وارد کنید ', true); return; }
+    if (hint) { hint.textContent = 'در حال بررسی هویت… '; hint.className = 'muted'; }
+    api('/api/v1/login', { method: 'POST', body: JSON.stringify({ password: pwd }) })
+      .then(function () {
+        // ⚠️ 登录成功**不等于**会话立刻可用。
+        //
+        // 会话存在 KV 里，而 KV 的读是最终一致的（边缘缓存约 60 秒）。
+        // 登录请求刚写进去，紧接着的「查会话」可能读不到 ——
+        // 于是 authenticated=false，界面把用户弹回登录页。
+        //
+        // 表现就是「密码输对了，又回到登录页面」。
+        //
+        // 这里等一下会话生效再进主界面：宁可多等几秒，
+        // 也不要让用户以为自己密码错了。
+        if (hint) { hint.textContent = 'در حال بررسی هویت… '; hint.className = 'muted'; }
+        return waitSession();
+      })
+      .then(function () {
+        if (hint) hint.textContent = '';
+        showApp();
+        boot();
+        toast('خوش آمدید؛ ورود موفق بود ');
+      })
+      .catch(function (e) {
+        toast(e.message, true);
+        if (hint) { hint.textContent = e.message; hint.className = 'err'; }
+      });
+  }
+
+  /**
+   * 等会话真正生效（KV 传播到位）。
+   *
+   * 登录接口返回成功只说明密码对了；会话能不能被查到还取决于 KV 的传播。
+   * 这里最多等约 12 秒 —— 期间**不弹登录页**（quiet401），
+   * 只在最终仍失败时才当作登录失败。
+   */
+  function waitSession(attempt) {
+    attempt = attempt || 0;
+    return api('/api/v1/session', { quiet401: true })
+      .then(function (s) {
+        if (s.authenticated) return true;
+        throw new Error('نشست هنوز فعال نشده ');
+      })
+      .catch(function (e) {
+        if (attempt >= 10) throw e;
+        return new Promise(function (resolve) { setTimeout(resolve, 1200); })
+          .then(function () { return waitSession(attempt + 1); });
+      });
+  }
+
+  function boot() {
+    loadKernelVersion();
+    api('/api/v1/session').then(function (s) {
+      if (!s.authenticated) { showLogin(); return; }
+      showApp();
+      loadAll();
+    }).catch(function () { showLogin(); });
+  }
+
+  // === logo 旁的内核版本号 ===
+  //
+  // 用公开的版本端点（免鉴权）而不是 /api/v1/status ——
+  // 后者要登录，登录页上的 logo 就没版本号了。
+  // 取不到就留空：版本号只是锦上添花，不能因此报错或挡住登录。
+  function loadKernelVersion() {
+    var targets = document.querySelectorAll('.logo-ver');
+    if (!targets.length) return;
+    fetch('/__cfp_version', { credentials: 'same-origin' })
+      .then(function (r) { return r.ok ? r.json() : null; })
+      .then(function (d) {
+        if (!d) return;
+        var label = d.version && d.version !== 'dev' ? 'v' + d.version : '';
+        var tip = d.build ? ('نسخهٔ هسته ' + (d.version || '') + '· ساخت ' + d.build) : '';
+        for (var i = 0; i < targets.length; i++) {
+          targets[i].textContent = label;
+          if (tip) targets[i].title = tip;
+        }
+      })
+      .catch(function () { /* 取不到就留空 */ });
+  }
+
+  function loadStatus() {
+    return api('/api/v1/status').then(function (s) {
+      state.status = s;
+      renderStatus(s);
+      return s;
+    }).catch(function (e) { toast(e.message, true); });
+  }
+
+  function loadAll() {
+    loadStatus();
+
+    api('/api/v1/pool/meta').then(function (m) {
+      $('builtinDomains').value = 'داخلی ' + m.builtin.domains + 'دامنهٔ بهینه / ' + m.builtin.cidrs + 'بازهٔ CIDR رسمی ';
+      $('domainLib').value = (m.customDomains || []).join('\n');
+    }).catch(function () {});
+
+    api('/api/v1/config').then(function (r) {
+      state.config = r.config;
+      fillConfig(r.config);
+      // 先取令牌再拼链接：签名模式下身份段是令牌而不是 UUID
+      refreshSubToken();
+    }).catch(function (e) { toast(e.message, true); });
+
+    loadNodes();
+    loadRouteProfile();
+  }
+
+  function loadRouteProfile() {
+    return api('/api/v1/route-profile').then(function (r) {
+      // 显示**生效中**的规则（自定义优先，否则内置），而不是 KV 的原始值。
+      // 之前只填 raw：没写自定义规则时 raw 是空串，用户看到「什么都没有」，
+      // 但订阅里其实有一整套内置 GEOSITE/GEOIP 规则 —— 读到的东西和生效的不是一回事。
+      $('cfgRouteProfile').value = r.text || '';
+      $('routeProfileState').textContent = r.isCustom ? '(قوانین سفارشی در حال اعمال) ' : '(اکنون قوانین داخلی فعال است؛ پس از تغییر، ذخیره کافی است) ';
+    }).catch(function () {});
+  }
+
+  function saveRouteProfile(raw, okMsg) {
+    return api('/api/v1/route-profile', { method: 'PUT', body: JSON.stringify({ raw: raw }) })
+      .then(function (r) {
+        $('cfgRouteProfile').value = r.text || '';
+        $('routeProfileState').textContent = r.isCustom ? '(قوانین سفارشی در حال اعمال) ' : '(اکنون قوانین داخلی فعال است؛ پس از تغییر، ذخیره کافی است) ';
+        toast(okMsg || 'قوانین تفکیک ذخیره شد ');
+      })
+      .catch(function (e) { toast(e.message, true); });
+  }
+
+  function previewClashYaml() {
+    var url = $('subClash').value;
+    if (!url || url.indexOf('/sub/') < 0) { toast('لینک اشتراک آماده نیست؛ اول اشتراک را نوسازی کنید ', true); return; }
+    fetch(url).then(function (r) { return r.text(); }).then(function (t) {
+      $('clashYamlPreview').value = t;
+      toast('پیش‌نمایش YAML به‌روز شد ');
+    }).catch(function (e) { toast('پیش‌نمایش ناموفق: ' + e.message, true); });
+  }
+
+  // === [Module 4: View Renderers & Form Binding] ===
+  function renderStatus(s) {
+    // 版本显示成「0.9.4 · 7e75bc4-29e1702c」：
+    // 前半是人读的语义版本（构建期从 package.json 注入），后半精确到源码内容。
+    // 早期这里显示的是服务端写死的 '0.1.0'，用户以为卡片是摆设（2026-10-28 报障）。
+    var ver = '-';
+    if (s.pkgVersion && s.pkgVersion !== 'dev') {
+      ver = s.pkgVersion + (s.version && s.version !== 'dev' ? ' · ' + s.version : '');
+    } else if (s.version && s.version !== 'dev') {
+      ver = s.version;
+    }
+    var items = [
+      ['دامنهٔ کنترل‌پلین (همین پنل) ', location.hostname],
+      ['دامنهٔ دیتاپلین (SNI/Host گره‌ها) ', s.nodeDomain || s.domain || location.hostname],
+      ['سالن لبهٔ فعلی ', s.coloLabel || s.colo || 'UNK'],
+      ['استخر بهینه‌یابی اتصال واقعی ', (s.localIps || 0) + 'مورد '],
+      ['نسخهٔ هستهٔ سامانه ', ver]
+    ];
+    $('statusBox').innerHTML = items.map(function (it) {
+      return '<div class="item"><div class="k">' + esc(it[0]) + '</div><div class="v">' + esc(it[1]) + '</div></div>';
+    }).join('');
+    // 读取时刻：证明这些值是现读的（「边缘机房」随当前网络的就近路由变化，
+    // 长期停在同一页不会自己更新，切回本页才会重新读取）。
+    var meta = $('statusMeta');
+    if (meta) {
+      var t = s.readAt ? new Date(s.readAt) : new Date();
+      meta.textContent = 'این داده‌ها خوانده شده از ' + t.toLocaleTimeString()
+        + '(با هر بازگشت به این صفحه خودکار نوسازی می‌شود؛ «سالن لبهٔ فعلی» بر پایهٔ نزدیک‌ترین مسیر شبکهٔ شماست) ';
+    }
+  }
+
+  function fillConfig(c) {
+    $('cfgUuid').value = c.uuid || '';
+    $('cfgTrojan').value = c.trojanPassword || '';
+    $('cfgWsPath').value = c.wsPath || '';
+    $('cfgTrojanPath').value = c.trojanPath || '';
+    $('cfgXhttpPath').value = c.xhttpPath || '';
+    $('cfgSubDomain').value = c.subDomain || '';
+    $('cfgSubName').value = c.subName || 'Darli';
+
+    var ports = String(c.subPorts || '443').split(/[,\s]+/).filter(Boolean);
+    Array.prototype.forEach.call(document.querySelectorAll('input[name="subPort"]'), function (cb) {
+      cb.checked = ports.indexOf(cb.value) >= 0;
+    });
+
+    var variants = String(c.subVariants || '').split(/[,;\s]+/).filter(Boolean);
+    if (!variants.length) {
+      var legacy = [];
+      if (c.subProtocol === 'vless' || c.subProtocol === 'both') {
+        if (c.subTransport === 'ws' || c.subTransport === 'both') legacy.push('vless-ws');
+        if (c.subTransport === 'xhttp' || c.subTransport === 'both') legacy.push('vless-xhttp');
+      }
+      if (c.subProtocol === 'trojan' || c.subProtocol === 'both') legacy.push('trojan');
+      variants = legacy.length ? legacy : ['vless-ws','vless-xhttp'];
+    }
+    $('cfgVarVlessWs').checked = variants.indexOf('vless-ws') >= 0;
+    $('cfgVarVlessXhttp').checked = variants.indexOf('vless-xhttp') >= 0;
+    $('cfgVarTrojan').checked = variants.indexOf('trojan') >= 0;
+
+    // 两个开关的默认值都按「未显式关闭即为开启」判断：
+    // 早期 XHTTP 用 `=== true`，而部署默认写的是 false，于是新建实例里这个开关永远是关的，
+    // 用户在面板里勾了也不生效（2026-10-28 报障）。现在部署默认 true，面板可随时关。
+    var trojanEnabled = c.enableTrojan !== false;
+    var xhttpEnabled = c.enableXhttp !== false;
+    $('cfgEnableTrojan').checked = trojanEnabled;
+    $('cfgEnableXhttp').checked = xhttpEnabled;
+    $('cfgXhttpMode').value = c.xhttpMode === 'stream-one' ? 'stream-one' : 'packet-up';
+
+    $('cfgAdd').value = c.add || '';
+    $('cfgAddApi').value = c.addApi || '';
+    $('cfgAddCsv').value = c.addCsv || '';
+    $('cfgProxyIp').value = c.proxyIp || '';
+    $('cfgSocks5').value = c.socks5 || '';
+    $('cfgHttpProxy').value = c.httpProxy || '';
+    $('cfgNat64').value = c.nat64 || '';
+    $('cfgRelayPool').value = c.relayPool || '';
+    $('cfgPinnedHosts').value = c.pinnedHosts || '';
+    // 代理调度模式：读不懂的值一律回落 'only'（与后端 normalizeProxyMode 一致）
+    $('cfgProxyMode').value = c.proxyMode || 'only';
+    $('cfgBuiltinRelay').checked = c.useBuiltinRelay !== false;
+    var fpSelect = $('cfgFingerprint');
+    var fp = c.clientFingerprint == null ? 'chrome' : String(c.clientFingerprint).trim().toLowerCase();
+    var fpKnown = Array.prototype.map.call(fpSelect.options, function (o) { return o.value; });
+    fpSelect.value = fpKnown.indexOf(fp) >= 0 ? fp : 'chrome';
+    $('cfgEchOn').checked = !!c.ech;
+    $('cfgEchHost').value = c.echHost || 'cloudflare-ech.com';
+    $('cfgEchDns').value = c.echDns || '';
+    syncEchFields();
+    $('cfgConcurrent').checked = c.concurrentDial !== false;
+    $('cfgResolvePreferred').checked = c.resolvePreferred !== false;
+    $('cfgAggressiveRedial').checked = !!c.aggressiveRedial;
+    $('cfgDataBudget').value = c.dataBudgetMB == null ? 512 : c.dataBudgetMB;
+    var relayRedial = Number(c.relayRedialMax);
+    $('cfgRelayRedial').value = String(Number.isFinite(relayRedial) ? Math.min(8, Math.max(1, Math.round(relayRedial))) : 2);
+
+    $('poolOfficial').checked = !!c.poolOfficial;
+    $('poolDomain').checked = !!c.poolDomain;
+    $('poolManual').checked = !!c.poolManual;
+    $('officialCount').value = c.officialCount || 20;
+    $('domainCount').value = c.domainCount || 10;
+    syncSourceCards();
+    captureAdvancedBaseline();
+  }
+
+  function syncEchFields() {
+    var on = $('cfgEchOn').checked;
+    $('cfgEchHost').disabled = !on;
+    $('cfgEchDns').disabled = !on;
+  }
+
+  function syncSourceCards() {
+    [['official', 'poolOfficial'], ['domain', 'poolDomain'], ['manual', 'poolManual']].forEach(function (pair) {
+      var card = $('src-' + pair[0]);
+      if (card) card.classList.toggle('on', $(pair[1]).checked);
+    });
+  }
+
+  function saveConfig(patch, okMsg) {
+    return api('/api/v1/config', { method: 'PUT', body: JSON.stringify({ config: patch }) })
+      .then(function (r) {
+        state.config = r.config;
+        fillConfig(r.config);
+        toast(okMsg || 'پیکربندی ذخیره و اعمال شد ');
+        loadNodes();
+        refreshSubLinks();
+        return r;
+      })
+      .catch(function (e) { toast(e.message, true); throw e; });
+  }
+
+  /**
+   * 在输入框下方显示一条提示。
+   *
+   * 手动指定 IP 的语法判据**只在后端**（`config-validate.ts` 的 `validateIpList`，
+   * 以解析器 `cleanIpLine` 为准），面板不重复实现 ——
+   * 两边判据不一致会出现「前端说没问题、后端却丢掉了」。
+   * 面板只负责把后端返回的「哪一行、为什么」显示出来。
+   */
+  function showIpHint(text, isErr) {
+    var hint = $('cfgAddHint');
+    if (!hint) return;
+    hint.style.display = text ? '' : 'none';
+    hint.textContent = text || '';
+    hint.style.color = isErr ? 'var(--danger)' : 'var(--text-dim)';
+  }
+
+  function loadNodes() {
+    api('/api/v1/nodes').then(function (r) {
+      state.nodes = r.nodes || [];
+      renderNodes(r);
+      renderSummary(r);
+    }).catch(function (e) { toast(e.message, true); });
+  }
+
+  function renderNodes(r) {
+    var list = (r.nodes || []).slice(0, 100);
+    var rows = list.map(function (n, i) {
+      return '<tr><td>' + (i + 1) + '</td><td><span class="tag ' + esc(n.source) + '">' + esc(n.source) + '</span></td>' +
+        '<td class="mono">' + hostTxt(n.ip) + ':' + n.port + '</td><td>' + esc(n.coloLabel || n.colo || '-') + '</td>' +
+        '<td>' + (n.latency ? n.latency + ' ms' : '-') + '</td><td>' + (n.speed ? n.speed + ' MB/s' : '-') + '</td></tr>';
+    }).join('');
+    $('nodeTable').querySelector('tbody').innerHTML = rows || '<tr><td colspan="6" class="muted">در حال حاضر هیچ گره‌ای موجود نیست</td></tr> ';
+
+    $('previewSummary').textContent = '(مجموعاً ' + (r.count || 0) + 'گره ساخته شد) ';
+
+    var warn = $('previewWarn');
+    var errors = (r.stats && r.stats.errors) || [];
+    if (errors.length) {
+      warn.className = 'warn';
+      warn.innerHTML = errors.map(function (e) { return '• ' + esc(e); }).join('<br>');
+      warn.classList.remove('hidden');
+    } else {
+      warn.classList.add('hidden');
+    }
+  }
+
+  function renderSummary(r) {
+    var groups = r.groups || [];
+    var html = groups.map(function (g) {
+      return '<span class="pill"><b>' + esc(g.name) + '</b> · ' + g.count + 'مورد</span> ';
+    }).join('');
+    if (!html) html = '<span class="muted">داده‌ای برای توزیع گره‌ها نیست</span> ';
+    html += '<span class="pill">حذف تکرار - ' + ((r.stats && r.stats.deduped) || 0) + '</span>';
+    if (r.stats && r.stats.limited) {
+      html += '<span class="pill">کاهش به سقف گره - ' + r.stats.limited + '</span>';
+    }
+    if (r.stats && r.stats.errors && r.stats.errors.length) {
+      html += '<span class="pill">راهنمایی ' + r.stats.errors.length + 'مورد</span> ';
+    }
+    if (r.stats && r.stats.countries && r.stats.countries.length) {
+      html += '<span class="pill">پالایش منطقه ' + esc(r.stats.countries.join('/')) + '</span>';
+    }
+    $('overviewSummary').innerHTML = html;
+    var local = state.status ? state.status.localIps : 0;
+    $('localState').textContent = 'استخر اتصال واقعی محلی: ' + local + 'مورد ';
+  }
+
+  // === [Module 4a: 配置备份与迁移] ===
+  //
+  // 导出用白名单（后端负责），面板只负责展示与确认。
+  // 「未包含」的字段必须明确告诉用户 —— 否则他迁移后才发现连不上。
+  function parseTransferJson() {
+    var text = $('cfgTransfer').value.trim();
+    if (!text) { toast('اول خروجی بگیرید یا JSON پیکربندی را اینجا جای‌گذاری کنید ', true); return null; }
+    try {
+      var data = JSON.parse(text);
+      var cfg = (data && data.config) ? data.config : data;
+      if (!cfg || typeof cfg !== 'object') throw new Error('یک شیء پیکربندی نیست ');
+      return cfg;
+    } catch (e) {
+      toast('تجزیهٔ JSON پیکربندی ناموفق: ' + (e && e.message ? e.message : String(e)), true);
+      return null;
+    }
+  }
+
+  function showTransferDiff(diff) {
+    if (!diff || diff.length === 0) {
+      $('cfgTransferHint').textContent = 'تفاوتی نیست؛ نیازی به واردسازی نیست. ';
+      return;
+    }
+    var html = diff.map(function (d) {
+      return '<div>' + esc(d.field) + ': ' + esc(d.from) + ' → <b>' + esc(d.to) + '</b></div>';
+    }).join('');
+    $('cfgTransferHint').innerHTML = 'تغییر می‌دهد: ' + diff.length + 'مورد: ' + html;
+  }
+
+  // === [Module 4b: 订阅签名令牌] ===
+  // 三种链接（base64 / clash / singbox）的「身份段」随模式变化：
+  //   经典模式 → UUID；签名模式 → v1.<exp>.<nonce>.<sig>
+  // 所以刷新链接前必须先知道当前令牌，否则签名模式下会拼出必然 403 的旧链接。
+  var subTokenState = { token: '', mode: 'legacy', expiresAt: 0 };
+
+  function fmtExpire(ms) {
+    if (!ms) return 'بدون انقضا ';
+    var d = new Date(ms);
+    var p = function (n) { return (n < 10 ? '0' : '') + n; };
+    return d.getFullYear() + '-' + p(d.getMonth() + 1) + '-' + p(d.getDate()) + 'انقضا ';
+  }
+
+  function renderSubTokenState() {
+    var signed = subTokenState.mode === 'signed';
+    $('subTokenState').textContent = signed
+      ? '(حالت امضا · ' + fmtExpire(subTokenState.expiresAt) + ') '
+      : 'اکنون حالت کلاسیک است؛ لینک امضاشدهٔ پایین فقط برای آزمون پیش از تغییر است ';
+    var btn = $('btnToggleSubMode');
+    btn.textContent = signed ? 'بازگشت به لینک کلاسیک ' : '② رفتن به حالت امضا ';
+    btn.className = signed ? 'ghost' : 'primary';
+  }
+
+  function refreshSubToken() {
+    return api('/api/v1/sub-token').then(function (r) {
+      subTokenState = { token: r.token || '', mode: r.mode || 'legacy', expiresAt: r.expiresAt || 0 };
+      $('subSigned').value = r.link || '';
+      renderSubTokenState();
+      refreshSubLinks();
+    }).catch(function (e) { toast(e.message, true); });
+  }
+
+  function refreshSubLinks() {
+    var cfg = state.config || {};
+    var signedMode = cfg.subToken === 'signed';
+    var token = subTokenState.token || '';
+    var uuid = ($('cfgUuid').value || cfg.uuid || '').trim();
+
+    if (signedMode && !token) {
+      var pending = 'در حال صدور لینک امضاشده؛ شتابان… ';
+      $('subAdaptive').value = pending;
+      $('subBase64').value = pending;
+      $('subClash').value = pending;
+      $('subSingbox').value = pending;
+      $('subSurge').value = pending;
+      return;
+    }
+    var ident = signedMode ? token : uuid;
+    if (!ident) {
+      var hint = 'در انتظار ساخت UUID توسط سامانه؛ کمی بعد نوسازی کنید ';
+      $('subAdaptive').value = hint;
+      $('subBase64').value = hint;
+      $('subClash').value = hint;
+      $('subSingbox').value = hint;
+      $('subSurge').value = hint;
+      return;
+    }
+    var base = location.origin + '/sub/' + encodeURIComponent(ident);
+    // 自适应地址：不带 target 参数，由服务端按 User-Agent 判定格式
+    // （见 worker-core 的 resolveFormatByUserAgent：Clash→YAML、Sing-box→JSON、Surge→Profile、其余→Base64）
+    $('subAdaptive').value = base;
+    $('subBase64').value = base + '?target=base64';
+    $('subClash').value = base + '?target=clash';
+    $('subSingbox').value = base + '?target=singbox';
+    $('subSurge').value = base + '?target=surge';
+  }
+
+  // === [Module 5: Event Listeners & User Actions] ===
+  function switchTab(tab) {
+    Array.prototype.forEach.call($('tabs').children, function (b) {
+      b.classList.toggle('active', b.getAttribute('data-tab') === tab);
+    });
+    Array.prototype.forEach.call(document.querySelectorAll('.tab-page'), function (p) {
+      p.classList.toggle('hidden', p.id !== 'tab-' + tab);
+    });
+    // 概览页的「边缘机房 / 优选池 / 内核版本」是**实时**数据：
+    // 每次切回概览都重新读一次，否则停在同一页时会一直看着加载时那一刻的值
+    // （用户曾因此以为这几张卡是硬编码的）。
+    if (tab === 'overview') loadStatus();
+    if (tab === 'sub' || tab === 'pool') loadNodes();
+  }
+
+  /**
+   * 「出站与高级」页（出站路由 + 远程订阅源）的字段清单。
+   *
+   * 保存时只提交相对加载时的**改动字段**：
+   *   - 两个保存按钮共用本页数据，改上半部分点下方按钮也不会漏存；
+   *   - 没改过的字段不进请求体，别的页面同时保存时不会被本页旧值盖回去。
+   * 入站字段（enableTrojan / enableXhttp 等）归「入站配置」页，这里不提交。
+   */
+  var ADVANCED_FIELDS = [
+    { key: 'proxyIp', id: 'cfgProxyIp' },
+    { key: 'socks5', id: 'cfgSocks5' },
+    { key: 'httpProxy', id: 'cfgHttpProxy' },
+    { key: 'nat64', id: 'cfgNat64' },
+    { key: 'relayPool', id: 'cfgRelayPool' },
+    { key: 'pinnedHosts', id: 'cfgPinnedHosts' },
+    { key: 'proxyMode', id: 'cfgProxyMode' },
+    { key: 'useBuiltinRelay', id: 'cfgBuiltinRelay', bool: true },
+    { key: 'clientFingerprint', id: 'cfgFingerprint' },
+    { key: 'resolvePreferred', id: 'cfgResolvePreferred', bool: true },
+    { key: 'aggressiveRedial', id: 'cfgAggressiveRedial', bool: true },
+    { key: 'ech', id: 'cfgEchOn', bool: true },
+    { key: 'echHost', id: 'cfgEchHost' },
+    { key: 'echDns', id: 'cfgEchDns' },
+    { key: 'concurrentDial', id: 'cfgConcurrent', bool: true },
+    { key: 'dataBudgetMB', id: 'cfgDataBudget' },
+    { key: 'relayRedialMax', id: 'cfgRelayRedial' },
+    { key: 'addApi', id: 'cfgAddApi' },
+    { key: 'addCsv', id: 'cfgAddCsv' }
+  ];
+  var advancedBaseline = null;
+
+  /** 只取当前 DOM 原始值，用于和加载时快照比较（复选框取 checked）。 */
+  function readAdvancedRaw() {
+    var raw = {};
+    ADVANCED_FIELDS.forEach(function (f) {
+      var el = $(f.id);
+      if (!el) return;
+      raw[f.key] = f.bool ? el.checked : el.value;
+    });
+    return raw;
+  }
+
+  function captureAdvancedBaseline() {
+    advancedBaseline = readAdvancedRaw();
+  }
+
+  /** 按提交格式归一化本页全部字段（与后端校验同口径）。 */
+  function advancedPayload() {
+    return {
+      proxyIp: $('cfgProxyIp').value,
+      socks5: $('cfgSocks5').value.trim(),
+      httpProxy: $('cfgHttpProxy').value.trim(),
+      nat64: $('cfgNat64').value.trim(),
+      relayPool: $('cfgRelayPool').value.trim(),
+      pinnedHosts: $('cfgPinnedHosts').value.trim(),
+      proxyMode: $('cfgProxyMode').value,
+      useBuiltinRelay: $('cfgBuiltinRelay').checked,
+      clientFingerprint: $('cfgFingerprint').value,
+      resolvePreferred: $('cfgResolvePreferred').checked,
+      aggressiveRedial: $('cfgAggressiveRedial').checked,
+      ech: $('cfgEchOn').checked,
+      echHost: $('cfgEchHost').value.trim() || 'cloudflare-ech.com',
+      echDns: $('cfgEchDns').value.trim(),
+      concurrentDial: $('cfgConcurrent').checked,
+      dataBudgetMB: (function () { var raw = $('cfgDataBudget').value.trim(); if (!raw) return 512; var n = Math.round(Number(raw)); return Number.isFinite(n) ? Math.min(102400, Math.max(0, n)) : 512; })(),
+      // 1-8 与 config-validate 同口径：面板先夹紧，后端再校验一次。
+      relayRedialMax: Math.min(8, Math.max(1, Number($('cfgRelayRedial').value) || 2)),
+      addApi: $('cfgAddApi').value,
+      addCsv: $('cfgAddCsv').value
+    };
+  }
+
+  /** 只收集用户改过的字段，避免把本页未动的旧值覆盖到其它页面刚保存的配置。 */
+  function changedAdvancedPatch() {
+    var now = readAdvancedRaw();
+    var payload = advancedPayload();
+    var patch = {};
+    ADVANCED_FIELDS.forEach(function (f) {
+      if (!Object.prototype.hasOwnProperty.call(now, f.key)) return;
+      if (advancedBaseline && advancedBaseline[f.key] === now[f.key]) return;
+      patch[f.key] = payload[f.key];
+    });
+    return patch;
+  }
+
+  function saveAllAdvancedAndRemote(msg) {
+    if (!advancedBaseline) {
+      toast('پیکربندی کامل بار نشده؛ نوسازی کنید و دوباره بیازمایید ', true);
+      return;
+    }
+    var patch = changedAdvancedPatch();
+    if (Object.keys(patch).length === 0) {
+      toast('تغییری برای ذخیره نیست ');
+      return;
+    }
+    return saveConfig(patch, msg || 'تنظیمات خروجی و استخر راه دور ذخیره شد ');
+  }
+
+  function bind() {
+    $('btnLogin').addEventListener('click', doLogin);
+    $('loginPassword').addEventListener('keydown', function (e) { if (e.key === 'Enter') doLogin(); });
+
+    $('tabs').addEventListener('click', function (e) {
+      var btn = e.target.closest('button[data-tab]');
+      if (btn) switchTab(btn.getAttribute('data-tab'));
+    });
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-goto]'), function (btn) {
+      btn.addEventListener('click', function () { switchTab(btn.getAttribute('data-goto')); });
+    });
+
+    $('btnRefresh').addEventListener('click', function () { loadAll(); toast('وضعیت نوسازی شد '); });
+    $('btnLogout').addEventListener('click', function () {
+      api('/api/v1/logout', { method: 'POST' }).finally(function () { showLogin(); });
+    });
+
+    // ---- 顶部横幅：内核通道检查 ----
+    //
+    // 进面板 2 秒后静默查一次；按钮文字随结论变化，有更新时点击展开
+    // 两种更新方法的说明（部署维护工具 / 手动替换内核文件）。
+    var kernelCheckBusy = false;
+    function runKernelCheck(expand) {
+      if (kernelCheckBusy) return;
+      kernelCheckBusy = true;
+      var btn = $('btnKernelCheck'), hint = $('kernelHint');
+      btn.textContent = 'در حال بررسی… ';
+      api('/api/v1/kernel-check', { method: 'GET' }).then(function (r) {
+        kernelCheckBusy = false;
+        if (!r.ok) {
+          btn.textContent = 'بررسی هسته ';
+          btn.title = 'بررسی ناموفق: ' + (r.error || 'مشکل شبکه ');
+          if (expand) { hint.hidden = false; hint.textContent = 'بررسی هسته ناموفق: ' + (r.error || 'مشکل شبکه؛ کمی دوباره تلاش کنید '); }
+          return;
+        }
+        if (r.hasUpdate) {
+          btn.textContent = '⬆ هستهٔ جدید موجود است ';
+          btn.classList.add('warn-btn');
+          btn.title = 'کانال رسمی هسته، نسخهٔ تازه دارد ' + r.latestBuild;
+          if (expand) {
+            hint.hidden = false;
+            hint.innerHTML = 'هستهٔ تازه در کانال رسمی شناسایی شد: <b> ' + (r.latestBuild || 'k' + r.latestSeq) +
+              '</b> (استقرار فعلی ' + (r.currentBuild || 'ناشناخته ') + '). دو راه به‌روزرسانی:<br> ' +
+              '۱. <b>بارگیری ابزار نگهداری</b>: با تازه‌ترین نسخهٔ دسکتاپ، هسته تک‌کلیکی به‌روز می‌شود — ' +
+              '<a href="' + r.toolRelease + '" target="_blank" rel="noopener">' + r.toolRelease + '</a><br>' +
+              '۲. <b>به‌روزرسانی دستی فایل هسته</b>: دو فایل زیر را بارگیری و در کنسول Cloudflare Pages جایگزین استقرار کنید —<br> ' +
+              '&nbsp;&nbsp;&nbsp;کنترل‌پلین <a href= ' + r.assetBase + '/cfpilot-kernel-control.js" target="_blank" rel="noopener">cfpilot-kernel-control.js</a>' +
+              '· دیتاپلین <a href= ' + r.assetBase + '/cfpilot-kernel-dataplane.js" target="_blank" rel="noopener">cfpilot-kernel-dataplane.js</a>';
+          }
+        } else {
+          btn.textContent = 'هسته به‌روز است ';
+          btn.title = 'هستهٔ مستقرشده با کانال رسمی یکی است ( ' + (r.currentBuild || '') + ') ';
+          if (expand) { hint.hidden = false; hint.textContent = '✓ هستهٔ مستقرشده با کانال رسمی یکی است؛ نیازی به به‌روزرسانی نیست. '; }
+        }
+      }).catch(function (e) {
+        kernelCheckBusy = false;
+        btn.textContent = 'بررسی هسته ';
+        if (expand) { hint.hidden = false; hint.textContent = 'بررسی هسته ناموفق: ' + (e && e.message ? e.message : e); }
+      });
+    }
+    $('btnKernelCheck').addEventListener('click', function () {
+      var hint = $('kernelHint');
+      if (hint.hidden === false && $('btnKernelCheck').textContent.indexOf('⬆') === -1) { hint.hidden = true; return; }
+      runKernelCheck(true);
+    });
+    // 进面板 2 秒后静默查一次（不打扰，按钮文字静默变化）
+    setTimeout(function () { runKernelCheck(false); }, 2000);
+
+
+    ['poolOfficial', 'poolDomain', 'poolManual'].forEach(function (id) {
+      $(id).addEventListener('change', syncSourceCards);
+    });
+
+    // 入站协议开关：收敛到「入站配置」页的唯一入口
+    //
+    $('cfgEchOn').addEventListener('change', syncEchFields);
+
+    // 随机生成 UUID 按钮
+    $('btnGenUuid').addEventListener('click', function () {
+      var u = (window.crypto && window.crypto.randomUUID) ? window.crypto.randomUUID() : 'xxxxxxxx-xxxx-4xxx-yxxx-xxxxxxxxxxxx'.replace(/[xy]/g, function (c) {
+        var r = Math.random() * 16 | 0; return (c === 'x' ? r : (r & 0x3 | 0x8)).toString(16);
+      });
+      $('cfgUuid').value = u;
+      toast('UUID تصادفی تازه ساخته شد؛ «ذخیرهٔ تنظیمات ورودی» را بزنید ');
+    });
+
+    // 订阅端口：全选 / 清空
+    function setSubPortsChecked(checked) {
+      Array.prototype.forEach.call(document.querySelectorAll('input[name="subPort"]'), function (cb) {
+        cb.checked = checked;
+      });
+    }
+    $('btnAllSubPorts').addEventListener('click', function () { setSubPortsChecked(true); });
+    $('btnClearSubPorts').addEventListener('click', function () { setSubPortsChecked(false); });
+
+    // 订阅协议形态：全选 / 清空
+    var SUB_VARIANT_IDS = ['cfgVarVlessWs', 'cfgVarVlessXhttp', 'cfgVarTrojan'];
+    function setSubVariantsChecked(checked) {
+      SUB_VARIANT_IDS.forEach(function (id) {
+        var el = $(id);
+        if (el) el.checked = checked;
+      });
+    }
+    $('btnAllSubVariants').addEventListener('click', function () { setSubVariantsChecked(true); });
+    $('btnClearSubVariants').addEventListener('click', function () { setSubVariantsChecked(false); });
+
+    $('btnSavePool').addEventListener('click', function () {
+      var domains = $('domainLib').value.split(/\r?\n/).map(function (s) { return s.trim(); }).filter(Boolean);
+      api('/api/v1/pool/library', { method: 'PUT', body: JSON.stringify({ domains: domains }) })
+        .catch(function (e) { toast('ذخیرهٔ کتابخانهٔ دامنه ناموفق: ' + e.message, true); })
+        .then(function () {
+          return saveConfig({
+            poolOfficial: $('poolOfficial').checked,
+            poolDomain: $('poolDomain').checked,
+            poolManual: $('poolManual').checked,
+            officialCount: Number($('officialCount').value || 20),
+            domainCount: Number($('domainCount').value || 10),
+            poolCountries: '',
+            add: $('cfgAdd').value
+          }, 'تنظیمات منابع گره ذخیره شد ');
+          showIpHint('');
+        })
+        .catch(function (e) {
+          // 后端是唯一判据（前端不重复实现解析规则，避免两边判据不一致）。
+          // 错误信息里已经带了行号与原因 —— 显示在输入框下面，别只弹一下就没了。
+          showIpHint(e.message, true);
+        });
+    });
+
+    $('btnPreview').addEventListener('click', function () { loadNodes(); toast('پیش‌نمایش گره‌ها به‌روز شد '); });
+
+    $('btnSaveInbound').addEventListener('click', function () {
+      var subPorts = Array.prototype.map.call(
+        document.querySelectorAll('input[name="subPort"]:checked'),
+        function (cb) { return cb.value; }
+      ).join(',');
+      saveConfig({
+        uuid: $('cfgUuid').value.trim(),
+        trojanPassword: $('cfgTrojan').value.trim(),
+        wsPath: $('cfgWsPath').value.trim(),
+        trojanPath: $('cfgTrojanPath').value.trim(),
+        xhttpPath: $('cfgXhttpPath').value.trim(),
+        subDomain: $('cfgSubDomain').value.trim(),
+        subName: $('cfgSubName').value.trim() || 'Darli',
+        subPorts: subPorts || '443',
+        subVariants: [
+          $('cfgVarVlessWs').checked ? 'vless-ws' : '',
+          $('cfgVarVlessXhttp').checked ? 'vless-xhttp' : '',
+          $('cfgVarTrojan').checked ? 'trojan' : ''
+        ].filter(Boolean).join(','),
+        enableTrojan: $('cfgEnableTrojan').checked,
+        enableXhttp: $('cfgEnableXhttp').checked,
+        xhttpMode: $('cfgXhttpMode').value
+      }, 'تنظیمات ورودی ذخیره شد ');
+    });
+
+    // 高级页两个保存按钮均统一提交当前页全部字段，防止用户改了上半部分点下半部分按钮漏存
+    $('btnSaveAdvanced').addEventListener('click', function () { saveAllAdvancedAndRemote('تنظیمات خروجی و پیشرفته ذخیره شد '); });
+    $('btnSaveRemote').addEventListener('click', function () { saveAllAdvancedAndRemote('تنظیمات منابع راه دور ذخیره شد '); });
+    $('btnReloadRouteProfile').addEventListener('click', function () { loadRouteProfile(); toast('قوانین تفکیک دوباره خوانده شد '); });
+    $('btnSaveRouteProfile').addEventListener('click', function () { saveRouteProfile($('cfgRouteProfile').value); });
+    $('btnClearRouteProfile').addEventListener('click', function () { if (confirm('قوانین سفارشی پاک و به قوانین داخلی بازگردانده شود؟ ')) saveRouteProfile('', 'پاک شد؛ قوانین داخلی اعمال شد '); });
+    $('btnPreviewClashYaml').addEventListener('click', previewClashYaml);
+    $('btnGotoRelay').addEventListener('click', function () {
+      switchTab('advanced');
+      var el = $('cfgRelayPool');
+      if (el) { el.focus(); el.scrollIntoView({ behavior: 'smooth', block: 'center' }); }
+    });
+
+    $('btnClearIps').addEventListener('click', function () {
+      if (!confirm('همهٔ IPهای استخر بهینه‌یابی اتصال واقعی محلی پاک شود؟ ')) return;
+      api('/api/v1/ips', { method: 'DELETE' }).then(function () { loadAll(); toast('استخر بهینه‌یابی محلی پاک شد '); })
+        .catch(function (e) { toast(e.message, true); });
+    });
+
+    // ---- 配置备份与迁移 ----
+    $('btnCfgExport').addEventListener('click', function () {
+      api('/api/v1/config/export').then(function (r) {
+        $('cfgTransfer').value = JSON.stringify(
+          { schemaVersion: r.schemaVersion, exportedAt: r.exportedAt, config: r.config },
+          null,
+          2
+        );
+        var omitted = r.omitted || [];
+        $('cfgTransferHint').innerHTML = omitted.length
+          ? 'خروجی گرفته شد. این موارد <b>وارد نشده‌اند</b> و پس از انتقال باید دستی پر شوند: ' +
+            omitted.map(function (o) { return esc(o.field) + '( ' + esc(o.reason) + ') '; }).join('، ')
+          : 'خروجی گرفته شد (بدون هیچ فیلد حساس). ';
+        toast('پیکربندی در کادر متن قرار گرفت ');
+      }).catch(function (e) { toast(e.message, true); });
+    });
+
+    $('btnCfgPreview').addEventListener('click', function () {
+      var cfg = parseTransferJson();
+      if (!cfg) return;
+      api('/api/v1/config/import', { method: 'POST', body: JSON.stringify({ config: cfg, dryRun: true }) })
+        .then(function (r) { showTransferDiff(r.diff); })
+        .catch(function (e) { toast(e.message, true); });
+    });
+
+    $('btnCfgApply').addEventListener('click', function () {
+      var cfg = parseTransferJson();
+      if (!cfg) return;
+      if (!confirm('واردسازی، موارد زیر را جایگزین می‌کند (اعتبارنامه‌ها و مسیرهای ورودی دست نمی‌خورند). ادامه می‌دهید؟ ')) return;
+      api('/api/v1/config/import', { method: 'POST', body: JSON.stringify({ config: cfg }) })
+        .then(function (r) {
+          if (r.config) {
+            state.config = r.config;
+            fillConfig(r.config);
+          }
+          showTransferDiff(r.diff);
+          toast('وارد شد ' + (r.applied || 0) + 'تنظیمات ');
+        })
+        .catch(function (e) { toast(e.message, true); });
+    });
+
+    // ---- 订阅链接安全（签名令牌）----
+    $('btnSignSub').addEventListener('click', function () {
+      refreshSubToken().then(function () {
+        toast('لینک تازه صادر شد: اول وارد و آزمون کنید، پس از نوسازی درست، حالت را تغییر دهید ');
+      });
+    });
+
+    $('btnRotateSub').addEventListener('click', function () {
+      if (!confirm(
+        'چرخش کلید 【همهٔ لینک‌های صادرشده】 را بلافاصله باطل می‌کند و بازگردانی ندارد.\n\n ' +
+        'در کلاینت‌های واردشده فقط «نوسازی اشتراک» ناموفق می‌شود و گره‌ها همچنان کار می‌کنند؛\n ' +
+        'اما باید لینک تازه را در هر دستگاه دوباره وارد کنید.\n\nادامه می‌دهید؟ '
+      )) return;
+      if (!confirm('تأیید نهایی: همین حالا کلید بچرخد؟ (لینک‌های کهنه بلافاصله باطل می‌شوند) ')) return;
+      api('/api/v1/sub-token', { method: 'POST' }).then(function (r) {
+        subTokenState = { token: r.token || '', mode: r.mode || 'legacy', expiresAt: r.expiresAt || 0 };
+        $('subSigned').value = r.link || '';
+        renderSubTokenState();
+        refreshSubLinks();
+        toast('کلید چرخید؛ همهٔ لینک‌های کهنه باطل شدند ');
+      }).catch(function (e) { toast(e.message, true); });
+    });
+
+    $('btnToggleSubMode').addEventListener('click', function () {
+      var signed = subTokenState.mode === 'signed';
+      if (!signed) {
+        if (!subTokenState.token) {
+          toast('اول «① صدور لینک تازه» را بزنید و لینک را روی دستگاه آزمون کنید، سپس تغییر حالت دهید ', true);
+          return;
+        }
+        if (!confirm(
+          'می‌خواهید به «حالت امضا» بروید.\n\nپس از تغییر:\n ' +
+          '· لینک کلاسیک (/sub/<UUID>) بلافاصله ۴۰۳ می‌دهد\n ' +
+          '· هر دستگاه باید با همان لینک امضاشدهٔ بالا دوباره وارد شود\n\n ' +
+          'مطمئن شوید لینک امضاشده را وارد و آزمون کرده‌اید.\n\تغییر داده شود؟ '
+        )) return;
+        saveConfig({ subToken: 'signed' }, 'به حالت امضا تغییر کرد ').then(function () { refreshSubToken(); });
+      } else {
+        if (!confirm(
+          'می‌خواهید به «حالت کلاسیک» برگردید.\n\nپس از بازگشت:\n ' +
+          '· لینک کلاسیک (/sub/<UUID>) دوباره در دسترس می‌شود\n ' +
+          '· لینک امضاشده همچنان کار می‌کند اما «باطل‌سازی یک‌کلیکی در صورت افشا» از بین می‌رود\n\nبازگردانده شود؟ '
+        )) return;
+        saveConfig({ subToken: 'legacy' }, 'به حالت کلاسیک بازگشت ').then(function () { refreshSubToken(); });
+      }
+    });
+
+    function loadLocalIps() {
+      api('/api/v1/ips').then(function (r) {
+        var text = (r && r.raw) || '';
+        var count = (r && r.count) || 0;
+        $('localIpsText').value = text;
+        $('localCount').textContent = count > 0 ? '(در حال حاضر ' + count + 'مورد) ' : 'در حال حاضر خالی است ';
+      }).catch(function (e) { toast(e.message, true); });
+    }
+
+    $('btnToggleLocal').addEventListener('click', function () {
+      var box = $('localBox');
+      var hidden = box.classList.toggle('hidden');
+      $('btnToggleLocal').textContent = hidden ? 'نمایش / ویرایش جزئیات ' : 'بستن جزئیات ';
+      if (!hidden) loadLocalIps();
+    });
+
+    $('btnReloadLocal').addEventListener('click', function () {
+      loadLocalIps();
+      toast('دوباره از KV خوانده شد ');
+    });
+
+    $('btnSaveLocal').addEventListener('click', function () {
+      api('/api/v1/ips', {
+        method: 'PUT',
+        body: JSON.stringify({ raw: $('localIpsText').value })
+      }).then(function (r) {
+        toast('با موفقیت ذخیره شد ' + ((r && r.count) || 0) + 'IP بهینه‌یابی محلی ');
+        loadAll();
+        loadLocalIps();
+      }).catch(function (e) { toast(e.message, true); });
+    });
+
+    $('btnRefreshSub').addEventListener('click', function () { refreshSubToken(); loadNodes(); toast('لینک اشتراک و گره‌ها نوسازی شدند '); });
+
+    Array.prototype.forEach.call(document.querySelectorAll('[data-copy]'), function (btn) {
+      btn.addEventListener('click', function () { copy($(btn.getAttribute('data-copy')).value); });
+    });
+  }
+
+  function copy(text) {
+    if (!text) { toast('چیزی برای کپی وجود ندارد ', true); return; }
+    if (navigator.clipboard && navigator.clipboard.writeText) {
+      navigator.clipboard.writeText(text).then(function () { toast('✓ در حافظه کپی شد '); })
+        .catch(function () { fallbackCopy(text); });
+    } else {
+      fallbackCopy(text);
+    }
+  }
+
+  function fallbackCopy(text) {
+    var ta = document.createElement('textarea');
+    ta.value = text;
+    ta.style.position = 'fixed';
+    ta.style.opacity = '0';
+    document.body.appendChild(ta);
+    ta.select();
+    try { document.execCommand('copy'); toast('✓ در حافظه کپی شد '); }
+    catch (e) { toast('کپی ناموفق بود؛ دستی انتخاب و کپی کنید ', true); }
+    document.body.removeChild(ta);
+  }
+
+  bind();
+  boot();
+})();
+</script>
+</body>
+</html>

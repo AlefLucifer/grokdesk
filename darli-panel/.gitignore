@@ -1,0 +1,14 @@
+# Vendored CFPilot tree — keep the workspace free of install/build noise.
+# The repo root's .gitignore already covers dist/ and __pycache__/.
+node_modules/
+.pages-zip-staging/
+coverage/
+*.tsbuildinfo
+
+# scratch renderings from tools/*.py (regenerate with: /tmp/pv/bin/python tools/preview-wordmark.py)
+tools/*.preview.png
+tools/wordmark-preview.png
+tools/darli-mark-preview.png
+
+# local preview secrets, if anyone ever drops one next to the harness
+.preview.env

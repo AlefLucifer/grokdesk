@@ -29,3 +29,9 @@ research/
 
 # Morvarid android build outputs
 morvarid/dist/
+
+# Zeus research drop (read-only evidence, not a deliverable)
+.local-scratch/
+
+# Darli Panel: vendored CFPilot fork — installs and build output stay out of git
+# (see darli-panel/.gitignore for its own rules)
