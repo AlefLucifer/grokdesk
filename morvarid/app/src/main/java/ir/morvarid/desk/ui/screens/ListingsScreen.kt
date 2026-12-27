@@ -1,5 +1,6 @@
 package ir.morvarid.desk.ui.screens
 
+import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -63,7 +64,7 @@ import ir.morvarid.desk.vm.RowSort
  * as a classified book rather than one long stream, and the filter bar is always visible:
  * «فقط رونیکا پالاس تهرانسر» or «فقط واحدهای آماده» is one tap away.
  */
-@OptIn(ExperimentalMaterial3Api::class)
+@OptIn(ExperimentalMaterial3Api::class, ExperimentalFoundationApi::class)
 @Composable
 fun ListingsScreen(vm: DeskViewModel, areaId: Long?, onOpenListing: (Long) -> Unit) {
     val filter by vm.filter.collectAsStateWithLifecycle()
@@ -224,19 +225,22 @@ private fun GroupHeading(group: RowGroup) {
 @Composable
 private fun SurfaceHeader(content: @Composable () -> Unit) {
     val extras = LocalExtras.current
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .background(MaterialTheme.colorScheme.background.copy(alpha = 0.97f))
-            .padding(top = 6.dp, bottom = 2.dp)
-    ) { content() }
-    // a hairline separates the block without adding another card
-    Box(
-        Modifier
-            .fillMaxWidth()
-            .height(1.dp)
-            .background(extras.card.copy(alpha = 0.9f))
-    )
+    // A sticky header must be a single layout node: the block plus its hairline live
+    // inside one Column.
+    Column(Modifier.fillMaxWidth()) {
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .background(MaterialTheme.colorScheme.background.copy(alpha = 0.97f))
+                .padding(top = 6.dp, bottom = 2.dp)
+        ) { content() }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .height(1.dp)
+                .background(extras.card.copy(alpha = 0.9f))
+        )
+    }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
@@ -256,18 +260,24 @@ private fun FilterSheet(vm: DeskViewModel, onDone: () -> Unit) {
     ) {
         Text("مرتب‌سازی", style = MaterialTheme.typography.titleMedium, fontWeight = FontWeight.Bold)
         Spacer(Modifier.height(8.dp))
+        val sorts = listOf(RowSort.HOT, RowSort.NEW, RowSort.PRICE_HIGH, RowSort.PRICE_LOW, RowSort.METER)
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            RowSort.values().chunked(3).forEach { row ->
-                Column(horizontalAlignment = Alignment.Start) {
-                    row.forEach { s ->
-                        FilterChip(
-                            selected = f.sort == s,
-                            onClick = { vm.patchFilter { it.copy(sort = s) } },
-                            label = { Text(s.label) }
-                        )
-                        Spacer(Modifier.height(4.dp))
-                    }
-                }
+            sorts.subList(0, 3).forEach { s ->
+                FilterChip(
+                    selected = f.sort == s,
+                    onClick = { vm.patchFilter { it.copy(sort = s) } },
+                    label = { Text(s.label) }
+                )
+            }
+        }
+        Spacer(Modifier.height(6.dp))
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            sorts.subList(3, sorts.size).forEach { s ->
+                FilterChip(
+                    selected = f.sort == s,
+                    onClick = { vm.patchFilter { it.copy(sort = s) } },
+                    label = { Text(s.label) }
+                )
             }
         }
 

@@ -114,16 +114,17 @@ object AreaRule {
         var strict: Outcome? = null
         var near: Outcome? = null
         for (area in areas) {
-            when (val o = evaluate(area, rawText)) {
-                Verdict.STRICT -> o.also { v ->
+            val o = evaluate(area, rawText)
+            when (o.verdict) {
+                Verdict.STRICT -> {
                     val cur = strict
-                    if (cur == null || v.score > cur.score ||
-                        (v.score == cur.score && v.area!!.sortOrder <= cur.area!!.sortOrder)
-                    ) strict = v
+                    if (cur == null || o.score > cur.score ||
+                        (o.score == cur.score && o.area!!.sortOrder <= cur.area!!.sortOrder)
+                    ) strict = o
                 }
-                Verdict.NEAR -> o.also { v ->
+                Verdict.NEAR -> {
                     val cur = near
-                    if (cur == null || v.score > cur.score) near = v
+                    if (cur == null || o.score > cur.score) near = o
                 }
                 Verdict.MISS -> Unit
             }

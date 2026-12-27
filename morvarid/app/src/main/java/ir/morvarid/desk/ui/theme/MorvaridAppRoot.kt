@@ -108,19 +108,18 @@ private fun AppShell(vm: DeskViewModel) {
         else -> "follow"
     }
 
+    val areaArg = backStack?.arguments?.getLong("areaId")
     val isDetail = currentRoute.startsWith("listing") || currentRoute.startsWith("settings")
 
     val headerTitle = when {
         currentRoute.startsWith("listing") -> "فایل"
         currentRoute.startsWith("settings") -> "تنظیمات"
-        backStack?.arguments?.getLong("areaId") != null ->
-            areas.firstOrNull { it.id == backStack.arguments?.getLong("areaId") }?.name
-                ?: "فایل‌های پروژه"
+        areaArg != null -> areas.firstOrNull { it.id == areaArg }?.name ?: "فایل‌های پروژه"
 
         else -> Tabs.first { it.key == activeKey }.label
     }
 
-    val pendingFollowUps = remember(reminders) { reminders.count { !it.isDone } }
+    val pendingFollowUps = remember(reminders) { reminders.count { !it.done } }
 
     Scaffold(
         containerColor = MaterialTheme.colorScheme.background,
