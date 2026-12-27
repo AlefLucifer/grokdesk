@@ -181,7 +181,13 @@ jobs:
           'install from unknown sources' if asked."
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$OUT_APK" --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
+            # Only overwrite notes that this workflow itself wrote, so a hand-written
+            # release description survives a re-tag of the same version.
+            CURRENT=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')
+            case "$CURRENT" in
+              ""|"مروارید — اپ مشاور املاک (APK)."*) gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes "$NOTES" ;;
+              *) echo "Keeping the existing hand-written release notes." ;;
+            esac
           else
             gh release create "$GITHUB_REF_NAME" "$OUT_APK" \
               --repo "$GITHUB_REPOSITORY" \
