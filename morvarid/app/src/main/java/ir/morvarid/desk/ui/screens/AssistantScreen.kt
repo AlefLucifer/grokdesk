@@ -41,6 +41,7 @@ import androidx.compose.material.icons.rounded.AutoAwesome
 import androidx.compose.material.icons.rounded.Close
 import androidx.compose.material.icons.rounded.Tune
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -74,6 +75,7 @@ import ir.morvarid.desk.vm.DeskViewModel
  * slide in, the run trace shows which local skills were used and what they cost, and the
  * composer keeps the budget visible so the user always knows what the month will look like.
  */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun AssistantScreen(vm: DeskViewModel, onOpenSetup: () -> Unit) {
     val messages by vm.chatMessages.collectAsStateWithLifecycle()
@@ -195,11 +197,7 @@ fun AssistantScreen(vm: DeskViewModel, onOpenSetup: () -> Unit) {
                 Modifier
                     .size(48.dp)
                     .clip(CircleShape)
-                    .background(
-                        if (activity.busy) extras.rose.copy(alpha = 0.25f)
-                        else if (canSend) Brush.linearGradient(listOf(extras.teal, extras.gold))
-                        else MaterialTheme.colorScheme.surfaceVariant
-                    )
+                    .background(sendFill(activity.busy, canSend, extras))
                     .clickable {
                         if (activity.busy) vm.stopAgent()
                         else if (canSend) {
@@ -225,6 +223,19 @@ fun AssistantScreen(vm: DeskViewModel, onOpenSetup: () -> Unit) {
             }
         }
     }
+}
+
+/** Fill of the send control: rose while a run is live, a gold-teal gradient when ready. */
+@Composable
+private fun sendFill(busy: Boolean, canSend: Boolean, extras: ir.morvarid.desk.ui.theme.MorvaridExtras): Brush = when {
+    busy -> Brush.linearGradient(listOf(extras.rose.copy(alpha = 0.28f), extras.rose.copy(alpha = 0.10f)))
+    canSend -> Brush.linearGradient(listOf(extras.teal, extras.gold))
+    else -> Brush.linearGradient(
+        listOf(
+            MaterialTheme.colorScheme.surfaceVariant,
+            MaterialTheme.colorScheme.surfaceVariant.copy(alpha = 0.6f)
+        )
+    )
 }
 
 @Composable
