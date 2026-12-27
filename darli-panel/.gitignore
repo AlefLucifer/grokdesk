@@ -18,3 +18,6 @@ tools/darli-mark-preview.png
 
 # پنل اپ محلی: وضعیت workerd (KV) و شناسه‌های پایدار — نباید به مخزن برود
 packages/panel-app/.state/
+
+# بیلدِ محلی؛خروجیِ آمادهٔ دانلود کلاینت در پوشهٔ releases/ می‌نشیند (آن کامیت می‌شود)
+build/
