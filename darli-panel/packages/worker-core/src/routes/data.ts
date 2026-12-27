@@ -21,7 +21,7 @@ import { timingSafeEqual } from '../util'
 import { loadDataPlaneConfig } from './control'
 import { kvConfigSnapshot } from '../config'
 import { createStore, storeKind } from '../store'
-import { quotaProbeBody, snapshotQuota } from '../quota-runtime'
+import { flushLedgerNow, quotaProbeBody, setLedgerFlushSink, snapshotQuota } from '../quota-runtime'
 
 /** 汇总出站代理池 */
 export function collectProxies(config: UserConfig): ProxyEndpoint[] {
@@ -249,6 +249,11 @@ export async function routeDataPlane(
   }
 
   const config = await loadDataPlaneConfig(env)
+  // «今日用量» باید چند دقیقه بعد از تمام‌شدنِ یک اتصال در پنل دیده شود، نه فقط
+  // وقتی ۴ مگابایتِ بعدی رد شد. این‌جا یک sink ثبت می‌کنیم تا لایهٔ پروتکل
+  // (websocket-self / xhttp) بدون آگاهی از Store بتواند در پایان تونل تسویه کند.
+  const ledgerStore = createStore(env)
+  setLedgerFlushSink((minBytes) => flushLedgerNow(ledgerStore, config, env, minBytes))
   // 配额探测端点（Darli 多账号池）：让**其它账号的面板**能读到本数据面
   // 今天的用量，从而在某个账号吃满时把客户端引走。
   //

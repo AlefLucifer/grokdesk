@@ -20,9 +20,24 @@ await build({
   banner: { js: '#!/usr/bin/env node' },
 })
 
+// هستهٔ کتابخانه‌ای: اپ گرافیکی کلاینت این را import می‌کند (بدون shebang،
+// چون قرار است ماژول باشد نه فرمان). ماژول‌های node: بیرون می‌مانند.
+await build({
+  entryPoints: [resolve(pkgRoot, 'src/core.ts')],
+  outfile: resolve(pkgRoot, 'dist/core.js'),
+  bundle: true,
+  format: 'esm',
+  platform: 'node',
+  target: 'node20',
+  minify: false,
+  legalComments: 'none',
+  external: ['node:*'],
+})
+
 const first = readFileSync(outFile, 'utf8').split('\n')
 if (!first[0]?.startsWith('#!')) throw new Error('[darli-client] 产物缺少 shebang')
 if (first[1]?.startsWith('#!')) {
   writeFileSync(outFile, [first[0], ...first.slice(2)].join('\n'), 'utf8')
 }
 console.log(`[darli-client] dist/cli.js 已生成`)
+console.log(`[darli-client] dist/core.js 已生成（هستهٔ کتابخانه‌ای اپ）`)

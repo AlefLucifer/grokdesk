@@ -702,14 +702,17 @@ export function filterByCountries(entries: NodeEntry[], countries: string[]): No
 
 /** 池键 → 中文显示名 */
 export const POOL_LABELS = {
-  official: '官方优选IP',
-  domain: '优选域名',
+  // ⚠️ این نام‌ها در اشتراک و در پنل به کاربر نشان داده می‌شوند، پس فارسی‌اند.
+  // (کد به مقدار آن‌ها وابسته نیست؛ کلید‌های `official|domain|manual|api|csv`
+  // همان چیزی است که منطق از آن استفاده می‌کند.)
+  official: 'برگزیدهٔ رسمی',
+  domain: 'دامنهٔ برگزیده',
   // 手动优选池的前缀只留「优选」两个字，族标记由**备注**提供
   // （`IPv4_…` / `IPv6_…`），于是节点名变成 `优选IPv4_SJC圣何塞_12_35.5`。
   // 这样族信息不用控制面再算一遍，数据面也只是字符串拼接。
-  manual: '优选',
-  api: '远程API',
-  csv: '测速CSV',
+  manual: 'برگزیده',
+  api: 'API راه دور',
+  csv: 'برگردانِ سرعت',
 } as const
 
 export type PoolKey = keyof typeof POOL_LABELS

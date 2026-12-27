@@ -20,7 +20,7 @@ import { ByteStream } from './stream'
 import { parseVless, parseVlessBuffer, validateVlessHeader, vlessAuthFailed, VLESS_COMMAND_TCP, type VlessHeader } from './vless'
 import type { DialResult, ProxyEndpoint } from '../outbound/dial'
 import { relay, TrafficMeter } from '../budget'
-import { creditTraffic } from '../quota-runtime'
+import { creditTraffic, settleTraffic } from '../quota-runtime'
 import { readBodyLimited } from '../util'
 
 import { dial } from '../outbound/dial'
@@ -682,6 +682,8 @@ async function pumpUplink(session: XhttpSession, dialResult: DialResult): Promis
     } catch {
       /* 已释放 */
     }
+    // هر درخواست XHTTP یک نقطهٔ تسویهٔ طبیعی است؛ آستانهٔ ۶۴KB از اسپمِ نوشتن جلوگیری می‌کند
+    settleTraffic()
   }
 }
 

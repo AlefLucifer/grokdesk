@@ -15,3 +15,6 @@ tools/darli-mark-preview.png
 
 # local preview secrets, if anyone ever drops one next to the harness
 .preview.env
+
+# پنل اپ محلی: وضعیت workerd (KV) و شناسه‌های پایدار — نباید به مخزن برود
+packages/panel-app/.state/

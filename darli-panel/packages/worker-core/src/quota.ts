@@ -47,7 +47,7 @@ export const MAX_LEDGER_WRITES_PER_DAY = 800
 export const MAX_ACCOUNTS = 12
 /** 没有配置账号池时，本账号在账本里的 ID / 展示名 */
 export const SELF_ACCOUNT_ID = 'self'
-export const SELF_ACCOUNT_NAME = '主账号'
+export const SELF_ACCOUNT_NAME = 'حساب-اصلی'
 /** 订阅 TTL：常态一天；刚切换或接近吃满时压到 5 分钟，让客户端尽快重取 */
 export const SUB_TTL_NORMAL = 86_400
 export const SUB_TTL_URGENT = 300
@@ -242,11 +242,18 @@ export class DailyLedger {
     return this.writesToday
   }
 
-  /** 落盘（把 `bytes` 计入本 isolate 的已落盘量，用于订阅生成后立刻显示） */
+  /**
+   * 落盘（把待写的量并进 KV 账本）。
+   *
+   * `minBytes` 让调用方临时压低门槛：一条隧道**结束**时只剩 200 KB，也应当立刻
+   * 记进「今日用量」——否则看视频十分钟，面板上还是 0 B，而这正是这个功能要回答
+   * 的问题。写预算（`maxWritesPerDay`）仍然拦住任何刷写口的尝试。
+   */
   async flush(
     store: LedgerStore,
     accountId: string,
-    now: number = Date.now()
+    now: number = Date.now(),
+    minBytes: number = this.flushBytes
   ): Promise<{ wrote: boolean; total: number; reason: string }> {
     const day = dayKey(now)
     if (day !== this.writeDay) {
@@ -254,7 +261,7 @@ export class DailyLedger {
       this.writesToday = 0
     }
     if (this.pending <= 0) return { wrote: false, total: 0, reason: 'empty' }
-    if (this.pending < this.flushBytes && now - this.lastFlushAt < 300_000) {
+    if (this.pending < minBytes && now - this.lastFlushAt < 300_000) {
       return { wrote: false, total: this.pending, reason: 'below-threshold' }
     }
     if (this.writesToday >= this.maxWritesPerDay) {

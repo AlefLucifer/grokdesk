@@ -15,6 +15,7 @@ import {
   defaultPool,
   parseAccounts,
   parsePeerSnapshot,
+  SELF_ACCOUNT_NAME,
   peerIsFresh,
   peerSnapshot,
   poolStatus,
@@ -36,6 +37,40 @@ export function pendingTraffic(): number {
   return ledger.pendingBytes
 }
 
+/**
+ * 隧道结束时立刻结算的最小字节数。
+ *
+ * 4 MiB 的常规门槛是为 KV 写配额设的，但「一条连接结束」是天然的批量点：
+ * 此时写一次，既不会增加写次数上限的压力（一天 800 次），又能让面板的
+ * 「今日用量」在用户用完之后就是真的。低于这个值就继续攒着。
+ */
+export const CLOSE_FLUSH_BYTES = 64 * 1024
+
+/** 由数据面注册：给它一个「写账本」的能力，协议层本身不碰 Store */
+let flushSink: ((minBytes: number) => Promise<unknown>) | null = null
+
+export function setLedgerFlushSink(sink: ((minBytes: number) => Promise<unknown>) | null): void {
+  flushSink = sink
+}
+
+/**
+ * 隧道收尾调用。刻意是 fire-and-forget：
+ * 记账永远不能把一条正常的连接弄断，也不能抛到 hibernation 事件里。
+ */
+export function settleTraffic(minBytes: number = CLOSE_FLUSH_BYTES): void {
+  if (!flushSink) return
+  if (ledger.pendingBytes < minBytes) return
+  void Promise.resolve(flushSink(minBytes)).catch(() => {
+    /* 写失败：留在 pending 里，下一次结算再试 */
+  })
+}
+
+/** 供数据面在 `setLedgerFlushSink` 里复用：把本账号待写的量写进 KV */
+export async function flushLedgerNow(store: Store, config: UserConfig, env: Env, minBytes: number): Promise<void> {
+  const pool = accountPool(config, env)
+  await ledger.flush(store as unknown as Parameters<typeof ledger.flush>[0], localAccountId(pool), Date.now(), minBytes)
+}
+
 export function ledgerDiagnostics(): { pending: number; accounted: number; writes: number } {
   return { pending: ledger.pendingBytes, accounted: ledger.accountedBytes, writes: ledger.writes }
 }
@@ -47,7 +82,7 @@ export function accountPool(config: UserConfig, env: Env): AccountSpec[] {
   const fromEnv = parseAccounts(env.DARLI_ACCOUNTS)
   if (fromEnv.length) return fromEnv
   const budget = Number(config.dailyGB ?? 0)
-  return [{ id: 'self', name: '主账号', dailyGB: Number.isFinite(budget) && budget > 0 ? budget : 0, enabled: true }]
+  return [{ id: 'self', name: SELF_ACCOUNT_NAME, dailyGB: Number.isFinite(budget) && budget > 0 ? budget : 0, enabled: true }]
 }
 
 /**

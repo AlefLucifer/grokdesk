@@ -24,6 +24,7 @@ import {
   peerSnapshot,
   poolStatus,
   secondsToReset,
+  SELF_ACCOUNT_NAME,
   subscriptionTtl,
 } from '../src/quota'
 import {
@@ -99,7 +100,8 @@ describe('账号池解析', () => {
   })
 
   it('没有配置时退化成单账号池（不限额）', () => {
-    expect(accountPool(cfg(), env)).toEqual([{ id: 'self', name: '主账号', dailyGB: 0, enabled: true }])
+    // نام حساب پیش‌فرض فارسی است: پنل فقط به اپراتور فارسی‌زبان سرو می‌دهد.
+    expect(accountPool(cfg(), env)).toEqual([{ id: 'self', name: SELF_ACCOUNT_NAME, dailyGB: 0, enabled: true }])
     expect(accountPool(cfg({ dailyGB: 80 }), env)[0]!.dailyGB).toBe(80)
   })
 })
@@ -116,6 +118,25 @@ describe('DailyLedger：阈值落盘与写配额', () => {
     expect(r.wrote).toBe(false)
     expect(r.reason).toBe('below-threshold')
     expect(ledger.pendingBytes).toBe(1000)
+  })
+
+  it('آستانهٔ پایین‌تر در پایان تونل، باقی‌مانده را فوراً در KV می‌گذارد', async () => {
+    const store = new MemoryStore()
+    const ledger = new DailyLedger(4 * 1024 * 1024, 800)
+    // اول یک نوشتنِ نرمال انجام می‌شود تا پنجرهٔ ۵ دقیقه‌ای بسته باشد
+    ledger.credit(4 * 1024 * 1024)
+    expect((await ledger.flush(store, 'self', DAY)).wrote).toBe(true)
+    ledger.credit(120 * 1024)
+    // با آستانهٔ پیش‌فرض (۴MiB) و پنجرهٔ تازه، چیزی نوشته نمی‌شود
+    const skipped = await ledger.flush(store, 'self', DAY + 1000)
+    expect(skipped.wrote).toBe(false)
+    expect(skipped.reason).toBe('below-threshold')
+    // پایان اتصال با آستانهٔ ۶۴KiB: همان مقدار فوراً ثبت می‌شود
+    const flushed = await ledger.flush(store, 'self', DAY + 2000, 64 * 1024)
+    expect(flushed.wrote).toBe(true)
+    expect(flushed.total).toBe(4 * 1024 * 1024 + 120 * 1024)
+    expect(ledger.pendingBytes).toBe(0)
+    expect(await store.get(ledgerKey('2026-05-20', 'self'))).toBe(String(4 * 1024 * 1024 + 120 * 1024))
   })
 
   it('跨过阈值才写，并且是累加而非覆盖', async () => {

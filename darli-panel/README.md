@@ -9,7 +9,7 @@
 **سهمیهٔ روزانه با نمایش مصرف و جابه‌جایی خودکار میان چند حساب کلادفلر**
 
 📘 راهنمای استقرار فارسی: [`docs/darli-panel-fa.md`](./docs/darli-panel-fa.md) ·
-📡 سهمیه و استخر حساب‌ها: بخش ۱۰ همان راهنما · 💻 کلاینت: [`packages/darli-client`](./packages/darli-client)
+📡 سهمیه و استخر حساب‌ها: بخش ۱۰ همان راهنما · 💻 کلاینت: [`packages/darli-client`](./packages/darli-client) · 🖥️ اپ گرافیکی کلاینت: [`packages/darli-client-app`](./packages/darli-client-app) (`npm run client`)
 🧾 فهرست تغییرات و حقوق بالادست: [`DARLI-NOTICE.md`](./DARLI-NOTICE.md) ·
 🔁 بازسازی برندسازی: `npm run fa` · 👁 پیش‌نمایش محلی: `npm run preview`
 

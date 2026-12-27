@@ -1,0 +1,109 @@
+<!doctype html>
+<html lang="fa" dir="rtl">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>دارلی — کلاینت اتصال</title>
+    <link rel="stylesheet" href="/styles.css" />
+    <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='9' fill='%23123a34'/%3E%3Cpath d='M16 6l7 5-7 5-7-5 7-5zm0 11l7 5-7 5-7-5 7-5z' fill='%2341d6a3'/%3E%3C/svg%3E" />
+  </head>
+  <body>
+    <div id="gate" class="gate">
+      <form class="gate-card" id="login-form" autocomplete="off">
+        <div class="gate-mark">دارلی</div>
+        <p class="gate-sub">کلاینت اتصال — رمز ورود اپ را وارد کنید</p>
+        <input id="password" type="password" inputmode="text" placeholder="رمز ورود" autocomplete="current-password" />
+        <button class="btn primary wide" type="submit">ورود</button>
+        <small class="hint">پیش‌فرض <code>darli-app</code> است؛ با <code>DARLI_CLIENT_PASSWORD</code> عوض می‌شود.</small>
+        <p class="error" id="login-error" hidden></p>
+      </form>
+    </div>
+
+    <main id="shell" class="shell" hidden>
+      <header class="topbar">
+        <div class="brand">
+          <span class="dot"></span>
+          <div>
+            <strong>دارلی</strong>
+            <em>کلاینت اتصال</em>
+          </div>
+        </div>
+
+        <div class="status" id="status-pill">
+          <span class="status-icon"></span>
+          <span id="status-text">قطع</span>
+        </div>
+
+        <div class="metrics">
+          <div><b id="m-up">۰</b><span>آپلینک</span></div>
+          <div><b id="m-down">۰</b><span>دانلود</span></div>
+          <div><b id="m-conns">۰</b><span>اتصال</span></div>
+          <div><b id="m-uptime">—</b><span>ptime</span></div>
+        </div>
+
+        <div class="actions">
+          <label class="switch" title="وقتی سهمیهٔ پنل تمام شد، خودکار به پنل بعدی برو">
+            <input type="checkbox" id="autoswitch" checked />
+            <span>سوییچ خودکار</span>
+          </label>
+          <button class="ghost" id="selftest-btn" title="یک درخواست از دل تونل بفرست و نتیجه را ببین">تست سریع</button>
+          <button class="btn primary big" id="connect-btn">وصل شدن</button>
+        </div>
+      </header>
+
+      <section class="proxy-line">
+        <div class="proxy-ports" id="proxy-ports">
+          <span>برای استفاده از ترافیک، برنامه‌ها را روی این پورت‌ها بگذارید:</span>
+          <code id="socks-addr">SOCKS5 —</code>
+          <code id="http-addr">HTTP —</code>
+        </div>
+        <button class="ghost" id="copy-proxy">کپی دستور محیطی</button>
+        <span class="selftest-note" id="selftest-note"></span>
+      </section>
+
+      <div class="grid">
+        <section class="col" id="col-panels">
+          <h2>پنل‌ها و حجم</h2>
+          <div class="cards" id="panel-cards"></div>
+
+          <form class="add-panel" id="link-form" autocomplete="off">
+            <h3>افزودن با لینک</h3>
+            <textarea id="links" rows="3" placeholder="vless://…&#10;trojan://…  (هر لینک در یک خط)"></textarea>
+            <div class="panel-tools">
+              <button class="btn primary" type="submit">افزودن گره‌ها</button>
+              <button class="ghost" type="button" id="links-clear">پاک کردن دستی‌ها</button>
+            </div>
+          </form>
+
+          <form class="add-panel" id="panel-form" autocomplete="off">
+            <h3>افزودن پنل</h3>
+            <input name="name" placeholder="نام (مثلاً پنل-من)" required />
+            <input name="url" placeholder="آدرس پنل: http://127.0.0.1:8787" required />
+            <input name="token" placeholder="توکن اشتراک (UUID پنل)" required />
+            <input name="probeToken" placeholder="توکن سهمیه (اختیاری — معمولاً همان توکن)" />
+            <button class="btn primary" type="submit">افزودن و خواندن گره‌ها</button>
+            <p class="error" id="panel-error" hidden></p>
+          </form>
+        </section>
+
+        <section class="col" id="col-nodes">
+          <h2>
+            گره‌ها
+            <span class="count" id="node-count">۰</span>
+            <input class="search" id="node-search" placeholder="جست‌وجوی گره…" />
+            <button class="ghost" id="probe-btn">سنجش تأخیر</button>
+          </h2>
+          <p class="latency-note" id="latency-note"></p>
+          <ul class="nodes" id="node-list"></ul>
+        </section>
+
+        <section class="col" id="col-log">
+          <h2>رویدادها</h2>
+          <ul class="log" id="log-list"></ul>
+        </section>
+      </div>
+    </main>
+
+    <script src="/app.js"></script>
+  </body>
+</html>

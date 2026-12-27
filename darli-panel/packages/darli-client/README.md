@@ -29,6 +29,34 @@ darli list
 | `bench [--limit 20] [--timeout 3000]` | سنجش TCP + TLS هر گره از دستگاه شما |
 | `watch [--interval 60] [--out <file>]` | نگهبان: سهمیه را می‌پاید و هنگام پر شدن عوض می‌کند |
 
+## جریانِ آزمایش‌شده (اَپ + پنلِ در حال اجرا)
+
+این ترتیب روی همین مخزن، با پنلی که با `npm run app` بالا آمده، یک‌به‌یک اجرا و
+سنجیده شده است:
+
+```bash
+HOST=0.0.0.0 npm run app                     # پنل: ۸۷۸۷ کنترل، ۸۷۸۶ دیتا
+npm run client                               # اپ کلاینت روی ۸۷۹۲
+
+export DARLI_HOME=/tmp/dhari-app
+node packages/darli-client/dist/cli.js add --name پنل-من \
+  --url http://127.0.0.1:8787 --token <uuid پنل> --probe sekret
+node packages/darli-client/dist/cli.js refresh --out /tmp/dhari-sub.txt
+node packages/darli-client/dist/cli.js connect --link "$(cat /tmp/dhari-loop.txt)" \
+  --socks 0.0.0.0:10789 --http 0.0.0.0:11082 --insecure
+
+curl -sL -x socks5h://127.0.0.1:10789 -o /dev/null -w '%{http_code} %{size_download}\n' http://pypi.org/
+curl -s -x socks5h://127.0.0.1:10789 -o /dev/null -w '%{http_code} %{size_download}\n' https://api.github.com/
+```
+
+نتیجهٔ واقعی: `200` با ۲۷۹۹۶ بایت برای HTTP و `200` با ۲۳۹۶ بایت برای HTTPS، و
+در پنل، مصرف همان روز بلافاصله ثبت می‌شود (`GET /api/v1/quota`).
+
+**چرا در لینکِ آزمون `127.0.0.1` را به `security=none` تبدیل می‌کنیم:** دیتاپلین
+آدرس‌های حلقه‌ای/خصوصی را به‌دلیل محافظت SSRF رد می‌کند. برای آزمودنِ مسیرِ کامل
+روی یک ماشین، مقصد را از بیرون بیاورید (در تست‌های واحد، یک گرهٔ WS ساختگی
+درون‌پروسه‌ای این کار را می‌کند).
+
 ## سهمیه را از کجا می‌خواند؟
 
 دو مسیر دارد و هر دو را با هم استفاده می‌کند:

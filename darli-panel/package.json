@@ -23,9 +23,11 @@
   "workspaces": [
     "packages/worker-core",
     "packages/darli-client",
+    "packages/panel-app",
     "packages/cli",
     "packages/cli-mesh",
-    "packages/ui"
+    "packages/ui",
+    "packages/darli-client-app"
   ],
   "engines": {
     "node": ">=20.10.0"
@@ -35,6 +37,7 @@
     "zip:pages": "node scripts/make-pages-zip.mjs",
     "check:geosite": "node scripts/check-geosite.mjs",
     "build:worker": "npm run build -w @darli/worker-core",
+    "app": "node packages/panel-app/src/launch.mjs",
     "deploy:workers": "node scripts/deploy-workers-poc.mjs",
     "typecheck": "npm run typecheck --workspaces --if-present",
     "test": "vitest run",
@@ -60,7 +63,9 @@
     "fa": "python3 tools/darli_rebrand.py && python3 tools/darli-fa-panel.py && python3 tools/darli-fa-messages.py",
     "fa:check": "python3 tools/darli-fa-panel.py --check",
     "preview": "node tools/darli-preview-server.mjs",
-    "test:fa": "vitest run packages/worker-core/test/panel-fa.test.ts"
+    "test:fa": "vitest run packages/worker-core/test/panel-fa.test.ts",
+    "client": "node packages/darli-client-app/src/main.mjs",
+    "build:client": "npm run build -w @darli/client"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261021.1",

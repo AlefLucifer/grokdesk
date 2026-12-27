@@ -17,7 +17,7 @@ import {
   renderSingbox,
   sampleFromCidrs,
   type RenderContext,
-} from '../src/sub-engine'
+  POOL_LABELS,} from '../src/sub-engine'
 import { PREFERRED_DOMAINS } from '../src/data/pools'
 import { base64Decode } from '../src/util'
 import type { UserConfig } from '../src/types'
@@ -614,16 +614,17 @@ describe('端到端：默认配置渲染三种订阅', () => {
     // Clash 主组是扁平的：所有节点直接列在 Darli 组里（避免客户端只显示分组）
     const yaml = renderClash(fullCtx)
     expect(yaml).toContain('- name: "Darli"')
-    expect(yaml).toContain('官方优选IP')
-    expect(yaml).toContain('优选域名')
+    // نام گروه‌ها از POOL_LABELS می‌آید و فارسی است (در اشتراک هم همین دیده می‌شود)
+    expect(yaml).toContain(POOL_LABELS.official)
+    expect(yaml).toContain(POOL_LABELS.domain)
 
     const json = JSON.parse(renderSingbox(fullCtx))
     const tags = json.outbounds
       .filter((o: { type?: string }) => o.type === 'selector')
       .map((o: { tag: string }) => o.tag)
     expect(tags).toContain('Darli')
-    expect(tags).toContain('官方优选IP')
-    expect(tags).toContain('优选域名')
+    expect(tags).toContain(POOL_LABELS.official)
+    expect(tags).toContain(POOL_LABELS.domain)
   })
 })
 

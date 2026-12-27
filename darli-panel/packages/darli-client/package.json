@@ -22,5 +22,9 @@
   "devDependencies": {
     "esbuild": "^0.24.0",
     "typescript": "^5.6.0"
+  },
+  "exports": {
+    ".": "./dist/core.js",
+    "./cli": "./dist/cli.js"
   }
 }

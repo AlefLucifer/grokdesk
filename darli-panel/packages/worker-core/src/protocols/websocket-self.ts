@@ -38,7 +38,7 @@ import {
 } from '../outbound/endpoint-health'
 import { buildDialOptions } from '../outbound/dial-options'
 import { TrafficMeter } from '../budget'
-import { creditTraffic } from '../quota-runtime'
+import { creditTraffic, settleTraffic } from '../quota-runtime'
 import { truncate } from '../util'
 import {
   classifyDialFailure,
@@ -1712,6 +1712,8 @@ export async function handleWebSocket(
   const onClose = (): void => {
     closed = true
     cleanup()
+    // پایان تونل = نقطهٔ طبیعیِ تسویهٔ سهمیه (fire-and-forget؛ هرگز اتصال را نمی‌شکند)
+    settleTraffic()
   }
   server.addEventListener('close', onClose)
   server.addEventListener('error', onClose)

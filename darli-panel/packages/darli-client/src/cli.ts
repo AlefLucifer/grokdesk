@@ -11,12 +11,14 @@
  *   refresh download the active subscription and write it out
  *   bench   measure TCP/TLS latency of the nodes in the active subscription
  *   watch   keep running: refresh quota, rotate automatically when an account drains
+ *   connect run a local SOCKS5 + HTTP proxy that tunnels through the panel's nodes
  *
  * No third-party runtime dependency: the whole client runs on Node built-ins + global fetch.
  */
-import { mkdirSync, writeFileSync } from 'node:fs'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
 import { dirname, resolve } from 'node:path'
-import { parseSubscription, describeNode, type NodeInfo } from './nodes.js'
+import { parseLink, parseSubscription, describeNode,
+  displayName, type NodeInfo } from './nodes.js'
 import {
   formatBytes,
   formatCountdown,
@@ -31,6 +33,8 @@ import {
 import { fetchQuota, fetchSubscription, mergeUsage, subscriptionUrl } from './http.js'
 import { loadState, markSwitch, removePanel, saveState, statePath, upsertPanel } from './state.js'
 import { probeNodes, rankResults } from './bench.js'
+import { openTunnel } from './tunnel.js'
+import { startHttpProxy, startSocks5, type ProxyServer } from './proxy.js'
 
 interface Flags {
   [key: string]: string | boolean
@@ -71,6 +75,10 @@ const HELP = `darli — دارلی کلاینت
   darli refresh [--target clash|base64|sing-box] [--out <file>] [--quiet]
   darli bench [--limit 20] [--timeout 3000] [--concurrency 8]
   darli watch [--interval 60] [--out <file>]
+  darli connect [--socks 127.0.0.1:1080] [--http 127.0.0.1:18080] [--node <شماره|نام>]
+                [--insecure] [--quiet]           اتصال واقعی: ترافیک از گرهٔ پنل رد می‌شود
+  darli connect --link "vless://…" [--socks …]   اتصال با لینک دستی (بدون خواندن اشتراک)
+  darli connect --test http://example.com/ [--node N]   یک درخواست، بعد تمام می‌شود (برای آزمودن)
 
 فایل وضعیت: \${DARLI_HOME:-~/.config/darli}/client.json
   «سهمیهٔ روزانه» را همان پنل تعیین می‌کند (dailyGB در تنظیمات). اگر کلاینت عددی نشان
@@ -258,6 +266,161 @@ function safeRead(file: string): string | null {
   }
 }
 
+/* ------------------------------------------------------------------ */
+/* connect — کلاینت واقعی (تونل از گره‌های پنل)                          */
+/* ------------------------------------------------------------------ */
+
+/** پیوند را می‌شکافد تا ورودی‌های `--socks/--http` هم به شکل `host:port` داده شوند */
+function splitEndpoint(value: unknown, fallbackPort: number, fallbackHost: string): { host: string; port: number } {
+  const raw = String(value ?? '').trim()
+  if (!raw) return { host: fallbackHost, port: fallbackPort }
+  const colon = raw.lastIndexOf(':')
+  if (colon <= 0) return { host: raw, port: fallbackPort }
+  const host = raw.slice(0, colon)
+  const port = Number(raw.slice(colon + 1))
+  return { host: host || fallbackHost, port: Number.isFinite(port) ? port : fallbackPort }
+}
+
+/**
+ * گره‌هایی که این نسخه می‌تواند باز کند: VLESS/Trojan روی WebSocket.
+ * XHTTP/gRPC در فهرست می‌مانند ولی رد می‌شوند — پس کاربر می‌بیند چرا.
+ */
+function connectableNodes(nodes: NodeInfo[]): NodeInfo[] {
+  return nodes.filter((n) => (n.protocol === 'vless' || n.protocol === 'trojan') && ['ws', 'websocket', ''].includes((n.network || '').toLowerCase()))
+}
+
+async function loadNodes(panel: PanelConfig, flags: Flags): Promise<NodeInfo[]> {
+  const result = await fetchSubscription(panel, { target: 'base64', timeoutMs: 25000 })
+  return parseSubscription(result.body)
+}
+
+function pickNode(nodes: NodeInfo[], wanted: string | boolean | undefined): NodeInfo {
+  const list = connectableNodes(nodes)
+  if (list.length === 0) {
+    fail('هیچ گرهٔ WebSocket قابل‌اتصالی در اشتراک نیست (این نسخه VLESS/Trojan روی WS را می‌پذیرد)')
+  }
+  const key = String(wanted ?? '').trim()
+  if (!key) return list[0]!
+  if (/^\d+$/.test(key)) {
+    const index = Number(key) - 1
+    if (index >= 0 && index < list.length) return list[index]!
+    fail(`شمارهٔ گرهٔ ${key} وجود ندارد (تا ${list.length})`)
+  }
+  const named = list.find((n) => n.name === key)
+  if (!named) fail(`گره‌ای با نام «${key}» پیدا نشد`)
+  return named!
+}
+
+async function cmdConnect(flags: Flags): Promise<void> {
+  // `--link <vless://…|trojan://…>` مسیر را دور می‌زند: همان کاری که v2rayN با
+  // «افزودن لینک دستی» می‌کند. برای تست لوکال و برای گره‌ای که پنلش در دسترس نیست.
+  const manual = String(flags.link ?? '').trim() || (flags.linkFile ? readFileSync(String(flags.linkFile), 'utf8') : '')
+  const state0 = loadState()
+  const usage = state0.panels.length > 0 ? await collectUsage(state0, { probe: true }) : {}
+  const picked = selectPanel(state0, usage)
+  let state = picked.name ? markSwitch({ ...state0, usage }, picked.name) : { ...state0, usage }
+  let panel = state.panels.length > 0 ? requirePanel(state, picked.name) : null
+  let nodes = manual ? [parseLink(manual)].filter(Boolean) as NodeInfo[] : await loadNodes(panel!, flags)
+  if (nodes.length === 0) fail('اشتراک خالی است یا لینکی داده نشده (--link …)')
+  let node = pickNode(nodes, flags.node)
+  const insecure = Boolean(flags.insecure)
+
+  const line = (text: string) => {
+    if (!flags.quiet) process.stdout.write(`${text}\n`)
+  }
+  const activeUsage = panel ? state.usage[panel.name] : undefined
+  line(`✓ گره: ${describeNode(node)}  «${displayName(node)}»`)
+  line(
+    panel ? `✓ پنل فعال: ${panel.name}` + 
+      (activeUsage && !activeUsage.unknown && activeUsage.limitBytes > 0
+        ? ` — ${formatBytes(activeUsage.usedBytes)} / ${formatBytes(activeUsage.limitBytes)} مصرف امروز`
+        : ' — بدون سقف روزانه ثبت‌شده')
+      : '✓ گره دستی (بدون پنل ثبت‌شده) — جابه‌جایی خودکار خاموش'
+  )
+  if (connectableNodes(nodes).length < nodes.length) {
+    line(`ℹ ${nodes.length - connectableNodes(nodes).length} گره با transport دیگر (XHTTP/gRPC) رد شدند`)
+  }
+
+  // آزمودنِ تک‌درخواستی: برای e2e و برای «مطمئن شوم کار می‌کند»
+  const testUrl = String(flags.test ?? '').trim()
+  if (testUrl) {
+    const url = new URL(testUrl)
+    const port = Number(url.port) || (url.protocol === 'https:' ? 443 : 80)
+    if (url.protocol === 'https:') {
+      fail('برای آزمونِ https، خودِ برنامه را روی پورت پروکسی تنظیم کنید (این گزینه http را می‌سنجد)')
+    }
+    const tunnel = await openTunnel(node, { host: url.hostname, port }, { allowInsecureTls: insecure })
+    const request = `GET ${url.pathname}${url.search} HTTP/1.1\r\nHost: ${url.hostname}\r\nUser-Agent: ${'DarliClient/1.0'}\r\nConnection: close\r\n\r\n`
+    let received = Buffer.alloc(0)
+    tunnel.onData((bytes) => {
+      received = Buffer.concat([received, Buffer.from(bytes)])
+    })
+    let closeReason = ''
+    const done = new Promise<void>((resolveDone) =>
+      tunnel.onEnd((info) => {
+        closeReason = info.reason || (info.code === 1006 ? 'بسته شدن غیرعادی' : `کد ${info.code}`)
+        resolveDone()
+      })
+    )
+    tunnel.write(new TextEncoder().encode(request))
+    await Promise.race([done, new Promise((r) => setTimeout(r, Number(flags['test-timeout'] ?? 15000)))])
+    tunnel.close()
+    const statusLine = received.subarray(0, received.indexOf('\r\n') > 0 ? received.indexOf('\r\n') : 40).toString('latin1')
+    line(`✓ پاسخ از پشت تونل: ${statusLine || '(خالی)'} — ${received.length} بایت`)
+    if (received.length === 0) fail(`تونل باز شد اما بایتی برنگشت${closeReason ? ` — ${closeReason}` : ''}`)
+    return
+  }
+
+  const socksEndpoint = splitEndpoint(flags.socks, 1080, '127.0.0.1')
+  const httpEndpoint = splitEndpoint(flags.http, 18080, '127.0.0.1')
+  const resolve = async () => {
+    if (!node) throw new Error('گره‌ای انتخاب نشده')
+    return node
+  }
+  const socks: ProxyServer = await startSocks5({ ...socksEndpoint, resolve, onEvent: line })
+  const proxy: ProxyServer = await startHttpProxy({ ...httpEndpoint, resolve, onEvent: line })
+
+  line('')
+  line(`▶ SOCKS5  ${socks.host}:${socks.port}`)
+  line(`▶ HTTP    ${proxy.host}:${proxy.port}`)
+  line('  مرورگر/برنامه را روی این پورت‌ها بگذارید؛ ترافیک از گرهٔ پنل رد می‌شود.')
+  line('  برای خروج: Ctrl+C')
+
+  // جابه‌جایی خودکار: همان منطقی که در watch است، ولی این‌جا فقط گره عوض می‌شود و
+  // کانکشن‌های باز دست‌نخورده می‌مانند (قطع کردنِ دانلود بدتر از تأخیر است).
+  const timer = setInterval(async () => {
+    if (!panel || manual) return
+    try {
+      const fresh = await collectUsage(state, { probe: true })
+      const nextPick = selectPanel(state, fresh)
+      if (!nextPick.name || nextPick.name === panel.name) {
+        state = { ...state, usage: fresh }
+        return
+      }
+      const nextPanel = requirePanel(state, nextPick.name)
+      const nextNodes = await loadNodes(nextPanel, flags)
+      const nextNode = pickNode(nextNodes, flags.node)
+      state = markSwitch({ ...state, usage: fresh }, nextPanel.name)
+      panel = nextPanel
+      nodes = nextNodes
+      node = nextNode
+      line(`↪ جابه‌جایی خودکار: ${nextPick.reason} → «${panel.name}» / ${describeNode(node)}`)
+    } catch (err) {
+      line(`⚠ بازبینی سهمیه ناموفق: ${err instanceof Error ? err.message : String(err)}`)
+    }
+  }, Math.max(30_000, nextCheckMs(panel ? state.usage[panel.name] : undefined)))
+  timer.unref?.()
+
+  await new Promise<void>((resolveStop) => {
+    const stop = () => {
+      clearInterval(timer)
+      void socks.close().then(() => proxy.close()).then(() => resolveStop())
+    }
+    process.once('SIGINT', stop)
+    process.once('SIGTERM', stop)
+  })
+}
+
 async function cmdWatch(flags: Flags): Promise<void> {
   const state0 = loadState()
   if (state0.panels.length === 0) fail('هیچ پنلی ثبت نشده')
@@ -353,6 +516,8 @@ export async function main(argv: string[]): Promise<void> {
       return cmdBench(flags)
     case 'watch':
       return cmdWatch(flags)
+    case 'connect':
+      return cmdConnect(flags)
     case 'help':
     case '--help':
     case '-h':
