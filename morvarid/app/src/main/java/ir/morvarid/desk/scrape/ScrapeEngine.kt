@@ -87,7 +87,9 @@ class ScrapeEngine(
             }
         }
 
-        notifier.notifyNewListings(newListings, areaRepository)
+        val headlineArea = newListings.firstOrNull()
+            ?.let { areaRepository.matchArea(it.title + " " + (it.district ?: ""))?.name }
+        notifier.notifyNewListings(newListings, headlineArea)
         settings.setLastScrapeAt(System.currentTimeMillis())
 
         return report.copy(

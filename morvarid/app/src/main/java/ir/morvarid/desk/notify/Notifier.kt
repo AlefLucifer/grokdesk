@@ -19,7 +19,6 @@ import ir.morvarid.desk.MainActivity
 import ir.morvarid.desk.R
 import ir.morvarid.desk.data.db.ListingEntity
 import ir.morvarid.desk.data.prefs.SettingsStore
-import ir.morvarid.desk.data.repo.AreaRepository
 import ir.morvarid.desk.scrape.ScrapedListing
 import ir.morvarid.desk.ui.theme.Format
 import kotlinx.coroutines.flow.first
@@ -72,20 +71,19 @@ class Notifier(
             ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS) ==
             PackageManager.PERMISSION_GRANTED
 
-    fun notifyNewListings(listings: List<ScrapedListing>, areas: AreaRepository) {
+    /** [areaName] is resolved by the caller because keyword matching is a suspend call. */
+    fun notifyNewListings(listings: List<ScrapedListing>, areaName: String? = null) {
         if (listings.isEmpty()) return
         if (!canNotify()) {
             Log.w(TAG, "notification skipped: POST_NOTIFICATIONS not granted")
             return
         }
-        val first = listings.first()
-        val areaName = runCatching { areas.matchArea(first.title) }?.getOrNull()?.name
         val title = if (listings.size == 1) {
             if (areaName.isNullOrBlank()) "فایل جدید پیدا شد" else "فایل جدید در $areaName"
         } else {
             "${Format.count(listings.size)} فایل جدید"
         }
-        val body = if (listings.size == 1) first.title.take(90)
+        val body = if (listings.size == 1) listings.first().title.take(90)
         else listings.take(3).joinToString("، ") { it.title.take(40) }
 
         manager.notify(
