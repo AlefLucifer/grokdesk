@@ -97,7 +97,9 @@ fun GlassCard(
                     )
                 )
         )
-        Box(Modifier.padding(16.dp)) { content() }
+        // A Column, not a Box: every card in the app writes its lines as siblings
+        // (title, facts, price, pills) and expects them to stack downward.
+        Column(Modifier.padding(16.dp)) { content() }
     }
 }
 

@@ -106,8 +106,8 @@ fun MorvaridNavBar(
     // Slow, small intensity change — a filament that is alive, not a flat icon tint.
     val pulseTransition = rememberInfiniteTransition(label = "pulse")
     val breathe by pulseTransition.animateFloat(
-        initialValue = 0.90f,
-        targetValue = 1.08f,
+        initialValue = 0.94f,
+        targetValue = 1.04f,
         animationSpec = infiniteRepeatable(tween(2100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
         label = "breathe"
     )
@@ -150,12 +150,12 @@ fun MorvaridNavBar(
                     shader = LinearGradient(
                         0f, 0f, 0f, beamBottom,
                         intArrayOf(
-                            argb(glow, 0.30f * strength),
-                            argb(glow, 0.12f * strength),
-                            argb(glow, 0.045f * strength),
+                            argb(glow, 0.15f * strength),
+                            argb(glow, 0.065f * strength),
+                            argb(glow, 0.022f * strength),
                             argb(glow, 0f)
                         ),
-                        floatArrayOf(0f, 0.34f, 0.70f, 1f),
+                        floatArrayOf(0f, 0.28f, 0.62f, 1f),
                         Shader.TileMode.CLAMP
                     )
                     maskFilter = BlurMaskFilter(40.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
@@ -166,43 +166,44 @@ fun MorvaridNavBar(
                 val poolPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     isAntiAlias = true
                     shader = RadialGradient(
-                        x, h * 0.46f, 74.dp.toPx(),
-                        intArrayOf(argb(glow, 0.26f * strength), argb(glow, 0.09f * strength), argb(glow, 0f)),
-                        floatArrayOf(0f, 0.5f, 1f),
+                        x, h * 0.48f, 62.dp.toPx(),
+                        intArrayOf(argb(glow, 0.12f * strength), argb(glow, 0.04f * strength), argb(glow, 0f)),
+                        floatArrayOf(0f, 0.45f, 1f),
                         Shader.TileMode.CLAMP
                     )
-                    maskFilter = BlurMaskFilter(26.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(32.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
-                canvas.drawCircle(x, h * 0.46f, 74.dp.toPx(), poolPaint)
+                canvas.drawCircle(x, h * 0.48f, 62.dp.toPx(), poolPaint)
 
                 // --- the fixture: a warm lip on the dock edge, no hard line -----------
+                val filament = androidx.compose.ui.graphics.lerp(Color.White, glow, 0.45f)
                 val bulbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     isAntiAlias = true
                     shader = RadialGradient(
-                        x, 2.dp.toPx(), 30.dp.toPx(),
+                        x, 1.dp.toPx(), 26.dp.toPx(),
                         intArrayOf(
-                            argb(Color.White, 0.55f * strength),
-                            argb(glow, 0.26f * strength),
+                            argb(filament, 0.22f * strength),
+                            argb(glow, 0.10f * strength),
                             argb(glow, 0f)
                         ),
-                        floatArrayOf(0f, 0.40f, 1f),
+                        floatArrayOf(0f, 0.42f, 1f),
                         Shader.TileMode.CLAMP
                     )
-                    maskFilter = BlurMaskFilter(16.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(20.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
-                canvas.drawCircle(x, 2.dp.toPx(), 30.dp.toPx(), bulbPaint)
+                canvas.drawCircle(x, 1.dp.toPx(), 26.dp.toPx(), bulbPaint)
 
                 // --- bleed along the dock edge: an ellipse of light, never a line ------
                 val spill = RectF(x - 128.dp.toPx(), -6.dp.toPx(), x + 128.dp.toPx(), 16.dp.toPx())
                 val spillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     isAntiAlias = true
                     shader = RadialGradient(
-                        x, 4.dp.toPx(), 128.dp.toPx(),
-                        intArrayOf(argb(glow, 0.20f * strength), argb(glow, 0.07f * strength), argb(glow, 0f)),
+                        x, 4.dp.toPx(), 120.dp.toPx(),
+                        intArrayOf(argb(glow, 0.085f * strength), argb(glow, 0.028f * strength), argb(glow, 0f)),
                         floatArrayOf(0f, 0.45f, 1f),
                         Shader.TileMode.CLAMP
                     )
-                    maskFilter = BlurMaskFilter(22.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(30.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
                 canvas.drawOval(spill, spillPaint)
 

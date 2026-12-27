@@ -51,6 +51,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import ir.morvarid.desk.ai.AiModel
 import ir.morvarid.desk.ai.AiProvider
 import ir.morvarid.desk.core.TextNorm
 import ir.morvarid.desk.ui.components.GlassCard
@@ -156,7 +157,7 @@ fun AiSetupScreen(vm: DeskViewModel) {
             SectionHeader(
                 "مدل",
                 subtitle = if (models.isEmpty()) "با کلید درست، فهرست مدل‌ها می‌آید"
-                else Format.count(models.size) + " مدل در دسترس",
+                else "بر پایهٔ مصرف توکن، زیاد به کم · " + Format.count(models.size) + " مدل",
                 trailing = {
                     if (busy) CircularProgressIndicator(Modifier.size(18.dp), strokeWidth = 2.dp)
                     else IconButton(onClick = {
@@ -189,7 +190,13 @@ fun AiSetupScreen(vm: DeskViewModel) {
                 }
             }
         } else {
-            items(models.take(60), key = { "m-" + it.id }) { model ->
+            // Most-consumed models first, so the one actually driving the office stays in reach;
+            // models never used keep the catalogue order underneath them.
+            val ranked = models.sortedWith(
+                compareByDescending<AiModel> { usage.byModel[it.id] ?: 0 }.thenBy { it.id }
+            )
+            items(ranked.take(60), key = { "m-" + it.id }) { model ->
+                val spent = usage.byModel[model.id] ?: 0
                 val chosen = model.id == cfg.modelId
                 Row(
                     Modifier
@@ -209,13 +216,16 @@ fun AiSetupScreen(vm: DeskViewModel) {
                     Spacer(Modifier.width(10.dp))
                     Column(Modifier.weight(1f)) {
                         Text(model.id, style = MaterialTheme.typography.bodyMedium, fontWeight = FontWeight.Bold)
-                        if (model.priceNote.isNotBlank()) {
-                            Text(
-                                model.priceNote,
-                                style = MaterialTheme.typography.labelSmall,
-                                color = extras.secondaryText
-                            )
+                        val note = if (spent > 0) {
+                            Format.count(spent) + " توکن مصرف شده" +
+                                (if (model.priceNote.isNotBlank()) " · " + model.priceNote else "")
+                        } else model.priceNote
+                        if (note.isNotBlank()) {
+                            Text(note, style = MaterialTheme.typography.labelSmall, color = extras.secondaryText)
                         }
+                    }
+                    if (spent > 0) {
+                        Pill(Format.count(spent), if (chosen) extras.teal else extras.gold)
                     }
                 }
             }
