@@ -42,19 +42,29 @@ jobs:
           set +e
           gradle assembleRelease --no-daemon --stacktrace > build.log 2>&1
           RC=$?
+          # The Actions log host is not reachable from every network, so the failure
+          # detail is published as a check annotation (readable through the REST API).
+          emit() {
+            TEXT=$(printf '%s' "$1" | sed 's/%/%25/g; s/\t/ /g' | paste -sd '~' - | sed 's/~/%0A/g')
+            echo "::error::$TEXT"
+          }
           if [ $RC -ne 0 ]; then
-            echo "::error::Gradle build failed (exit $RC)"
-            grep -E "^e: |error:|What went wrong|Execution failed|Could not resolve|Unresolved reference" build.log | head -60
+            KOTLIN=$(grep -E "^e: file://" build.log | sed -E 's#^e: file://[^ ]*/([A-Za-z0-9_]+\.kt):([0-9]+):[0-9]+: #\1:\2  #')
+            GRADLE=$(sed -n '/What went wrong/,/^\* Try/p' build.log | grep -vE "^\* Try|^What went wrong|^$" | head -6)
+            if [ -n "$KOTLIN" ]; then
+              echo "Kotlin errors: $(printf '%s\n' "$KOTLIN" | wc -l)"
+              emit "$(printf '%s\n' "$KOTLIN" | head -40)"
+            fi
+            if [ -n "$GRADLE" ]; then emit "$GRADLE"; fi
+            if [ -z "$KOTLIN" ] && [ -z "$GRADLE" ]; then
+              emit "$(tail -35 build.log)"
+            fi
             {
-              echo "### Gradle build failure"
+              echo "### Gradle build failure (exit $RC)"
               echo '```'
-              grep -E "^e: |What went wrong|Execution failed|Unresolved reference" build.log | head -60
+              printf '%s\n' "${KOTLIN:-$(tail -35 build.log)}" | head -40
               echo '```'
             } >> "$GITHUB_STEP_SUMMARY"
-            echo "--- last 60 lines ---"
-            tail -60 build.log
-          else
-            tail -12 build.log
           fi
           exit $RC
 
