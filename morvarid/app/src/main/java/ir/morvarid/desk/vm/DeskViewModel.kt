@@ -603,9 +603,17 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
     /** Lets the shell know a command was handled. */
     fun consumeNavCommand() { _navCommand.value = null }
 
+    /**
+     * A corrupt preferences file must never take the office down: the AI flows fall back to
+     * their defaults instead of propagating an exception through the view-model scope.
+     */
     private fun observeAi() {
-        viewModelScope.launch { container.aiStore.config.collect { _aiConfig.value = it } }
-        viewModelScope.launch { container.aiStore.usage.collect { _aiUsage.value = it } }
+        viewModelScope.launch {
+            runCatching { container.aiStore.config.collect { _aiConfig.value = it } }
+        }
+        viewModelScope.launch {
+            runCatching { container.aiStore.usage.collect { _aiUsage.value = it } }
+        }
     }
 
 }

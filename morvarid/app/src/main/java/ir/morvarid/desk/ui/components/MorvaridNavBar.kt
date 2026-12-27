@@ -56,6 +56,7 @@ import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.sp
 import ir.morvarid.desk.ui.theme.Format
 import ir.morvarid.desk.ui.theme.LocalExtras
@@ -94,6 +95,7 @@ fun MorvaridNavBar(
     var barWidth by remember { mutableStateOf(0f) }
     val index = tabs.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
     val slot = if (barWidth <= 0f || tabs.isEmpty()) 0f else barWidth / tabs.size
+    val crowded = tabs.size >= 6
     val targetX = (index + 0.5f) * slot
 
     val lampX by animateFloatAsState(targetX, LAMP_SPRING, label = "lamp")
@@ -276,12 +278,19 @@ fun MorvaridNavBar(
                         }
                     }
                     Spacer(Modifier.height(3.dp))
+                    // Six tabs on a narrow phone: shrink the caption instead of clipping it.
                     Text(
                         tab.label,
-                        style = MaterialTheme.typography.labelMedium,
+                        style = if (crowded) {
+                            MaterialTheme.typography.labelSmall.copy(
+                                fontSize = 10.sp,
+                                lineHeight = 11.sp
+                            )
+                        } else MaterialTheme.typography.labelMedium,
                         color = labelColor,
                         fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                        maxLines = 1
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(Modifier.height(2.dp))
                 }
