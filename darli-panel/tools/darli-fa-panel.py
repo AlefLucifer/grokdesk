@@ -59,6 +59,9 @@ def translate(text: str):
     return None
 
 
+FAMSG = re.compile(r"/\* ===== Darli faMsg [\s\S]*?end Darli faMsg ===== \*/")
+
+
 def blocked(src, pos, blocks):
     return any(a <= pos < b for a, b in blocks)
 
@@ -248,10 +251,13 @@ def main() -> None:
         gaps.append((pos, a))
         pos = b
     gaps.append((pos, len(src)))
+    # the injected faMsg table deliberately contains upstream Chinese keys — skip that region
+    famsg = [(m.start(), m.end()) for m in FAMSG.finditer(src)]
     for a, b in gaps:
         spans += offset(markup_spans(src[a:b]), a)
     for a, b in blocks:
-        spans += offset(js_spans(src[a:b]), a)
+        spans += [(x + a, y + a, t) for x, y, t in js_spans(src[a:b])
+                  if not any(fa <= x + a < fb for fa, fb in famsg)]
     leftovers = {}
     out = rtl_layer(apply(src, spans, leftovers))
 
