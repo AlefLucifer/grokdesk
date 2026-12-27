@@ -1,64 +1,225 @@
 #!/usr/bin/env python3
-"""Second pass of the reference checker: extension-function imports.
+"""Static import scanner for the morvarid Compose sources.
 
-`tools/check_refs.py` verifies project symbols. This one catches the class of CI error
-where a Compose modifier or layout extension (`padding`, `width`, `align`, …) is used in
-a file that never imports it. Any simple name imported somewhere in the project is
-assumed to need an import everywhere it is used, unless the file declares it itself.
+Two passes:
+  1. extension pass — a `Modifier.<ext>` used in a file that never imports `<ext>`
+  2. symbol pass — a well-known Compose / AndroidX type referenced but never imported
+
+Neither pass replaces the compiler. They exist because the build can only run in CI and each
+CI round trip costs minutes; this catches the whole class of "forgot an import" mistakes locally.
+
+Run from the morvarid/ directory:  python3 tools/check_imports.py
 """
-import os
+import pathlib
 import re
 import sys
-from collections import defaultdict
 
-ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "app", "src", "main", "java")
-IGNORE = {
-    "getValue", "setValue", "toLowerCase", "toUpperCase", "string", "color",
-    "it", "copy", "toString", "equals", "hashCode", "invoke",
+ROOT = pathlib.Path('app/src/main/java')
+
+# Modifier extensions that must be imported before `Modifier.foo` compiles.
+MODIFIER_EXT = [
+    'background', 'border', 'clip', 'clickable', 'combinedClickable', 'semantics', 'selectable',
+    'offset', 'absoluteOffset', 'padding', 'fillMaxSize', 'fillMaxWidth', 'fillMaxHeight',
+    'size', 'width', 'height', 'heightIn', 'widthIn', 'requiredHeight', 'alpha', 'graphicsLayer',
+    'shadow', 'drawBehind', 'drawWithCache', 'drawWithContent', 'onSizeChanged', 'verticalScroll',
+    'horizontalScroll', 'zIndex', 'blur', 'scale', 'rotate', 'testTag',
+    'clearAndSetSemantics', 'scrollbar', 'nestedScroll', 'focusable',
+]
+
+# Capitalised types that the project uses constantly and that are easy to forget when a block
+# is pasted from another screen. Map is name -> module it normally comes from (for the message).
+SYMBOLS = {
+    'Box': 'androidx.compose.foundation.layout',
+    'Row': 'androidx.compose.foundation.layout',
+    'Column': 'androidx.compose.foundation.layout',
+    'Spacer': 'androidx.compose.foundation.layout',
+    'Arrangement': 'androidx.compose.foundation.layout',
+    'Alignment': 'androidx.compose.ui',
+    'PaddingValues': 'androidx.compose.foundation.layout',
+    'BoxWithConstraints': 'androidx.compose.foundation.layout',
+    'FlowRow': 'androidx.compose.foundation.layout',
+    'Text': 'androidx.compose.material3',
+    'Icon': 'androidx.compose.material3',
+    'IconButton': 'androidx.compose.material3',
+    'Button': 'androidx.compose.material3',
+    'OutlinedButton': 'androidx.compose.material3',
+    'TextButton': 'androidx.compose.material3',
+    'Switch': 'androidx.compose.material3',
+    'Slider': 'androidx.compose.material3',
+    'Card': 'androidx.compose.material3',
+    'ElevatedCard': 'androidx.compose.material3',
+    'Surface': 'androidx.compose.material3',
+    'MaterialTheme': 'androidx.compose.material3',
+    'CircularProgressIndicator': 'androidx.compose.material3',
+    'LinearProgressIndicator': 'androidx.compose.material3',
+    'OutlinedTextField': 'androidx.compose.material3',
+    'AlertDialog': 'androidx.compose.material3',
+    'Checkbox': 'androidx.compose.material3',
+    'Scaffold': 'androidx.compose.material3',
+    'SnackbarHost': 'androidx.compose.material3',
+    'SnackbarHostState': 'androidx.compose.material3',
+    'Divider': 'androidx.compose.material3',
+    'HorizontalDivider': 'androidx.compose.material3',
+    'DropdownMenu': 'androidx.compose.material3',
+    'DropdownMenuItem': 'androidx.compose.material3',
+    'RoundedCornerShape': 'androidx.compose.foundation.shape',
+    'CircleShape': 'androidx.compose.foundation.shape',
+    'LazyColumn': 'androidx.compose.foundation.lazy',
+    'LazyRow': 'androidx.compose.foundation.lazy',
+    'itemsIndexed': 'androidx.compose.foundation.lazy',
+    'rememberLazyListState': 'androidx.compose.foundation.lazy',
+    'Canvas': 'androidx.compose.foundation',
+    'BasicText': 'androidx.compose.foundation.text',
+    'CoreTextField': 'androidx.compose.foundation.text',
+    'KeyboardActions': 'androidx.compose.foundation.text',
+    'KeyboardOptions': 'androidx.compose.foundation.text',
+    'Path': 'androidx.compose.ui.graphics',
+    'Brush': 'androidx.compose.ui.graphics',
+    'Color': 'androidx.compose.ui.graphics',
+    'Stroke': 'androidx.compose.ui.graphics.drawscope',
+    'DrawScope': 'androidx.compose.ui.graphics.drawscope',
+    'buildAnnotatedString': 'androidx.compose.ui.text',
+    'withStyle': 'androidx.compose.ui.text',
+    'SpanStyle': 'androidx.compose.ui.text',
+    'TextStyle': 'androidx.compose.ui.text',
+    'AnnotatedString': 'androidx.compose.ui.text',
+    'FontWeight': 'androidx.compose.ui.text.font',
+    'FontFamily': 'androidx.compose.ui.text.font',
+    'TextAlign': 'androidx.compose.ui.text.style',
+    'TextDecoration': 'androidx.compose.ui.text.style',
+    'TextOverflow': 'androidx.compose.ui.text.style',
+    'Modifier': 'androidx.compose.ui',
+    'Composable': 'androidx.compose.runtime',
+    'CompositionLocalProvider': 'androidx.compose.runtime',
+    'remember': 'androidx.compose.runtime',
+    'mutableStateOf': 'androidx.compose.runtime',
+    'mutableFloatStateOf': 'androidx.compose.runtime',
+    'mutableIntStateOf': 'androidx.compose.runtime',
+    'mutableStateListOf': 'androidx.compose.runtime',
+    'derivedStateOf': 'androidx.compose.runtime',
+    'staticCompositionLocalOf': 'androidx.compose.runtime',
+    'compositionLocalOf': 'androidx.compose.runtime',
+    'ProvidedValues': 'androidx.compose.runtime',
+    'LaunchedEffect': 'androidx.compose.runtime',
+    'DisposableEffect': 'androidx.compose.runtime',
+    'SideEffect': 'androidx.compose.runtime',
+    'snapshotFlow': 'androidx.compose.runtime',
+    'withFrameNanos': 'androidx.compose.runtime',
+    'getValue': 'androidx.compose.runtime',
+    'setValue': 'androidx.compose.runtime',
+    'nonRestartableComposable': 'androidx.compose.runtime',
+    'animateFloatAsState': 'androidx.compose.animation.core',
+    'animateDpAsState': 'androidx.compose.animation.core',
+    'animateColorAsState': 'androidx.compose.animation',
+    'AnimatedVisibility': 'androidx.compose.animation',
+    'AnimatedContent': 'androidx.compose.animation',
+    'fadeIn': 'androidx.compose.animation',
+    'fadeOut': 'androidx.compose.animation',
+    'expand_in': 'androidx.compose.animation',
+    'slideInVertically': 'androidx.compose.animation',
+    'slideOutVertically': 'androidx.compose.animation',
+    'slideInHorizontally': 'androidx.compose.animation',
+    'slideOutHorizontally': 'androidx.compose.animation',
+    'updateTransition': 'androidx.compose.animation',
+    'rememberInfiniteTransition': 'androidx.compose.animation.core',
+    'infiniteRepeatable': 'androidx.compose.animation.core',
+    'repeatable': 'androidx.compose.animation.core',
+    'Animatable': 'androidx.compose.animation.core',
+    'tween': 'androidx.compose.animation.core',
+    'spring': 'androidx.compose.animation.core',
+    'snap': 'androidx.compose.animation.core',
+    'keyframes': 'androidx.compose.animation.core',
+    'FastOutSlowInEasing': 'androidx.compose.animation.core',
+    'LinearEasing': 'androidx.compose.animation.core',
+    'collectAsStateWithLifecycle': 'androidx.lifecycle.compose',
+    'collectLatest': 'androidx.lifecycle',
+    'LocalContext': 'androidx.compose.ui.platform',
+    'LocalDensity': 'androidx.compose.ui.platform',
+    'LocalLayoutDirection': 'androidx.compose.ui.platform',
+    'LocalConfiguration': 'androidx.compose.ui.platform',
+    'LocalClipboardManager': 'androidx.compose.ui.platform',
+    'LocalView': 'androidx.compose.ui.platform',
+    'LocalSoftwareKeyboardController': 'androidx.compose.ui.platform',
+    'ImageVector': 'androidx.compose.ui.graphics.vector',
+    'Bitmap': 'android.graphics',
+    'Paint': 'android.graphics',
+    'Shader': 'android.graphics',
+    'RadialGradient': 'android.graphics',
+    'LinearGradient': 'android.graphics',
+    'BlurMaskFilter': 'android.graphics',
+    'PorterDuff': 'android.graphics',
+    'PorterDuffXfermode': 'android.graphics',
+    'RectF': 'android.graphics',
+    'BitmapDrawable': 'android.graphics.drawable',
+    'Canvas_android': 'android.graphics',
+    'Offset': 'androidx.compose.ui.geometry',
+    'Rect': 'androidx.compose.ui.geometry',
+    'Size_f': 'androidx.compose.ui.geometry',
+    'CornerRadius': 'androidx.compose.ui.geometry',
+    'IntOffset': 'androidx.compose.ui.unit',
+    'IntSize': 'androidx.compose.ui.unit',
+    'Dp': 'androidx.compose.ui.unit',
+    'TextStyleX': 'androidx.compose.ui.text',
+    'rememberRipple': 'androidx.compose.material.ripple',
 }
-CALL = re.compile(r"(?<![\w.])\.?([a-z]\w*)\s*\(")
-IMPORT = re.compile(r"^import\s+([\w.]+)(?:\s+as\s+(\w+))?", re.M)
-DECL = re.compile(r"(?:fun|val|var)\s+(?:<[^>]+>\s+)?(?:\w+\.)?(\w+)")
 
-files = {}
-owner = defaultdict(set)  # simple name -> fq names seen in imports anywhere
-for dirpath, _, names in os.walk(ROOT):
-    for n in names:
-        if not n.endswith(".kt"):
+# Symbols that are referenced as a receiver of a fully qualified member we should not flag.
+SKIP_NAMES = {'BitmapDrawable', 'Canvas_android', 'Size_f', 'TextStyleX', 'ProvidedValues',
+              'RectF', 'CoreTextField', 'itemsIndexed', 'expand_in', 'LinearEasing',
+              'nonRestartableComposable', 'rememberRipple', 'collectLatest', 'Rect'}
+
+
+def strip_noise(src: str) -> str:
+    src = re.sub(r'/\*.*?\*/', ' ', src, flags=re.S)
+    src = re.sub(r'//[^\n]*', ' ', src)
+    src = re.sub(r'"""[^"]*"""', '""', src, flags=re.S)
+    return re.sub(r'"(?:\\.|[^"\\])*"', '""', src)
+
+
+def referenced(name: str, code: str) -> int:
+    """Count references that look like they need an import.
+
+    A name is *not* a reference when it follows a dot (`androidx...Color`), precedes a dot
+    (`Color(0xFF..)` is fine but `Bitmap.Config` is qualified), sits in an `import`/`package`
+    line, or appears as a declaration/parameter label.
+    """
+    code = re.sub(r'^(?:import|package)\b[^\n]*', '', code, flags=re.M)
+    hits = 0
+    for m in re.finditer(r'(?<![A-Za-z0-9_$.])' + re.escape(name) + r'(?![A-Za-z0-9_$])', code):
+        after = code[m.end():m.end() + 1]
+        if after == '.':
             continue
-        p = os.path.join(dirpath, n)
-        text = open(p, encoding="utf-8").read()
-        imported = set()
-        for m in IMPORT.finditer(text):
-            simple = m.group(2) or m.group(1).split(".")[-1]
-            imported.add(simple)
-            owner[simple].add(m.group(1))
-        declared = {m.group(1) for m in DECL.finditer(text)}
-        pkg = re.search(r"^package\s+([\w.]+)", text, re.M)
-        files[p] = (pkg.group(1) if pkg else "", imported, declared, text)
+        hits += 1
+    return hits
 
-# names that are only ever reachable through an explicit import (androidx/java)
-androidx_names = {s for s, fq in owner.items() if any(f.startswith("androidx.") or f.startswith("java.") or f.startswith("kotlin.") for f in fq)}
 
 problems = []
-for p, (pkg, imported, declared, text) in files.items():
-    # same-package declarations count as available
-    same_pkg = set()
-    for q, (qpkg, _, qdecl, _) in files.items():
-        if qpkg == pkg and q != p:
-            same_pkg |= qdecl
-    body = IMPORT.sub("", text)
-    for m in CALL.finditer(body):
-        name = m.group(1)
-        if name in IGNORE or name in imported or name in declared or name in same_pkg:
+for f in sorted(ROOT.rglob('*.kt')):
+    src = f.read_text()
+    rel = str(f.relative_to(ROOT.parent.parent.parent))
+    imports = set(re.findall(r'^import\s+([\w.]+)', src, re.M))
+    imported_tails = {i.rsplit('.', 1)[-1] for i in imports}
+    code = strip_noise(src)
+    declared = set(re.findall(r'(?:class|interface|object|enum class|data class|fun|val)\s+(\w+)', src))
+
+    for ext in MODIFIER_EXT:
+        if not re.search(r'\bModifier\b[^.\n]*\.' + ext + r'\(', code):
             continue
-        if name not in androidx_names:
-            continue  # kotlin stdlib / member function we cannot attribute
-        line = body[: m.start()].count("\n") + 1
-        problems.append(f"{os.path.relpath(p, ROOT)}:{line}: {name}( ) is imported elsewhere but not here")
+        if ext in imported_tails:
+            continue
+        owners = sorted(i for i in imports if i.endswith('.' + ext))
+        note = ('imported at ' + owners[0]) if owners else 'not imported (look in androidx.compose.ui.draw / .foundation.layout / .graphics)'
+        problems.append(f'{rel}: Modifier.{ext} used but {note}')
+
+    for name, module in SYMBOLS.items():
+        if name in SKIP_NAMES or name in declared or name in imported_tails:
+            continue
+        if referenced(name, code) == 0:
+            continue
+        problems.append(f'{rel}: {name} used but not imported (from {module})')
 
 if problems:
-    print("\n".join(sorted(set(problems))))
-    print(f"\n{len(set(problems))} potential problem(s)")
+    print('\n'.join(problems))
+    print(f'\n{len(problems)} potential problem(s)')
     sys.exit(1)
-print("extension-import scan clean")
+print('import scan clean')
