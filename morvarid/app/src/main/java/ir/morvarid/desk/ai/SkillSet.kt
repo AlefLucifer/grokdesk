@@ -16,6 +16,8 @@ import ir.morvarid.desk.data.repo.ListingRepository
 import ir.morvarid.desk.vm.ListingFilter
 import ir.morvarid.desk.vm.ListingRow
 import ir.morvarid.desk.vm.RowSort
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.StateFlow
 import org.json.JSONArray
 import org.json.JSONObject
 
@@ -49,10 +51,45 @@ class SkillSet(
     private val finishReminder: (Long) -> Unit,
     private val runScan: () -> Unit,
     private val usageNow: () -> AiUsage,
-    private val configNow: () -> AiConfig
+    private val configNow: () -> AiConfig,
+    /** called after every skill run with the tool name and the tokens its output replaced */
+    private val onToolRun: (String, Int) -> Unit = { _, _ -> }
 ) {
 
     private val day = 86_400_000L
+
+    /**
+     * File ids the skills just found. The chat renders them as real file cards instead of
+     * asking the model to recite a list — that is both cheaper (no tokens for enumeration)
+     * and the reason the assistant never answers in JSON again.
+     */
+    private val _cards = MutableStateFlow<List<Long>>(emptyList())
+    val cards: StateFlow<List<Long>> = _cards
+
+    /** chars of raw ad text the local skills swallowed for the call in flight */
+    private var rawChars = 0
+    private var turnSaved = 0
+
+    /** tokens the local skills saved the model since [beginTurn] */
+    val savedThisTurn: Int get() = turnSaved
+
+    fun beginTurn() {
+        _cards.value = emptyList()
+        rawChars = 0
+        turnSaved = 0
+    }
+
+    private fun showCards(rows: List<ListingRow>) {
+        _cards.value = (rows.map { it.listing.id } + _cards.value).distinct().take(40)
+    }
+
+    /**
+     * What this call saved: the full ad text the skill read locally and did *not* send,
+     * minus the compact answer it returned. Roughly four characters to a token.
+     */
+    private fun charge(rows: List<ListingRow>) {
+        rawChars += rows.sumOf { it.listing.title.length + (it.listing.description?.length ?: 0) }
+    }
 
     // ---------------------------------------------------------------- routing
 
@@ -64,44 +101,109 @@ class SkillSet(
     fun schemasFor(message: String, allowWrites: Boolean): List<ToolSchema> {
         val m = TextNorm.fold(message)
         val out = LinkedHashSet<ToolSchema>()
+        val fileTalk = hit(m, "فایل", "آگهی", "اگه", "لیست", "ليست", "مورد", "اثر", "واحد", "خانه", "آپارتمان", "اپارتمان", "سوئیت", "سویت", "ویلا", "وللا", "زمین", "arlzi", "رهن", "اجاره", "اجاره‌نامه")
+
+        // The three tools every office question can need — always cheap, always available.
         out += officeSnapshot
-        out += searchFiles
         out += openPage
-        if (containsAny(m, "قیمت", "قیمتها", "میانگین", "میانه", "متر", "ارزان", "گران", "گران", "گرون", "تحلیل", "چقدر", "چند")) {
+        if (fileTalk || hasNumber(m) || hit(m, "پیدا", "پیداکن", "بگرد", "جست", "نشان", "چندتا", "چند تا", "چیا", "کدوم", "کدام", "بده", "برگردون")) {
+            out += searchFiles
+        }
+
+        if (hit(m, "قیمت", "قیمتها", "قیمت روز", "میانگین", "میانگين", "میانه", "متر", "متری", "ارزان", " ارزون", "ارزون", "گران", "گرون", "میلیارد", "ميليارد", "میلیون", "تومان", "بودجه", "چقدر", "چند", "کم کرد", "کاهش", "تخفیف", "چال", "معوض", "پیش‌فروش", "تحلیل", "گزارش", "رشد", "حباب", "منطقی", "عدال", "منصفانه", "زیر قیمت", "زیرِ قیمت", "زير قيمت", "گرانی", "افت")) {
             out += priceAnalysis
             out += opportunities
+            out += searchFiles
         }
-        if (containsAny(m, "داغ", "تازه", "فوری", "نردبان", "شلوغ", "بازار", "شلوغ")) out += hotFiles
-        if (containsAny(m, "شخصی", "مالک", "مالکی", "واسطه", "بی‌واسطه", "بی واسطه", "مشاور", "املاک ")) {
+        if (hit(m, "داغ", "تازه", "تازگی", "فوری", "فورى", "نردبان", "شلوغ", "بازار", "جدید", "جديd", "آخرین", "آخرين", "این هفته", "دیروز", "امروز", "بروز", "به‌روز", "شتاب", "پرترددید", "پربازدید", "کلید نخورده", "نوساز", "بازسازی")) {
+            out += hotFiles
+        }
+        if (hit(m, "شخصی", "شخصي", "مالک", "مالکی", "از مالک", "بدون واسطه", "بی واسطه", "بي واسطه", "واسطه", "کمیسیون", "سایطه", "مشاور", "املاک", "دفتر", "خودمالک", "مستقیم", "مستقيم")) {
             out += personalFiles
         }
-        if (containsAny(m, "خریدار", "مشتری", "متقاضی", "جست‌وجوگر", "بودجه", "ليست مشتری")) out += findBuyers
-        if (containsAny(m, "پروژه", "محله", "منطقه", "قاعده", "قوانین", "کلیدواژه", "کلمه", "رونیکا", "کوهک", "پیروزی", "تهرانسر", "نارنجستان", "تندگویان", "آکام", "هوافضا", "آبشار", "مرزداران", "ایرانیان", "زون")) {
+        if (hit(m, "خریدار", "متقاضی", "متقاضي", "جست‌وجوگر", "مشتری", "موکل", "لیست مشتری", "بولری", "خریدار دارد", "پول دارد", "نقد")) {
+            out += findBuyers
+        }
+        val projectTalk = hit(m, "پروژه", "پروژه‌ها", "محله", "منطقه", "قاعده", "قوانین", "کلیدواژه", "کلمه", "کلمات", "نام پروژه", "پروژه‌ی") || mentionsProject(m)
+        if (projectTalk) {
             out += areaRules
             out += areaReport
+            out += searchFiles
         }
-        if (containsAny(m, "پیگیری", "یادآوری", "تماس", "زنگ", "قرارداد", "مشتری")) out += followups
-        if (containsAny(m, "توکن", "مصرف", "هزینه", "بودجه", "صندوق")) out += tokenUsage
-        if (containsAny(m, "فایل", "آگهی", "آگهی‌ها", "ليست", "لیست", "واحد", "متری", "جست", "پیدا", "پیداکن", "بده", "نشان", "مرتب")) {
+        if (hit(m, "پیگیری", "یادآوری", "تماس", "زنگ", "قرارداد", "قول", "جلسه", "بازدید", "عقب افتاد", "پاسخ نداد", "دنبال", "ددلاين", "ددلاین", "ملاقات")) {
+            out += followups
+            out += customers
+        }
+        if (hit(m, "توکن", "مصرف", "هزینه", "هزينه", "صندوق", "سقف", "بودجه مصرف", "پول", "رایگان", "charge")) out += tokenUsage
+        if (fileTalk) {
             out += fileDetail
             out += showFiles
         }
-        if (containsAny(m, "اسکن", "به‌روز", "برو", "جست‌وجوی جدید", "دیوار", "شیپور", "بگرد", "پیدا کن")) out += runScanTool
+        if (hit(m, "اسکن", "برو بگرد", "جست‌وجوی جدید", "دیوار", "ديوار", "شیپور", "شيپور", "بگرد", "به‌روز کن", "خونک", "جدید بخون", "crawl")) out += runScanTool
 
         if (allowWrites) {
-            if (containsAny(m, "ساخت", "بساز", "افزود", "اضافه", "ثبت", "ذخیره", "ویرایش", "تغییر", "پروژه", "قاعده", "محله", "حذف")) {
+            if (hit(m, "بساز", "ساخت", "ساز", "افزود", "اضافه", "ثبت", "ذخیره", "ویرایش", "عوض", "تغییر", "حذف", "پاک", "برگردون", "کنسل", "فعال", "غیرفعال", "رنگ", "دسته")) {
                 out += saveRule
                 out += deleteRule
             }
-            if (containsAny(m, "مشتری", "شماره", "تماس", "پیگیری", "یادآوری", "قرارداد", "پیام")) {
+            if (hit(m, "مشتری", "شماره", "تماس", "پیگیری", "یادآوری", "قرارداد", "پیام", "اسم", "نام", "ثبت کن", "افزودن")) {
                 out += saveCustomerTool
                 out += addFollowup
                 out += completeFollowup
             }
-            if (containsAny(m, "وضعیت", "فروخته", "رفیع", "اجاره", "رهن", "معامله", "بسته", "بازدید")) out += setFileStatus
+            if (hit(m, "وضعیت", "فروخته", "رفیع", "رهن", "اجاره", "معامله", "بسته", "باز", "خریدم", "فروختم", "کنسل", "پیش‌نویس")) out += setFileStatus
         }
+
+        // Never leave the model with a bare schema list: a question we failed to read still
+        // deserves the office's core tools rather than a hallucinated answer.
+        if (out.size < 3) out += searchFiles
         return out.toList()
     }
+
+    /** Needle matching that survives half-spaces, Arabic letters and diacritics. */
+    private fun hit(foldedMessage: String, vararg needles: String): Boolean =
+        needles.any { n -> val f = TextNorm.fold(n); f.isNotEmpty() && foldedMessage.contains(f) }
+
+    private fun hasNumber(foldedMessage: String): Boolean = Regex("[۰-۹0-9]").containsMatchIn(foldedMessage)
+
+    /** True when the message names one of the office's own projects («رونیکا», «آکام», …). */
+    private fun mentionsProject(foldedMessage: String): Boolean = areaList().any { area ->
+        TextNorm.fold(area.name)
+            .split(" ")
+            .filter { it.length >= 4 }
+            .any { foldedMessage.contains(it) }
+    }
+
+    /**
+     * What each hand of the assistant is, in one line of Persian. The settings screen turns
+     * this into the "tool power" report next to the token meter; the chat uses the labels.
+     */
+    val toolInfo: Map<String, Pair<String, String>> = linkedMapOf(
+        "office_snapshot" to ("آمار دفتر" to "یک نگاه به کل دفتر: فایل‌ها، تازه‌ها، فرصت‌ها و پروژه‌های داغ"),
+        "search_files" to ("جست‌وجوی فایل" to "فیلتر ترکیبی روی پروژه، قیمت، متراژ، آماده/پیش‌فروش و متن آگهی"),
+        "file_detail" to ("جزئیات فایل" to "یک فایل کامل: قیمت، متر، وضعیت، مالکی بودن و شمارهٔ تماس"),
+        "hot_files" to ("فایل‌های داغ" to "رتبه‌بندی داغی: تازگی + شتاب منطقه + عمق بازار"),
+        "opportunities" to ("فرصت‌های قیمتی" to "فایل‌های زیر میانهٔ بازار به ترتیب فاصله از قیمت"),
+        "personal_files" to ("تشخیص فایل شخصی" to "امتیاز مالکی/بدون‌واسطه از روی متن، نام فروشنده و تکرار شماره"),
+        "price_analysis" to ("تحلیل قیمت" to "میانه، چرک‌نویس ۲۵/۷۵، کم و زیاد، پراکندگی و روند منطقه"),
+        "area_rules" to ("قواعد پروژه‌ها" to "قواعد تطبیق پروژه‌ها با کلیدواژه‌ها و وضعیت هر پروژه"),
+        "area_report" to ("گزارش پروژه" to "یک پروژه: فایل‌ها، میانهٔ قیمت، روند، داغی و فایل‌های نزدیک"),
+        "find_buyers" to ("درخواست خریدار" to "خریدارهای ثبت‌شده با بودجه، متراژ و شمارهٔ تماس"),
+        "customers" to ("مشتریان" to "پروندهٔ مشتری‌ها، یادداشت‌ها و آخرین تماس‌ها"),
+        "followups" to ("پیگیری‌ها" to "یادآوری‌های باز، انجام‌شده و عقب‌افتاده"),
+        "token_usage" to ("مصرف توکن" to "مصرف امروز/هفته/کل، سقف، مدل فعال و فراخوانی ابزارها"),
+        "show_files" to ("اعمال فیلتر روی صفحه" to "فهرست فایل‌ها را روی همان چیزی که خواستی فیلتر می‌کند"),
+        "open_page" to ("رفتن به صفحه" to "خانە، فایل‌ها، دستیار، پروژه‌ها، مشتریان یا پیگیری‌ها را باز می‌کند"),
+        "run_scan" to ("اسکن دیوار و شیپور" to "جست‌وجوی تازه روی همان موتور قبلی؛ دیتابیس را به‌روز می‌کند"),
+        "save_rule" to ("ثبت قاعدهٔ پروژه" to "پروژه با نام، محله، کلیدواژه‌ها و رنگ می‌سازد یا ویرایش می‌کند"),
+        "delete_rule" to ("حذف قاعده" to "با تأیید صریح کاربر حذف می‌کند"),
+        "set_file_status" to ("تغییر وضعیت فایل" to "آماده، پیش‌فروش، فروخته/رفیع، بسته"),
+        "save_customer" to ("ثبت مشتری" to "مشتری با نام، شماره، بودجه و یادداشت"),
+        "add_followup" to ("ثبت یادآوری" to "پیگیری با تاریخ و ساعت فارسی"),
+        "complete_followup" to ("انجام پیگیری" to "یادآوری را بسته علامت می‌زند")
+    )
+
+    fun toolLabel(name: String): String = toolInfo[name]?.first ?: name
 
     /** A terse map so the model can self-correct when it guesses a tool name. */
     val catalog: List<String> get() = listOf(
@@ -119,7 +221,8 @@ class SkillSet(
         if (!allowWrites && name in WRITE_TOOLS) {
             return errorJson("اجازهٔ تغییر در تنظیمات خاموش است. کاربر می‌تواند «دسترسی نوشتن» را روشن کند.")
         }
-        return runCatching {
+        rawChars = 0
+        val answer = runCatching {
             when (name) {
                 "office_snapshot" -> officeSnapshot()
                 "search_files" -> searchFiles(args)
@@ -146,6 +249,10 @@ class SkillSet(
                 else -> errorJson("ابزار «$name» وجود ندارد. فهرست: " + catalog.joinToString(", "))
             }
         }.getOrElse { errorJson("خطا در «$name»: " + (it.message ?: "نامشخص")) }
+        val saved = (rawChars - answer.length).coerceAtLeast(0) / 4
+        turnSaved += saved
+        onToolRun(name, saved)
+        return answer
     }
 
     // ------------------------------------------------------------- read tools
@@ -188,8 +295,11 @@ class SkillSet(
     private suspend fun searchFiles(args: JSONObject): String {
         val limit = args.optInt("limit", 10).coerceIn(1, 25)
         val rows = filterRows(args)
+        charge(rows)
+        val top = rows.take(limit)
+        showCards(top)
         val arr = JSONArray()
-        rows.take(limit).forEach { arr.put(brief(it)) }
+        top.forEach { arr.put(brief(it)) }
         return JSONObject()
             .put("count", rows.size)
             .put("shown", arr.length())
@@ -203,6 +313,8 @@ class SkillSet(
             ?: return errorJson("فایل $id پیدا نشد")
         val l = row.listing
         val (score, why) = personalScore(l, allRows())
+        charge(listOf(row))
+        showCards(listOf(row))
         return JSONObject()
             .put("id", l.id)
             .put("title", cut(l.title, 120))
@@ -234,8 +346,11 @@ class SkillSet(
     private suspend fun hotFiles(args: JSONObject): String {
         val limit = args.optInt("limit", 12).coerceIn(1, 25)
         val rows = filterRows(args).sortedByDescending { it.hot }
+        charge(rows)
+        val top = rows.take(limit)
+        showCards(top)
         return JSONObject()
-            .put("files", JSONArray().apply { rows.take(limit).forEach { put(brief(it)) } })
+            .put("files", JSONArray().apply { top.forEach { put(brief(it)) } })
             .put("hint", "hot = تازه‌بودن + شتاب منطقه + عمق بازار (۰ تا ۱۰۰)")
             .toString()
     }
@@ -244,9 +359,12 @@ class SkillSet(
         val rows = allRows()
             .filter { !it.listing.isBuyerRequest && it.fair?.label?.isOpportunity == true }
             .sortedBy { it.fair?.diffPercent ?: 0.0 }
+        charge(rows)
+        val top = rows.take(limit)
+        showCards(top)
         return JSONObject()
             .put("count", rows.size)
-            .put("files", JSONArray().apply { rows.take(limit).forEach { put(brief(it)) } })
+            .put("files", JSONArray().apply { top.forEach { put(brief(it)) } })
             .toString()
     }
 
@@ -257,6 +375,8 @@ class SkillSet(
         val scored = rows.map { it to personalScore(it.listing, rows) }
             .filter { it.second.first >= 45 }
             .sortedByDescending { it.second.first }
+        charge(rows)
+        showCards(scored.take(limit).map { it.first })
         return JSONObject()
             .put("method", "مالک/شخصی/بدون‌واسطه در متن + نبود نام مشاوره املاک + شمارهٔ کم‌تکرار")
             .put("count", scored.size)
@@ -344,6 +464,8 @@ class SkillSet(
         val s = stats()[area.id] ?: AreaStats.empty(area.id, area.name)
         val rows = allRows().filter { it.listing.areaId == area.id }
         val near = runCatching { areas.nearMisses(area.id) }.getOrDefault(emptyList())
+        charge(rows)
+        showCards(rows.sortedByDescending { r -> r.hot }.take(6))
         return JSONObject()
             .put("id", area.id)
             .put("name", area.name)
@@ -368,6 +490,7 @@ class SkillSet(
         val q = TextNorm.fold(args.optString("query"))
         val rows = allRows().filter { it.listing.isBuyerRequest }
             .filter { q.isBlank() || TextNorm.fold(it.listing.title + " " + it.listing.description).contains(q) }
+        charge(rows)
         return JSONObject()
             .put("count", rows.size)
             .put("buyers", JSONArray().apply {
@@ -622,7 +745,7 @@ class SkillSet(
                 val p = l.listing.priceTotal ?: 0L
                 (minPrice == null || p >= minPrice) && (maxPrice == null || p <= maxPrice)
             }
-            .filter { q.isBlank() || TextNorm.fold(rowText(it)).contains(q) }
+            .filter { q.isBlank() || TextNorm.matchesAll(rowText(it), q) }
             .let { list ->
                 when (args.optString("sort", "hot")) {
                     "new" -> list.sortedByDescending { it.listing.firstSeen }
@@ -663,15 +786,31 @@ class SkillSet(
         val text = TextNorm.fold(l.title + " " + l.description)
         var score = 40
         val reasons = ArrayList<String>(3)
-        val ownerWords = listOf("شخصی", "بدون واسطه", "بدون‌واسطه", "مالک", "خود مالک", "مالک_property")
-        val agencyWords = listOf("املاک", "آژانس", "مشاور", "نمایندگی", "شرکت", "کارگزاری", "سرمایه‌گذاری", "گروه")
-        if (ownerWords.any { text.contains(it) }) {
-            score += 40
-            reasons += "متن صراحتاً شخصی/مالک را دارد"
+        // Both sides are folded, so «بدون‌واسطه» in an ad and «بدون واسطه» in a query match alike.
+        val ownerWords = listOf(
+            "شخصی", "مالک", "خود مالک", "خودمالک", "از مالک", "بدون واسطه", "بی واسطه",
+            "بدون کمیسیون", "بدون حق کمیسیون", "کمیسیون ندارد", "مستقیم از", "فایل شخصی",
+            "amlak shakhsi", "owner"
+        )
+        val agencyWords = listOf(
+            "املاک", "آژانس", "مشاور", "نمایندگی", "شرکت", "کارگزاری", "سرایه", "گروه",
+            "موسسه", "بانک", "دفتر", "لیدر", "تماس با دفتر", "کد رهگیری دفتر"
+        )
+        val owner = ownerWords.map { TextNorm.fold(it) }
+        val agency = agencyWords.map { TextNorm.fold(it) }
+        val ownerHits = owner.filter { text.contains(it) }
+        val agencyHits = agency.filter {
+            text.contains(it) || TextNorm.fold(l.sellerName ?: "").contains(it)
         }
-        if (agencyWords.any { text.contains(it) || TextNorm.fold(l.sellerName ?: "").contains(it) }) {
-            score -= 45
-            reasons += "نشانهٔ دفتر املاک در متن یا نام فروشنده"
+        if (ownerHits.isNotEmpty()) {
+            score += if (agencyHits.isEmpty()) 45 else 28
+            reasons += "اشارهٔ صریح به «" + ownerHits.first() + "» در متن آگهی"
+        }
+        if (agencyHits.isNotEmpty()) {
+            // An agency name in the *title* is decisive; one buried in the body less so.
+            val inTitle = agencyWords.any { TextNorm.fold(l.title).contains(it) }
+            score -= if (inTitle) 55 else 40
+            reasons += "نشانهٔ دفتر املاک («" + agencyHits.first() + "»)"
         }
         val phone = l.phone
         val shared = if (phone.isNullOrBlank()) 0 else rows.count { it.listing.phone == phone }
@@ -975,7 +1114,7 @@ class SkillSet(
 
     companion object {
         private val WRITE_TOOLS = setOf(
-            "show_files", "open_page", "run_scan", "save_rule", "delete_rule",
+            "show_files", "run_scan", "save_rule", "delete_rule",
             "set_file_status", "save_customer", "add_followup", "complete_followup"
         )
     }

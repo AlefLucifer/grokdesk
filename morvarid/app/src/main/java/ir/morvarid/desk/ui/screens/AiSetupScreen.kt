@@ -324,6 +324,35 @@ fun AiSetupScreen(vm: DeskViewModel) {
             }
         }
 
+        // ---- tool power -----------------------------------------------------
+        item {
+            SectionHeader(
+                "قدرت ابزارها",
+                subtitle = "کارهای که روی گوشی انجام می‌شود، نه در مدل",
+                accent = extras.teal
+            )
+        }
+        item {
+            val powers = vm.aiToolPower()
+            GlassCard {
+                Column {
+                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        Pill(Format.count(usage.toolCalls) + " فراخوانی ابزار", extras.teal)
+                        Pill(Format.count(usage.savedTokens) + " توکن خام فیلتر شد", extras.gold)
+                    }
+                    Spacer(Modifier.height(10.dp))
+                    Text(
+                        "هرچه ابزارها بیشتر کار کنند، توکن کمتری خرج می‌شود. این شمارش از شروع " +
+                            "استفاده ثبت می‌شود و با «صفر کردن شمارش مصرف» پاک می‌شود.",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extras.secondaryText
+                    )
+                    Spacer(Modifier.height(8.dp))
+                    powers.forEach { ToolPowerRow(it) }
+                }
+            }
+        }
+
         // ---- permissions ----------------------------------------------------
         item { SectionHeader("دسترسی‌ها", accent = extras.rose) }
         item {
@@ -383,6 +412,45 @@ fun AiSetupScreen(vm: DeskViewModel) {
                 vm.aiAddProvider(label, url)
                 showAddProvider = false
             }
+        )
+    }
+}
+
+@Composable
+private fun ToolPowerRow(power: DeskViewModel.ToolPower) {
+    val extras = LocalExtras.current
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .padding(vertical = 6.dp),
+        verticalAlignment = Alignment.Top
+    ) {
+        Box(
+            Modifier
+                .padding(top = 4.dp)
+                .size(7.dp)
+                .clip(CircleShape)
+                .background(if (power.neverUsed) extras.secondaryText.copy(alpha = 0.35f) else extras.teal)
+        )
+        Spacer(Modifier.width(10.dp))
+        Column(Modifier.weight(1f)) {
+            Text(
+                power.label,
+                style = MaterialTheme.typography.bodyMedium,
+                fontWeight = if (power.neverUsed) FontWeight.Medium else FontWeight.Bold
+            )
+            Text(
+                power.detail,
+                style = MaterialTheme.typography.labelSmall,
+                color = extras.secondaryText
+            )
+        }
+        Spacer(Modifier.width(8.dp))
+        Text(
+            if (power.neverUsed) "بی‌کاربرد" else Format.count(power.calls),
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = FontWeight.Bold,
+            color = if (power.neverUsed) extras.secondaryText else extras.gold
         )
     }
 }

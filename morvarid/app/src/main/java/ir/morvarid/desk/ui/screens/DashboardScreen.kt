@@ -219,6 +219,26 @@ fun DashboardScreen(
                         style = MaterialTheme.typography.labelSmall,
                         color = extras.secondaryText
                     )
+                    Spacer(Modifier.height(8.dp))
+                    Row(
+                        Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Pill(Format.count(aiUsage.toolCalls) + " ابزار", extras.teal)
+                        Pill(Format.count(aiUsage.savedTokens) + " توکن ذخیره", extras.gold)
+                        Spacer(Modifier.weight(1f))
+                        val top = vm.aiToolPower().firstOrNull { !it.neverUsed }
+                        if (top != null) {
+                            Text(
+                                "پرکاربرد: " + top.label,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = extras.secondaryText,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                 }
             }
         }

@@ -47,12 +47,16 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -65,6 +69,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import ir.morvarid.desk.ai.ChatMessage
+import ir.morvarid.desk.ui.components.ListingCard
 import ir.morvarid.desk.ui.components.Pill
 import ir.morvarid.desk.ui.theme.Format
 import ir.morvarid.desk.ui.theme.LocalExtras
@@ -77,11 +82,17 @@ import ir.morvarid.desk.vm.DeskViewModel
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun AssistantScreen(vm: DeskViewModel, onOpenSetup: () -> Unit) {
+fun AssistantScreen(
+    vm: DeskViewModel,
+    onOpenSetup: () -> Unit,
+    onOpenListing: (Long) -> Unit = {},
+    onOpenFiles: () -> Unit = {}
+) {
     val messages by vm.chatMessages.collectAsStateWithLifecycle()
     val activity by vm.agentActivity.collectAsStateWithLifecycle()
     val cfg by vm.aiConfig.collectAsStateWithLifecycle()
     val usage by vm.aiUsage.collectAsStateWithLifecycle()
+    val cards by vm.agentCards.collectAsStateWithLifecycle()
     val extras = LocalExtras.current
     val listState = rememberLazyListState()
     var input by remember { mutableStateOf("") }
@@ -123,8 +134,10 @@ fun AssistantScreen(vm: DeskViewModel, onOpenSetup: () -> Unit) {
                     fontWeight = FontWeight.Bold
                 )
                 Text(
-                    if (ready) cfg.provider.label + " · " + Format.count(usage.today) + " توکن امروز"
-                    else "کلید و مدل را در تنظیمات دستیار وارد کن",
+                    if (ready) {
+                        cfg.provider.label + " · " + Format.count(usage.today) + " توکن امروز" +
+                            " · " + Format.count(usage.toolCalls) + " فراخوانی ابزار"
+                    } else "کلید و مدل را در تنظیمات دستیار وارد کن",
                     style = MaterialTheme.typography.labelMedium,
                     color = extras.secondaryText
                 )
@@ -156,7 +169,43 @@ fun AssistantScreen(vm: DeskViewModel, onOpenSetup: () -> Unit) {
                 MessageBubble(m, cfg.allowWrites)
             }
             if (activity.busy) {
-                item { ThinkingLine(activity.label, activity.tools) }
+                item { ThinkingLine(activity) }
+            }
+        }
+
+        // ---- what the assistant found -------------------------------------
+        // The model no longer recites file lists: the skills hand the ids over and the office
+        // renders the same cards it uses everywhere else.
+        AnimatedVisibility(visible = cards.isNotEmpty() && !activity.busy) {
+            val rows = remember(cards) { cards.mapNotNull { vm.rowFor(it) }.take(4) }
+            Column(
+                Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 12.dp)
+            ) {
+                if (rows.isNotEmpty()) {
+                    Row(
+                        Modifier
+                            .fillMaxWidth()
+                            .padding(bottom = 6.dp),
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Pill(Format.count(cards.size) + " فایل این گفت‌وگو", extras.gold)
+                        Spacer(Modifier.weight(1f))
+                        TextButton(onClick = onOpenFiles) { Text("دیدن همه در فایل‌ها") }
+                    }
+                    Column(
+                        Modifier
+                            .fillMaxWidth()
+                            .heightIn(max = 330.dp)
+                            .verticalScroll(rememberScrollState())
+                    ) {
+                        rows.forEach { row ->
+                            ListingCard(row = row, onClick = { onOpenListing(row.listing.id) }, showProject = true)
+                            Spacer(Modifier.height(8.dp))
+                        }
+                    }
+                }
             }
         }
 
@@ -392,7 +441,7 @@ private fun MessageBubble(message: ChatMessage, allowWrites: Boolean) {
 }
 
 @Composable
-private fun ThinkingLine(label: String, tools: List<String>) {
+private fun ThinkingLine(activity: ir.morvarid.desk.ai.AgentActivity) {
     val extras = LocalExtras.current
     val transition = rememberInfiniteTransition(label = "thinking")
     val glow by transition.animateFloat(
@@ -424,20 +473,29 @@ private fun ThinkingLine(label: String, tools: List<String>) {
         }
         Spacer(Modifier.width(8.dp))
         Text(
-            label.ifBlank { "در حال فکر کردن…" },
+            activity.label.ifBlank { "در حال فکر کردن…" },
             style = MaterialTheme.typography.labelMedium,
             color = extras.teal.copy(alpha = glow)
         )
-        if (tools.isNotEmpty()) {
+        if (activity.tools.isNotEmpty()) {
             Spacer(Modifier.width(8.dp))
             Text(
-                tools.size.toString(),
+                Format.count(activity.tools.size) + " ابزار",
                 style = MaterialTheme.typography.labelSmall,
                 color = extras.secondaryText
             )
         }
+        if (activity.savedThisTurn > 0) {
+            Spacer(Modifier.width(6.dp))
+            Text(
+                "· " + Format.count(activity.savedThisTurn) + " توکن محلی",
+                style = MaterialTheme.typography.labelSmall,
+                color = extras.gold
+            )
+        }
     }
 }
+
 
 @Composable
 private fun SuggestionRow(onPick: (String) -> Unit, enabled: Boolean) {

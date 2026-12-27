@@ -14,7 +14,9 @@ data class AgentActivity(
     val busy: Boolean = false,
     val label: String = "",
     val tools: List<String> = emptyList(),
-    val tokensThisTurn: Int = 0
+    val tokensThisTurn: Int = 0,
+    /** tokens the local skills saved this turn by answering instead of shipping ad text */
+    val savedThisTurn: Int = 0
 )
 
 /**
@@ -127,6 +129,7 @@ class MorvaridAgent(
             )
         }
 
+        skills.beginTurn()
         val history = buildHistory(cfg)
         val schemas = skills.schemasFor(userText, cfg.allowWrites)
         val cache = HashMap<String, String>()
@@ -140,7 +143,8 @@ class MorvaridAgent(
                 busy = true,
                 label = if (round == 0) "در حال فکر کردن…" else "خواندن نتیجهٔ ابزارها…",
                 tools = usedTools.toList(),
-                tokensThisTurn = turnTokens
+                tokensThisTurn = turnTokens,
+                savedThisTurn = skills.savedThisTurn
             )
             val reply = gateway.chat(
                 provider = provider,
@@ -156,6 +160,17 @@ class MorvaridAgent(
             if (reply.text.isNotBlank()) text = reply.text
 
             if (reply.calls.isEmpty()) {
+                // Many gateways answer a file question by typing out the tool call as JSON.
+                // Run it instead of showing it, then let the next round do the talking.
+                val ghost = reply.text.isNotBlank().let { AnswerPolish.recoverToolCall(reply.text) }
+                if (ghost != null && ghost.name in skills.catalog) {
+                    _activity.value = _activity.value.copy(label = "ابزار: " + humanTool(ghost.name))
+                    val out = skills.execute(ghost.name, ghost.argsJson, cfg.allowWrites)
+                    if (ghost.name !in usedTools) usedTools += ghost.name
+                    history += WireMessage(role = "assistant", calls = listOf(ToolCall("ghost-$round", ghost.name, ghost.argsJson)))
+                    history += WireMessage(role = "tool", content = clamp(out), callId = "ghost-$round")
+                    continue
+                }
                 answered = true
                 break
             }
@@ -164,12 +179,14 @@ class MorvaridAgent(
                 _activity.value = _activity.value.copy(
                     label = "ابزار: " + humanTool(call.name),
                     tools = usedTools + call.name,
-                    tokensThisTurn = turnTokens
+                    tokensThisTurn = turnTokens,
+                    savedThisTurn = skills.savedThisTurn
                 )
                 val cacheKey = call.name + "|" + call.argsJson
                 val out = cache[cacheKey] ?: skills.execute(call.name, call.argsJson, cfg.allowWrites)
                     .also { cache[cacheKey] = it }
                 if (call.name !in usedTools) usedTools += call.name
+                _activity.value = _activity.value.copy(savedThisTurn = skills.savedThisTurn)
                 history += WireMessage(role = "assistant", calls = listOf(call))
                 history += WireMessage(role = "tool", content = clamp(out), callId = call.id)
             }
@@ -191,9 +208,20 @@ class MorvaridAgent(
             if (tail.text.isNotBlank()) text = tail.text
         }
 
-        append(ChatMessage("assistant", text, tools = usedTools, tokens = turnTokens))
-        _status.value = TextNorm.faDigits(turnTokens.toString()) + " توکن این گفت‌وگو"
-        return text
+        var answer = AnswerPolish.polish(text)
+        if (answer.isBlank()) {
+            val found = skills.cards.value.size
+            answer = if (found > 0) {
+                TextNorm.faDigits(found.toString()) + " فایل را در پایین همین گفت‌وگو آوردم؛ " +
+                    "روی هر کدام بزنی پروندهٔ کاملش باز می‌شود."
+            } else {
+                "کارت را باز کردم و نتیجه را در همان صفحه‌ای که هستی نشان می‌دهم."
+            }
+        }
+        append(ChatMessage("assistant", answer, tools = usedTools, tokens = turnTokens))
+        _status.value = TextNorm.faDigits(turnTokens.toString()) + " توکن · " +
+            TextNorm.faDigits(skills.savedThisTurn.toString()) + " توکن محلی ذخیره شد"
+        return answer
     }
 
     // ----------------------------------------------------------------- history
@@ -214,10 +242,13 @@ class MorvaridAgent(
         val writes = if (cfg.allowWrites) "مجاز" else "فقط خواندن"
         return "تو «دستیار مروارید» هستی: بازوی عملیاتی یک مشاور املاک در تهران روی داده‌های واقعی این دفتر.\n" +
             "امروز $today | باقی‌ماندهٔ توکن امروز $left | دسترسی نوشتن: $writes\n" +
+            "۰. پاسخ فقط متن فارسی است. هرگز JSON، کد، نام ابزار، یا خروجی خام ابزار را " +
+            "نشان نده؛ اگر فایل لازم است، ابزار را صدا بزن — فایل‌ها خودش برای کاربر کارت می‌شود.\n" +
             "۱. برای هر عدد، فهرست یا تحلیل، ابزار بزن؛ حدس نزن و دادهٔ تکراری نگیر.\n" +
             "۲. فارسی، کوتاه و کاری (حداکثر ۹۰ کلمه، مگر تحلیل کامل بخواهند). " +
             "قیمت را به «میلیارد/میلیون تومان» و متراژ را به «متر» بگو.\n" +
-            "۳. اگر کاربر خواست لیست را ببیند، اول show_files را اجرا کن، بعد در یک خط بگو چه آمد.\n" +
+            "۳. اگر کاربر لیست می‌خواهد: search_files یا hot_files را بزن، با show_files همان " +
+            "فیلتر را روی صفحه بنشان، و فقط در یک خط بگو چه چیزی پیدا شد (شماره فایل را تایپ نکن).\n" +
             "۴. برای حذف یا تغییر داده، اگر کاربر صریحاً تأیید نکرده، اول بپرس.\n" +
             "۵. در تحلیل حتماً این‌ها را وقتی مربوط است بگو: میانهٔ قیمت، فاصلهٔ فایل از میانه، " +
             "فایل شخصی/مالکی بودن، داغی پروژه، و یک پیشنهاد اقدام بعدی.\n" +
@@ -228,31 +259,8 @@ class MorvaridAgent(
     private fun clamp(text: String): String =
         if (text.length <= MAX_TOOL_CHARS) text else text.substring(0, MAX_TOOL_CHARS) + "…"
 
-    private fun humanTool(name: String): String = when (name) {
-        "office_snapshot" -> "آمار دفتر"
-        "search_files" -> "جست‌وجوی فایل"
-        "file_detail" -> "جزئیات فایل"
-        "hot_files" -> "فایل‌های داغ"
-        "opportunities" -> "فرصت‌های قیمتی"
-        "personal_files" -> "تشخیص فایل شخصی"
-        "price_analysis" -> "تحلیل قیمت"
-        "area_rules" -> "قواعد پروژه‌ها"
-        "area_report" -> "گزارش پروژه"
-        "find_buyers" -> "درخواست خریدار"
-        "customers" -> "مشتریان"
-        "followups" -> "پیگیری‌ها"
-        "token_usage" -> "مصرف توکن"
-        "show_files" -> "اعمال فیلتر روی صفحه"
-        "open_page" -> "رفتن به صفحه"
-        "run_scan" -> "اسکن دیوار و شیپور"
-        "save_rule" -> "ثبت قاعدهٔ پروژه"
-        "delete_rule" -> "حذف قاعده"
-        "set_file_status" -> "تغییر وضعیت فایل"
-        "save_customer" -> "ثبت مشتری"
-        "add_followup" -> "ثبت یادآوری"
-        "complete_followup" -> "انجام پیگیری"
-        else -> name
-    }
+    /** Persian name of a tool, from the same table the settings screen reports. */
+    private fun humanTool(name: String): String = skills.toolLabel(name)
 
     private suspend fun append(message: ChatMessage) {
         val next = _messages.value + message

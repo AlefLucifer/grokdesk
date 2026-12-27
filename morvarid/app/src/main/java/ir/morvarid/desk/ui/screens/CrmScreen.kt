@@ -63,7 +63,7 @@ fun CrmScreen(vm: DeskViewModel) {
     val filtered = customers
         .filter { typeFilter == null || it.type == typeFilter }
         .filter {
-            query.isBlank() || TextNorm.matches(it.name + " " + it.phone + " " + it.areaName + " " + it.notes, query)
+            query.isBlank() || TextNorm.matchesAll(it.name + " " + it.phone + " " + it.areaName + " " + it.notes, query)
         }
 
     LazyColumn(

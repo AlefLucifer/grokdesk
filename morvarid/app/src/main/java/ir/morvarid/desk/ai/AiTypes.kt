@@ -91,8 +91,13 @@ data class AiUsage(
     val total: Int = 0,
     val requests: Int = 0,
     val lastAt: Long = 0L,
-    val byModel: Map<String, Int> = emptyMap()
+    val byModel: Map<String, Int> = emptyMap(),
+    /** how many times each local skill was run, all-time */
+    val byTool: Map<String, Int> = emptyMap(),
+    /** rough estimate of raw ad-text tokens the local skills kept out of the request */
+    val savedTokens: Int = 0
 ) {
+    val toolCalls: Int get() = byTool.values.sum()
     fun shareOf(limit: Int): Float =
         if (limit <= 0) 0f else (today.toFloat() / limit.toFloat()).coerceIn(0f, 1f)
 

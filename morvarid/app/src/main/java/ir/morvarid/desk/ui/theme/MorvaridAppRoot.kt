@@ -284,7 +284,12 @@ private fun AppShell(vm: DeskViewModel) {
             }
 
             composable("assistant") {
-                AssistantScreen(vm, onOpenSetup = { navController.navigate("ai") })
+                AssistantScreen(
+                    vm,
+                    onOpenSetup = { navController.navigate("ai") },
+                    onOpenListing = { id -> navController.navigate("listing/$id") },
+                    onOpenFiles = { navController.navigate("files") }
+                )
             }
 
             composable("ai") {

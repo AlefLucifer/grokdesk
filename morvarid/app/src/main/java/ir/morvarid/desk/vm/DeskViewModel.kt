@@ -188,7 +188,11 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
                 val p = l.priceTotal ?: 0L
                 (f.minPrice == null || p >= f.minPrice!!) && (f.maxPrice == null || p <= f.maxPrice!!)
             }
-            .filter { text.isEmpty() || TextNorm.matches(it.title + " " + it.description + " " + (it.district ?: "") + " " + it.areaName, text) }
+            .filter {
+                text.isEmpty() || TextNorm.matchesAll(
+                    it.title + " " + it.description + " " + (it.district ?: "") + " " + it.areaName, text
+                )
+            }
             .map { row(it, stats, now) }
 
         val fair = if (f.opportunityOnly) base.filter { it.fair?.label?.isOpportunity == true } else base
@@ -526,7 +530,12 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
             finishReminder = { completeReminder(it) },
             runScan = { scanNow() },
             usageNow = { _aiUsage.value },
-            configNow = { _aiConfig.value }
+            configNow = { _aiConfig.value },
+            // every skill run is booked in the ledger: how often it fired, and how much raw
+            // ad text it swallowed so the model never had to read it
+            onToolRun = { name, saved ->
+                viewModelScope.launch { container.aiStore.recordTool(name, saved) }
+            }
         )
     }
 
@@ -602,6 +611,28 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
 
     /** Lets the shell know a command was handled. */
     fun consumeNavCommand() { _navCommand.value = null }
+
+    /** File ids the assistant just found — rendered as real cards in the chat. */
+    val agentCards: StateFlow<List<Long>> get() = aiSkills.cards
+
+    /** One file by id, with its price verdict, for the chat cards. */
+    fun rowFor(id: Long): ListingRow? {
+        val l = listings.value.firstOrNull { it.id == id } ?: return null
+        return row(l, _areaStats.value, System.currentTimeMillis())
+    }
+
+    /** The assistant's hands, ranked by how much work they have actually done. */
+    data class ToolPower(val name: String, val label: String, val detail: String, val calls: Int, val neverUsed: Boolean)
+
+    fun aiToolPower(): List<ToolPower> {
+        val used = aiUsage.value.byTool
+        // stable sort: ties keep the catalogue order, so a fresh install still reads sensibly
+        return aiSkills.toolInfo.keys.sortedByDescending { used[it] ?: 0 }.map { name ->
+            val pair = aiSkills.toolInfo.getValue(name)
+            val calls = used[name] ?: 0
+            ToolPower(name, pair.first, pair.second, calls, calls == 0)
+        }
+    }
 
     /**
      * A corrupt preferences file must never take the office down: the AI flows fall back to

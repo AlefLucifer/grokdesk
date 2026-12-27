@@ -1,0 +1,13 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Deep plate behind the pearl: the same navy the artwork was drawn on, lit from the centre. -->
+<shape xmlns:android="http://schemas.android.com/apk/res/android"
+    android:shape="rectangle">
+    <gradient
+        android:type="radial"
+        android:gradientRadius="74%p"
+        android:centerX="0.5"
+        android:centerY="0.44"
+        android:startColor="#0E2A38"
+        android:centerColor="#0A1E29"
+        android:endColor="#05101680" />
+</shape>

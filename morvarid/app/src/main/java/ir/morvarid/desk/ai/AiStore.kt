@@ -134,6 +134,22 @@ class AiStore(context: Context) {
         store.edit { it[Keys.LEDGER] = json.toString() }
     }
 
+    /**
+     * Books one local skill run: how many times it fired and how much raw ad text it replaced.
+     * This is the "power" half of the report — tokens spent is only half the story if the tool
+     * did the work of 400 ads locally.
+     */
+    suspend fun recordTool(name: String, savedTokens: Int) {
+        if (name.isBlank()) return
+        val json = JSONObject(store.data.first()[Keys.LEDGER] ?: "{}")
+        val tools = json.optJSONObject("tools") ?: JSONObject()
+        tools.put(name, tools.optInt(name, 0) + 1)
+        json.put("tools", tools)
+        if (savedTokens > 0) json.put("saved", json.optLong("saved", 0L) + savedTokens)
+        json.put("lastAt", System.currentTimeMillis())
+        store.edit { it[Keys.LEDGER] = json.toString() }
+    }
+
     suspend fun spentToday(): Int = parseLedger(store.data.first()[Keys.LEDGER]).today
 
     suspend fun resetLedger() = store.edit { it.remove(Keys.LEDGER) }
@@ -207,8 +223,17 @@ class AiStore(context: Context) {
             total = json.optLong("total", 0L).toInt(),
             requests = json.optLong("requests", 0L).toInt(),
             lastAt = json.optLong("lastAt", 0L),
-            byModel = byModel
+            byModel = byModel,
+            byTool = parseCounts(json.optJSONObject("tools")),
+            savedTokens = json.optLong("saved", 0L).toInt()
         )
+    }
+
+    private fun parseCounts(obj: JSONObject?): Map<String, Int> {
+        if (obj == null) return emptyMap()
+        val out = LinkedHashMap<String, Int>()
+        for (k in obj.keys()) out[k] = obj.optInt(k, 0)
+        return out
     }
 
     private fun last7Days(days: JSONObject): Int {

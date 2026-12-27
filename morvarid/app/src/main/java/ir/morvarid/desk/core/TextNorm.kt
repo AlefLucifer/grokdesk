@@ -93,23 +93,65 @@ object TextNorm {
         return fold(text).contains(f)
     }
 
+    /**
+     * Free-text search the way a person types it: «۱۲۰ متری کوهک» must find an ad that says
+     * «آپارتمان ۱۲۰ متر در کوهک». Every meaningful word has to appear somewhere in the text —
+     * order and distance do not matter — and a word also matches its plural/comparative stem.
+     *
+     * A superset of [matches] for one word, so nothing that used to be found is lost.
+     */
+    fun matchesAll(text: String, query: String): Boolean {
+        val foldedText = fold(text)
+        val foldedQuery = fold(query)
+        if (foldedQuery.isEmpty()) return true
+        if (foldedText.isEmpty()) return false
+        if (foldedQuery.length < 2) return foldedText.contains(foldedQuery)
+        val words = foldedQuery.split(" ").filter { it.length >= 2 && it !in QUERY_STOPWORDS }
+        if (words.isEmpty()) return foldedText.contains(foldedQuery)
+        return words.all { w -> stems(w).any { foldedText.contains(it) } }
+    }
+
+    /** Plural / comparative / attributive endings a Persian search term carries. */
+    private fun stems(word: String): List<String> {
+        val out = ArrayList<String>(4)
+        out += word
+        for (suffix in WORD_SUFFIXES) {
+            if (word.length >= 4 && word.endsWith(suffix)) out += word.dropLast(suffix.length)
+        }
+        return out
+    }
+
     /** Folded text with every space removed, so «رونیکا‌پلاس» matches «رونیکا پلاس». */
     fun squashed(text: String): String = fold(text).replace(" ", "")
 
-    private val readySignals = listOf("آماده", "نوساز", "تکمیل شده", "بدون ساکن", "آماده تحویل")
-    private val preSaleSignals = listOf("پیش فروش", "پیشفروش", "فاز بندی", "فازبندی", "مشاهده بعد از")
+    private val readySignals = listOf(
+        "آماده", "نوساز", "تکمیل شده", "بدون ساکن", "کلید نخورده", "بی ساکن", "تحویل فوری",
+        "آماده بهره برداري", "بلافاصله", "ساختمان تکمیل"
+    )
+    private val preSaleSignals = listOf(
+        "پیش فروش", "پیشفروش", "فاز بندی", "فازبندی", "مشاهده بعد از", "روی نقشه", "روينقشه",
+        "در حال ساخت", "درحال ساخت", "زیر ساخت", "زیرساخت", "احداث", "پیش از تکمیل"
+    )
+
+    private val QUERY_STOPWORDS = setOf(
+        "که", "کی", "برای", "با", "از", "در", "به", "و", "یا", "اگه", "اگر", "هست", "هستم",
+        "هستند", "من", "تو", "اون", "این", "آن", "یک", "دو", "تا", "حدود", "درباره", "خود",
+        "چند", "چطور", "چگونه", "آیا", "about", "for", "the", "and", "با", "تا", "تو", "ها"
+    )
+
+    private val WORD_SUFFIXES = listOf("ترین", "های", "ها", "تر", "ای")
 
     /** «آمادهٔ تحویل» signal in an ad title/description. Independent of [isPreSaleText]. */
     fun isReadyText(text: String?): Boolean {
         if (text.isNullOrBlank()) return false
         val f = fold(text)
-        return readySignals.any { f.contains(it) }
+        return readySignals.any { f.contains(fold(it)) }
     }
 
     fun isPreSaleText(text: String?): Boolean {
         if (text.isNullOrBlank()) return false
         val f = fold(text)
-        return preSaleSignals.any { f.contains(it) }
+        return preSaleSignals.any { f.contains(fold(it)) }
     }
 
     /**
