@@ -135,9 +135,9 @@ fun MorvaridNavBar(
 
                 // --- the beam: a wide cone, softly blurred, fading as it falls ---------
                 val cone = Path()
-                val topHalf = 14.dp.toPx()
-                val bottomHalf = 112.dp.toPx()
-                val beamBottom = h * 0.96f
+                val topHalf = 9.dp.toPx()
+                val bottomHalf = 132.dp.toPx()
+                val beamBottom = h * 0.98f
                 cone.moveTo(x - topHalf, -4.dp.toPx())
                 cone.lineTo(x + topHalf, -4.dp.toPx())
                 cone.lineTo(x + bottomHalf, beamBottom)
@@ -148,15 +148,15 @@ fun MorvaridNavBar(
                     shader = LinearGradient(
                         0f, 0f, 0f, beamBottom,
                         intArrayOf(
-                            argb(glow, 0.42f * strength),
-                            argb(glow, 0.16f * strength),
-                            argb(glow, 0.05f * strength),
+                            argb(glow, 0.30f * strength),
+                            argb(glow, 0.12f * strength),
+                            argb(glow, 0.045f * strength),
                             argb(glow, 0f)
                         ),
-                        floatArrayOf(0f, 0.38f, 0.72f, 1f),
+                        floatArrayOf(0f, 0.34f, 0.70f, 1f),
                         Shader.TileMode.CLAMP
                     )
-                    maskFilter = BlurMaskFilter(30.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(40.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
                 canvas.drawPath(cone, conePaint)
 
@@ -164,41 +164,45 @@ fun MorvaridNavBar(
                 val poolPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     isAntiAlias = true
                     shader = RadialGradient(
-                        x, h * 0.44f, 62.dp.toPx(),
-                        intArrayOf(argb(glow, 0.34f * strength), argb(glow, 0.10f * strength), argb(glow, 0f)),
-                        floatArrayOf(0f, 0.55f, 1f),
+                        x, h * 0.46f, 74.dp.toPx(),
+                        intArrayOf(argb(glow, 0.26f * strength), argb(glow, 0.09f * strength), argb(glow, 0f)),
+                        floatArrayOf(0f, 0.5f, 1f),
                         Shader.TileMode.CLAMP
                     )
-                    maskFilter = BlurMaskFilter(18.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(26.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
-                canvas.drawCircle(x, h * 0.44f, 62.dp.toPx(), poolPaint)
+                canvas.drawCircle(x, h * 0.46f, 74.dp.toPx(), poolPaint)
 
                 // --- the fixture: a warm lip on the dock edge, no hard line -----------
                 val bulbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     isAntiAlias = true
                     shader = RadialGradient(
-                        x, 1.dp.toPx(), 34.dp.toPx(),
-                        intArrayOf(argb(Color.White, 0.75f * strength), argb(glow, 0.30f * strength), argb(glow, 0f)),
-                        floatArrayOf(0f, 0.35f, 1f),
+                        x, 2.dp.toPx(), 30.dp.toPx(),
+                        intArrayOf(
+                            argb(Color.White, 0.55f * strength),
+                            argb(glow, 0.26f * strength),
+                            argb(glow, 0f)
+                        ),
+                        floatArrayOf(0f, 0.40f, 1f),
                         Shader.TileMode.CLAMP
                     )
-                    maskFilter = BlurMaskFilter(11.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(16.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
-                canvas.drawCircle(x, 1.dp.toPx(), 34.dp.toPx(), bulbPaint)
+                canvas.drawCircle(x, 2.dp.toPx(), 30.dp.toPx(), bulbPaint)
 
-                // --- spill along the top edge: a shadow, not a stroke -----------------
-                val spill = RectF(x - 150.dp.toPx(), 0f, x + 150.dp.toPx(), 7.dp.toPx())
+                // --- bleed along the dock edge: an ellipse of light, never a line ------
+                val spill = RectF(x - 128.dp.toPx(), -6.dp.toPx(), x + 128.dp.toPx(), 16.dp.toPx())
                 val spillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
                     isAntiAlias = true
-                    shader = LinearGradient(
-                        spill.left, 0f, spill.right, 0f,
-                        intArrayOf(argb(glow, 0f), argb(glow, 0.30f * strength), argb(glow, 0f)),
-                        floatArrayOf(0f, 0.5f, 1f),
+                    shader = RadialGradient(
+                        x, 4.dp.toPx(), 128.dp.toPx(),
+                        intArrayOf(argb(glow, 0.20f * strength), argb(glow, 0.07f * strength), argb(glow, 0f)),
+                        floatArrayOf(0f, 0.45f, 1f),
                         Shader.TileMode.CLAMP
                     )
-                    maskFilter = BlurMaskFilter(9.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                    maskFilter = BlurMaskFilter(22.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
                 }
-                canvas.drawRoundRect(spill, 8.dp.toPx(), 8.dp.toPx(), spillPaint)
+                canvas.drawOval(spill, spillPaint)
 
                 canvas.restoreToCount(layer)
             }

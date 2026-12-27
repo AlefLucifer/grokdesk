@@ -185,8 +185,7 @@ class SkillSet(
         })
         return o.toString()
     }
-
-    private fun searchFiles(args: JSONObject): String {
+    private suspend fun searchFiles(args: JSONObject): String {
         val limit = args.optInt("limit", 10).coerceIn(1, 25)
         val rows = filterRows(args)
         val arr = JSONArray()
@@ -198,8 +197,7 @@ class SkillSet(
             .put("files", arr)
             .toString()
     }
-
-    private fun fileDetail(args: JSONObject): String {
+    private suspend fun fileDetail(args: JSONObject): String {
         val id = args.optLong("id")
         val row = allRows().firstOrNull { it.listing.id == id }
             ?: return errorJson("فایل $id پیدا نشد")
@@ -233,8 +231,7 @@ class SkillSet(
             .put("description", cut(l.description, 700))
             .toString()
     }
-
-    private fun hotFiles(args: JSONObject): String {
+    private suspend fun hotFiles(args: JSONObject): String {
         val limit = args.optInt("limit", 12).coerceIn(1, 25)
         val rows = filterRows(args).sortedByDescending { it.hot }
         return JSONObject()
@@ -242,8 +239,7 @@ class SkillSet(
             .put("hint", "hot = تازه‌بودن + شتاب منطقه + عمق بازار (۰ تا ۱۰۰)")
             .toString()
     }
-
-    private fun opportunities(args: JSONObject): String {
+    private suspend fun opportunities(args: JSONObject): String {
         val limit = args.optInt("limit", 10).coerceIn(1, 25)
         val rows = allRows()
             .filter { !it.listing.isBuyerRequest && it.fair?.label?.isOpportunity == true }
@@ -255,7 +251,7 @@ class SkillSet(
     }
 
     /** «تشخیص فایل شخصی»: files that look like they come from the owner, not an agency. */
-    private fun personalFiles(args: JSONObject): String {
+    private suspend fun personalFiles(args: JSONObject): String {
         val limit = args.optInt("limit", 12).coerceIn(1, 25)
         val rows = allRows().filter { !it.listing.isBuyerRequest }
         val scored = rows.map { it to personalScore(it.listing, rows) }
@@ -275,8 +271,7 @@ class SkillSet(
             })
             .toString()
     }
-
-    private fun priceAnalysis(args: JSONObject): String {
+    private suspend fun priceAnalysis(args: JSONObject): String {
         val area = resolveArea(args)
         val rows = if (area == null) allRows() else allRows().filter { it.listing.areaId == area.id }
         val perMeters = rows.mapNotNull { it.listing.pricePerMeter }.filter { it > 0 }.sorted()
@@ -344,8 +339,7 @@ class SkillSet(
             )
             .toString()
     }
-
-    private fun areaReport(args: JSONObject): String {
+    private suspend fun areaReport(args: JSONObject): String {
         val area = resolveArea(args) ?: return errorJson("پروژه پیدا نشد؛ از area_rules فهرست را ببین")
         val s = stats()[area.id] ?: AreaStats.empty(area.id, area.name)
         val rows = allRows().filter { it.listing.areaId == area.id }
@@ -369,8 +363,7 @@ class SkillSet(
             .put("top", JSONArray().apply { rows.sortedByDescending { r -> r.hot }.take(6).forEach { put(brief(it)) } })
             .toString()
     }
-
-    private fun findBuyers(args: JSONObject): String {
+    private suspend fun findBuyers(args: JSONObject): String {
         val limit = args.optInt("limit", 10).coerceIn(1, 20)
         val q = TextNorm.fold(args.optString("query"))
         val rows = allRows().filter { it.listing.isBuyerRequest }
@@ -471,8 +464,7 @@ class SkillSet(
     }
 
     // ------------------------------------------------------------ write tools
-
-    private fun showFiles(args: JSONObject): String {
+    private suspend fun showFiles(args: JSONObject): String {
         val f = currentFilter(args)
         applyFilter(f)
         val shown = currentRows().size
@@ -539,8 +531,7 @@ class SkillSet(
         setListingStatus(id, status)
         return okJson("وضعیت فایل $id شد «$status»")
     }
-
-    private fun saveCustomerTool(args: JSONObject): String {
+    private suspend fun saveCustomerTool(args: JSONObject): String {
         val name = args.optString("name").trim()
         val phone = TextNorm.normalizePhone(args.optString("phone"))
         if (name.isBlank() || phone.length < 10) return errorJson("نام و شمارهٔ معتبر (۱۰ رقم) لازم است")
@@ -596,7 +587,7 @@ class SkillSet(
     // ------------------------------------------------------------- row helpers
 
     /** Shared filter used by search_files / hot_files / opportunities. */
-    private fun filterRows(args: JSONObject): List<ListingRow> {
+    private suspend fun filterRows(args: JSONObject): List<ListingRow> {
         val rows = allRows()
         val area = resolveArea(args)
         val q = TextNorm.fold(args.optString("query"))
@@ -699,8 +690,7 @@ class SkillSet(
         if (l.sellerName.isNullOrBlank()) score += 4 else reasons += "نام فروشنده: ${l.sellerName}"
         return score.coerceIn(5, 96) to reasons.joinToString(" · ")
     }
-
-    private fun currentFilter(args: JSONObject): ListingFilter {
+    private suspend fun currentFilter(args: JSONObject): ListingFilter {
         val area = resolveArea(args)
         val base = ListingFilter()
         return base.copy(

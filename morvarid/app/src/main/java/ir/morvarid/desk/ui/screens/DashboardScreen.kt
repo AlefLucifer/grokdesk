@@ -1,5 +1,6 @@
 package ir.morvarid.desk.ui.screens
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
@@ -10,6 +11,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyRow
@@ -23,6 +25,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
@@ -50,7 +53,8 @@ import ir.morvarid.desk.vm.DeskViewModel
 fun DashboardScreen(
     vm: DeskViewModel,
     onOpenArea: (Long) -> Unit,
-    onOpenListing: (Long) -> Unit
+    onOpenListing: (Long) -> Unit,
+    onOpenAssistant: () -> Unit = {}
 ) {
     val areas by vm.areas.collectAsStateWithLifecycle()
     val stats by vm.areaStats.collectAsStateWithLifecycle()
@@ -60,6 +64,8 @@ fun DashboardScreen(
     val extras = LocalExtras.current
     val context = LocalContext.current
 
+    val aiConfig by vm.aiConfig.collectAsStateWithLifecycle()
+    val aiUsage by vm.aiUsage.collectAsStateWithLifecycle()
     val hot = vm.topHot(6)
     val fresh = vm.topNew(5)
     val deals = vm.opportunities(4)
@@ -124,6 +130,93 @@ fun DashboardScreen(
                             }
                         }) { Text("صدا") }
                     }
+                }
+            }
+        }
+
+        // ---- assistant ------------------------------------------------------
+        item {
+            val spent = aiUsage.today
+            val limit = aiConfig.dailyTokenLimit
+            val fraction = if (limit <= 0) 0f else (spent.toFloat() / limit).coerceIn(0f, 1f)
+            GlassCard(onClick = onOpenAssistant, accent = if (aiConfig.enabled) extras.gold else null) {
+                Column {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Box(
+                            Modifier
+                                .size(36.dp)
+                                .clip(androidx.compose.foundation.shape.CircleShape)
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.linearGradient(
+                                        listOf(extras.teal.copy(alpha = 0.9f), extras.gold.copy(alpha = 0.85f))
+                                    )
+                                ),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text("AI", style = MaterialTheme.typography.labelMedium, fontWeight = FontWeight.ExtraBold, color = Color(0xFF04121A))
+                        }
+                        Spacer(Modifier.width(12.dp))
+                        Column(Modifier.weight(1f)) {
+                            Text(
+                                if (aiConfig.enabled) "دستیار دفتر آماده است" else "دستیار دفتر را روشن کن",
+                                style = MaterialTheme.typography.bodyMedium,
+                                fontWeight = FontWeight.Bold
+                            )
+                            Text(
+                                if (aiConfig.enabled) {
+                                    "مدل " + (aiConfig.modelId.ifBlank { "انتخاب‌نشده" }) + " روی " + aiConfig.provider.label
+                                } else "برای جست‌وجو، تحلیل و تغییرات با دستور فارسی",
+                                style = MaterialTheme.typography.labelMedium,
+                                color = extras.secondaryText
+                            )
+                        }
+                        Pill(
+                            if (aiConfig.allowWrites) "همه‌کاره" else "فقط خواندن",
+                            if (aiConfig.allowWrites) extras.mint else extras.sky
+                        )
+                    }
+                    Spacer(Modifier.height(12.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Text(
+                            "مصرف توکن امروز",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = extras.secondaryText,
+                            modifier = Modifier.weight(1f)
+                        )
+                        Text(
+                            Format.count(spent) + " / " + Format.count(limit),
+                            style = MaterialTheme.typography.labelMedium,
+                            fontWeight = FontWeight.Bold,
+                            color = if (fraction > 0.85f) extras.rose else extras.teal
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Box(
+                        Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(3.dp))
+                            .background(extras.card.copy(alpha = 0.9f))
+                    ) {
+                        Box(
+                            Modifier
+                                .fillMaxWidth(fraction.coerceAtLeast(0.015f))
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(3.dp))
+                                .background(
+                                    androidx.compose.ui.graphics.Brush.horizontalGradient(
+                                        listOf(extras.teal, if (fraction > 0.85f) extras.rose else extras.gold)
+                                    )
+                                )
+                        )
+                    }
+                    Spacer(Modifier.height(6.dp))
+                    Text(
+                        "کل مصرف " + Format.count(aiUsage.total) + " توکن در " + Format.count(aiUsage.requests) +
+                            " درخواست · " + Format.count(aiUsage.budgetLeft(limit)) + " توکن تا سقف امروز باقی مانده",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = extras.secondaryText
+                    )
                 }
             }
         }

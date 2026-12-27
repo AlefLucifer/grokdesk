@@ -5,8 +5,13 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowForward
@@ -198,6 +203,14 @@ private fun AppShell(vm: DeskViewModel) {
         NavHost(
             navController = navController,
             startDestination = "dash",
+            enterTransition = {
+                fadeIn(tween(200)) + slideInVertically(tween(260)) { it / 14 }
+            },
+            exitTransition = { fadeOut(tween(140)) },
+            popEnterTransition = { fadeIn(tween(200)) },
+            popExitTransition = {
+                fadeOut(tween(140)) + slideOutVertically(tween(240)) { it / 14 }
+            },
             modifier = Modifier
                 .fillMaxSize()
                 .padding(
@@ -210,6 +223,7 @@ private fun AppShell(vm: DeskViewModel) {
             composable("dash") {
                 DashboardScreen(
                     vm = vm,
+                    onOpenAssistant = { navController.navigate("assistant") },
                     onOpenArea = { id ->
                         if (id < 0) {
                             vm.focusArea(null)
