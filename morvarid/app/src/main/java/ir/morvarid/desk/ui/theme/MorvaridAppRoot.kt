@@ -5,6 +5,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
@@ -127,8 +128,8 @@ private fun AppShell(vm: DeskViewModel) {
             Column(Modifier.padding(top = 6.dp)) {
                 Row(
                     Modifier
-                        .fillMaxSize()
-                        .height(46.dp)
+                        .fillMaxWidth()
+                        .height(48.dp)
                         .padding(horizontal = 6.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {

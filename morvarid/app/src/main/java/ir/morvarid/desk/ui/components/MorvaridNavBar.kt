@@ -1,7 +1,19 @@
 package ir.morvarid.desk.ui.components
 
+import android.graphics.BlurMaskFilter
+import android.graphics.LinearGradient
+import android.graphics.Paint
+import android.graphics.Path
+import android.graphics.RadialGradient
+import android.graphics.RectF
+import android.graphics.Shader
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.spring
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
@@ -33,20 +45,19 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.geometry.CornerRadius
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.drawIntoCanvas
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.layout.onSizeChanged
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import ir.morvarid.desk.ui.theme.Format
 import ir.morvarid.desk.ui.theme.LocalExtras
 
 /** One bottom-bar destination. */
@@ -60,11 +71,14 @@ data class NavTab(
 /**
  * The bottom navigation, drawn by hand.
  *
- * Instead of the stock Material pill, the selected destination sits under a lamp: a
- * narrow light bar on the top edge of the dock with a soft cone falling onto its icon.
- * When the selection moves, the lamp travels with a spring — it overshoots a little and
- * settles, the way a hanging light would — while the icon lifts, grows and brightens as
- * the light reaches it.
+ * The selected destination sits under a real light: everything here is painted into a
+ * blurred layer with a mask blur, so the beam has no hard edge — it spills out of a
+ * small fixture on the dock edge, fades as it falls, pools on the icon and dies out
+ * before it reaches the bottom. The whole glow also breathes slowly, so it reads as a
+ * lamp that is on rather than a graphic that is drawn.
+ *
+ * When the selection moves the lamp travels with a slightly under-damped spring: it
+ * swings past the new tab and settles, while the icon lifts and warms up under the light.
  */
 @Composable
 fun MorvaridNavBar(
@@ -76,108 +90,118 @@ fun MorvaridNavBar(
     badge: (String) -> Int = { 0 }
 ) {
     val extras = LocalExtras.current
-    val glow = if (lampColor == Color.Unspecified) extras.teal else lampColor
+    val glow = if (lampColor == Color.Unspecified) extras.gold else lampColor
     var barWidth by remember { mutableStateOf(0f) }
     val index = tabs.indexOfFirst { it.key == selectedKey }.coerceAtLeast(0)
     val slot = if (barWidth <= 0f || tabs.isEmpty()) 0f else barWidth / tabs.size
     val targetX = (index + 0.5f) * slot
 
-    // The lamp travels with a slightly under-damped spring: it arrives, swings past,
-    // and settles back. Everything else fades in on its own shorter curve.
     val lampX by animateFloatAsState(targetX, LAMP_SPRING, label = "lamp")
     var warmed by remember { mutableStateOf(false) }
     LaunchedEffect(Unit) { warmed = true }
-    val lit by animateFloatAsState(if (warmed) 1f else 0f, tween(460), label = "lit")
+    val lit by animateFloatAsState(if (warmed) 1f else 0f, tween(520), label = "lit")
+
+    // Slow, small intensity change — a filament that is alive, not a flat icon tint.
+    val pulseTransition = rememberInfiniteTransition(label = "pulse")
+    val breathe by pulseTransition.animateFloat(
+        initialValue = 0.90f,
+        targetValue = 1.08f,
+        animationSpec = infiniteRepeatable(tween(2100, easing = FastOutSlowInEasing), RepeatMode.Reverse),
+        label = "breathe"
+    )
 
     Box(
         modifier
             .fillMaxWidth()
-            .height(78.dp)
+            .height(80.dp)
             .background(
                 Brush.verticalGradient(
-                    0f to extras.card.copy(alpha = 0.94f),
-                    0.5f to MaterialTheme.colorScheme.surface,
+                    0f to extras.card.copy(alpha = 0.96f),
+                    0.55f to MaterialTheme.colorScheme.surface,
                     1f to MaterialTheme.colorScheme.surface
                 )
             )
             .onSizeChanged { barWidth = it.width.toFloat() }
     ) {
-        // Top hairline, brightest directly under the lamp.
-        Canvas(
-            Modifier
-                .fillMaxWidth()
-                .height(1.2.dp)
-                .align(Alignment.TopCenter)
-        ) {
-            drawLine(
-                brush = Brush.horizontalGradient(
-                    colors = listOf(
-                        glow.copy(alpha = 0.04f * lit),
-                        glow.copy(alpha = 0.60f * lit),
-                        glow.copy(alpha = 0.04f * lit)
-                    ),
-                    startX = lampX - size.width * 0.24f,
-                    endX = lampX + size.width * 0.24f
-                ),
-                start = Offset(0f, 0.6f.dp.toPx()),
-                end = Offset(size.width, 0.6f.dp.toPx()),
-                strokeWidth = 1.2.dp.toPx()
-            )
-        }
-
         Canvas(Modifier.fillMaxSize()) {
-            if (size.width <= 0f || lit <= 0.01f) return@Canvas
+            if (size.width <= 0f || lit <= 0.02f) return@Canvas
             val x = lampX
-            val beamBottom = size.height * 0.94f
+            val h = size.height
+            val strength = lit * breathe
 
-            // Two nested cones: a wide wash plus a narrow core reads as light
-            // rather than as a flat tint.
-            drawPath(
-                path = cone(x, 20.dp.toPx(), 104.dp.toPx(), beamBottom),
-                brush = Brush.verticalGradient(
-                    0f to glow.copy(alpha = 0.17f * lit),
-                    0.55f to glow.copy(alpha = 0.05f * lit),
-                    1f to Color.Transparent
-                )
-            )
-            drawPath(
-                path = cone(x, 7.dp.toPx(), 48.dp.toPx(), size.height * 0.74f),
-                brush = Brush.verticalGradient(
-                    0f to glow.copy(alpha = 0.36f * lit),
-                    1f to Color.Transparent
-                )
-            )
-            // Pool of light where the icon sits.
-            val pool = Offset(x, size.height * 0.40f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(glow.copy(alpha = 0.32f * lit), Color.Transparent),
-                    center = pool,
-                    radius = 34.dp.toPx()
-                ),
-                radius = 34.dp.toPx(),
-                center = pool
-            )
-            // The fixture: a gold lip on the dock edge with a hot white filament.
-            drawRoundRect(
-                color = glow.copy(alpha = 0.95f * lit),
-                topLeft = Offset(x - 17.dp.toPx(), 0f),
-                size = Size(34.dp.toPx(), 3.dp.toPx()),
-                cornerRadius = CornerRadius(3.dp.toPx())
-            )
-            drawRoundRect(
-                color = Color.White.copy(alpha = 0.62f * lit),
-                topLeft = Offset(x - 7.dp.toPx(), 0f),
-                size = Size(14.dp.toPx(), 1.8.dp.toPx()),
-                cornerRadius = CornerRadius(2.dp.toPx())
-            )
-            drawRoundRect(
-                color = extras.gold.copy(alpha = 0.34f * lit),
-                topLeft = Offset(x - 25.dp.toPx(), 0.4f),
-                size = Size(50.dp.toPx(), 1.4.dp.toPx()),
-                cornerRadius = CornerRadius(2.dp.toPx()),
-                style = Stroke(width = 0.8.dp.toPx())
-            )
+            drawIntoCanvas { wrap ->
+                val canvas = wrap.nativeCanvas
+                val layer = canvas.saveLayer(null, null)
+
+                // --- the beam: a wide cone, softly blurred, fading as it falls ---------
+                val cone = Path()
+                val topHalf = 14.dp.toPx()
+                val bottomHalf = 112.dp.toPx()
+                val beamBottom = h * 0.96f
+                cone.moveTo(x - topHalf, -4.dp.toPx())
+                cone.lineTo(x + topHalf, -4.dp.toPx())
+                cone.lineTo(x + bottomHalf, beamBottom)
+                cone.lineTo(x - bottomHalf, beamBottom)
+                cone.close()
+
+                val conePaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    shader = LinearGradient(
+                        0f, 0f, 0f, beamBottom,
+                        intArrayOf(
+                            argb(glow, 0.42f * strength),
+                            argb(glow, 0.16f * strength),
+                            argb(glow, 0.05f * strength),
+                            argb(glow, 0f)
+                        ),
+                        floatArrayOf(0f, 0.38f, 0.72f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    maskFilter = BlurMaskFilter(30.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                canvas.drawPath(cone, conePaint)
+
+                // --- pool of light on the icon ----------------------------------------
+                val poolPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    isAntiAlias = true
+                    shader = RadialGradient(
+                        x, h * 0.44f, 62.dp.toPx(),
+                        intArrayOf(argb(glow, 0.34f * strength), argb(glow, 0.10f * strength), argb(glow, 0f)),
+                        floatArrayOf(0f, 0.55f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    maskFilter = BlurMaskFilter(18.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                canvas.drawCircle(x, h * 0.44f, 62.dp.toPx(), poolPaint)
+
+                // --- the fixture: a warm lip on the dock edge, no hard line -----------
+                val bulbPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    isAntiAlias = true
+                    shader = RadialGradient(
+                        x, 1.dp.toPx(), 34.dp.toPx(),
+                        intArrayOf(argb(Color.White, 0.75f * strength), argb(glow, 0.30f * strength), argb(glow, 0f)),
+                        floatArrayOf(0f, 0.35f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    maskFilter = BlurMaskFilter(11.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                canvas.drawCircle(x, 1.dp.toPx(), 34.dp.toPx(), bulbPaint)
+
+                // --- spill along the top edge: a shadow, not a stroke -----------------
+                val spill = RectF(x - 150.dp.toPx(), 0f, x + 150.dp.toPx(), 7.dp.toPx())
+                val spillPaint = Paint(Paint.ANTI_ALIAS_FLAG).apply {
+                    isAntiAlias = true
+                    shader = LinearGradient(
+                        spill.left, 0f, spill.right, 0f,
+                        intArrayOf(argb(glow, 0f), argb(glow, 0.30f * strength), argb(glow, 0f)),
+                        floatArrayOf(0f, 0.5f, 1f),
+                        Shader.TileMode.CLAMP
+                    )
+                    maskFilter = BlurMaskFilter(9.dp.toPx(), BlurMaskFilter.Blur.NORMAL)
+                }
+                canvas.drawRoundRect(spill, 8.dp.toPx(), 8.dp.toPx(), spillPaint)
+
+                canvas.restoreToCount(layer)
+            }
         }
 
         Row(Modifier.fillMaxSize()) {
@@ -195,13 +219,13 @@ fun MorvaridNavBar(
                 )
                 val tint by animateColorAsState(
                     if (selected) glow else extras.secondaryText,
-                    tween(240),
+                    tween(260),
                     label = "tint"
                 )
                 val labelColor by animateColorAsState(
                     if (selected) MaterialTheme.colorScheme.onSurface
                     else extras.secondaryText.copy(alpha = 0.85f),
-                    tween(240),
+                    tween(260),
                     label = "label"
                 )
                 Column(
@@ -212,7 +236,7 @@ fun MorvaridNavBar(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Spacer(Modifier.height(8.dp))
+                    Spacer(Modifier.height(10.dp))
                     Box {
                         Icon(
                             imageVector = if (selected) tab.active else tab.idle,
@@ -238,7 +262,7 @@ fun MorvaridNavBar(
                                     .padding(horizontal = 4.dp, vertical = 1.dp)
                             ) {
                                 Text(
-                                    if (count > 9) "9+" else count.toString(),
+                                    if (count > 9) "۹+" else Format.faDigits(count.toString()),
                                     fontSize = 9.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color.Black,
@@ -262,12 +286,10 @@ fun MorvaridNavBar(
     }
 }
 
-private fun cone(cx: Float, topHalf: Float, bottomHalf: Float, height: Float) = Path().apply {
-    moveTo(cx - topHalf, 0f)
-    lineTo(cx + topHalf, 0f)
-    lineTo(cx + bottomHalf, height)
-    lineTo(cx - bottomHalf, height)
-    close()
+/** A colour with an explicit alpha, packed for the framework paint. */
+private fun argb(color: Color, alpha: Float): Int {
+    val a = (alpha.coerceIn(0f, 1f) * 255f).toInt()
+    return (color.toArgb() and 0x00FFFFFF) or (a shl 24)
 }
 
 /** Slight overshoot, then settle — a hanging lamp, not a sliding pill. */
