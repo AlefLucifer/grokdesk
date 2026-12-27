@@ -19,6 +19,9 @@ object Seeder {
             SeedData.areas().forEach { area -> container.areaRepository.addEntity(area) }
             settings.setSeeded(true)
         }
+        // Devices that installed the first release have the preset areas but no match rules;
+        // push the precise project rules in without touching the user's own areas.
+        applyPresetRules(container)
 
         if (current.sampleData) {
             val byName = container.areaRepository.all().associateBy { it.name }
@@ -26,6 +29,31 @@ object Seeder {
                 val area = byName[sample.areaName]
                 container.listingRepository.upsert(sample.copy(areaId = area?.id))
             }
+        }
+    }
+
+    /**
+     * Writes the strict match rules onto preset areas that were created by an earlier
+     * release (they only had keywords back then). Matched by name first, then by sort
+     * order, so a renamed preset still gets its rule.
+     */
+    suspend fun applyPresetRules(container: AppContainer) {
+        val rows = container.areaRepository.all()
+        SeedData.areas().forEach { preset ->
+            val row = rows.firstOrNull { it.name == preset.name }
+                ?: rows.firstOrNull { it.isPreset && it.sortOrder == preset.sortOrder }
+                ?: return@forEach
+            if (row.project == preset.project && row.locality == preset.locality &&
+                row.onlyReady == preset.onlyReady
+            ) return@forEach
+            container.areaRepository.update(
+                row.copy(
+                    project = preset.project,
+                    locality = preset.locality,
+                    onlyReady = preset.onlyReady,
+                    keywords = preset.keywords
+                )
+            )
         }
     }
 

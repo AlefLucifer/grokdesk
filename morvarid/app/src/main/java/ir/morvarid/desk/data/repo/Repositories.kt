@@ -2,6 +2,7 @@ package ir.morvarid.desk.data.repo
 
 import ir.morvarid.desk.analytics.AreaStats
 import ir.morvarid.desk.analytics.PriceEngine
+import ir.morvarid.desk.core.AreaRule
 import ir.morvarid.desk.core.TextNorm
 import ir.morvarid.desk.data.db.AreaDao
 import ir.morvarid.desk.data.db.AreaEntity
@@ -31,11 +32,22 @@ class AreaRepository(
     suspend fun active(): List<AreaEntity> = areaDao.active()
     suspend fun byId(id: Long): AreaEntity? = areaDao.byId(id)
 
-    suspend fun add(name: String, keywords: List<String>, colorHex: String, preset: Boolean = false): Long =
+    suspend fun add(
+        name: String,
+        keywords: List<String>,
+        colorHex: String,
+        preset: Boolean = false,
+        project: String = "",
+        locality: String = "",
+        onlyReady: Boolean = false
+    ): Long =
         areaDao.insert(
             AreaEntity(
                 name = name.trim(),
                 keywords = TextNorm.keywordsToJson(keywords),
+                project = project.trim(),
+                locality = locality.trim(),
+                onlyReady = onlyReady,
                 colorHex = colorHex,
                 isPreset = preset,
                 sortOrder = (areaDao.all().maxOfOrNull { it.sortOrder } ?: 0) + 1,
@@ -48,44 +60,43 @@ class AreaRepository(
     suspend fun update(area: AreaEntity) = areaDao.update(area)
 
     suspend fun delete(area: AreaEntity) {
-        listingDao.all().filter { it.areaId == area.id }.forEach {
-            listingDao.update(it.copy(areaId = null, areaName = ""))
-        }
+        // Un-file everything the rule owned, including the near-misses it was holding.
+        listingDao.all()
+            .filter { it.areaId == area.id || it.nearMissAreaId == area.id }
+            .forEach {
+                listingDao.update(
+                    it.copy(
+                        areaId = if (it.areaId == area.id) null else it.areaId,
+                        areaName = if (it.areaId == area.id) "" else it.areaName,
+                        nearMissAreaId = if (it.nearMissAreaId == area.id) null else it.nearMissAreaId,
+                        matchHint = if (it.nearMissAreaId == area.id) "" else it.matchHint
+                    )
+                )
+            }
         pricePointDao.deleteForArea(area.id)
         areaDao.delete(area.id)
     }
 
     /**
-     * Scores every active area against the text and returns the best match.
-     * Longer keywords weigh more, so «رونیکا پلاس آبشار منطقه ۲۲» beats the generic
-     * «رونیکا پلاس»-only areas.
+     * Strict rule match: an ad belongs to a project only when every must-group of that
+     * project (name, locality, ready-only) is present in its text. Near misses are
+     * reported but never assigned, so a district search cannot flood a project list.
      */
-    suspend fun matchArea(text: String): AreaEntity? {
-        val areas = areaDao.active()
-        if (areas.isEmpty()) return null
-        val folded = TextNorm.fold(text)
-        if (folded.isEmpty()) return null
-        var best: AreaEntity? = null
-        var bestScore = 0
-        for (area in areas) {
-            var score = 0
-            TextNorm.keywordsFromJson(area.keywords).forEach { kw ->
-                val f = TextNorm.fold(kw)
-                if (f.length >= 2 && folded.contains(f)) score += if (f.length >= 5) 2 else 1
-            }
-            if (score > bestScore) {
-                bestScore = score
-                best = area
-            }
-        }
-        return if (bestScore > 0) best else null
-    }
+    suspend fun matchOutcome(text: String): AreaRule.Outcome =
+        AreaRule.best(areaDao.active(), text)
+
+    /** @return the strictly matching area, or null. */
+    suspend fun matchArea(text: String): AreaEntity? = matchOutcome(text).area
 
     suspend fun stats(area: AreaEntity, now: Long = System.currentTimeMillis()): AreaStats {
         val listings = listingDao.byArea(area.id)
         val points = pricePointDao.byAreaSince(area.id, now - 30L * 24 * 3600 * 1000)
         return PriceEngine.statsFor(area, listings, points, now)
     }
+
+    /** Ads that came close to this project's rule but were rejected, with the reason. */
+    suspend fun nearMisses(areaId: Long): List<ListingEntity> =
+        listingDao.nearMiss(areaId)
 }
 
 // ---------------------------------------------------------------------------
@@ -109,7 +120,12 @@ class ListingRepository(
     suspend fun countSince(since: Long): Int = listingDao.countSince(since)
     suspend fun buyerCount(): Int = listingDao.buyerCount()
 
-    suspend fun upsert(listing: ListingEntity): UpsertResult {
+    /**
+     * @param reclassify when true the freshly computed rule outcome wins over whatever
+     * the row was filed under before — used by the scraper so tightening a rule on the
+     * areas screen actually empties a project list on the next scan.
+     */
+    suspend fun upsert(listing: ListingEntity, reclassify: Boolean = false): UpsertResult {
         val existing = listingDao.bySourceId(listing.source, listing.sourceId)
         return if (existing == null) {
             val id = listingDao.insert(listing)
@@ -126,23 +142,37 @@ class ListingRepository(
             }
             UpsertResult.NEW
         } else {
+            // Refresh the classification too: widening a rule on the areas screen should
+            // re-file ads already in the database on the very next scan.
             listingDao.update(
                 existing.copy(
                     lastSeen = maxOf(existing.lastSeen, listing.lastSeen),
-                    updatedAt = System.currentTimeMillis()
+                    updatedAt = System.currentTimeMillis(),
+                    areaId = if (reclassify) listing.areaId else listing.areaId ?: existing.areaId,
+                    areaName = if (reclassify) listing.areaName
+                    else listing.areaName.ifBlank { existing.areaName },
+                    isReady = listing.isReady || existing.isReady,
+                    matchHint = listing.matchHint,
+                    nearMissAreaId = listing.nearMissAreaId
                 )
             )
             UpsertResult.EXISTING
         }
     }
 
-    /** Converts a scraped row into a stored listing, resolving its area. */
+    /**
+     * Converts a scraped row into a stored listing. The area is assigned only on a strict
+     * rule match; a near miss keeps `areaId = null` plus the reason and the candidate area
+     * so the project screen can list it under «نزدیک‌ها».
+     */
     suspend fun upsertScraped(raw: ScrapedListing): UpsertResult {
-        val area = areaRepository.matchArea(
-            raw.title + " " + raw.description + " " + (raw.district ?: "")
-        )
+        val haystack = raw.title + " " + raw.description + " " + (raw.district ?: "") + " " +
+            (raw.postedLabel ?: "")
+        val outcome = areaRepository.matchOutcome(haystack)
+        val area = if (outcome.verdict == AreaRule.Verdict.STRICT) outcome.area else null
         val perMeter = raw.meter?.let { m -> raw.priceTotal?.let { p -> if (m > 0) p / m else null } }
         val now = System.currentTimeMillis()
+        val readyFromText = TextNorm.isReadyText(haystack)
         return upsert(
             ListingEntity(
                 source = raw.source,
@@ -151,6 +181,9 @@ class ListingRepository(
                 description = raw.description,
                 areaId = area?.id,
                 areaName = area?.name ?: "",
+                isReady = raw.isReady || readyFromText,
+                matchHint = if (area == null) outcome.reason else "",
+                nearMissAreaId = if (area == null && outcome.verdict == AreaRule.Verdict.NEAR) outcome.area?.id else null,
                 priceTotal = raw.priceTotal,
                 pricePerMeter = perMeter,
                 meter = raw.meter,
@@ -158,7 +191,7 @@ class ListingRepository(
                 yearBuilt = raw.yearBuilt,
                 floor = raw.floor,
                 isBuyerRequest = raw.isBuyerRequest,
-                isPreSale = raw.isPreSale,
+                isPreSale = raw.isPreSale || TextNorm.isPreSaleText(haystack),
                 sellerName = raw.sellerName,
                 phone = raw.phone,
                 url = raw.url,
@@ -168,7 +201,8 @@ class ListingRepository(
                 firstSeen = now,
                 lastSeen = now,
                 updatedAt = now
-            )
+            ),
+            reclassify = true
         )
     }
 

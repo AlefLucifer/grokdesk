@@ -118,18 +118,48 @@ fun StatTile(
     }
 }
 
+/**
+ * A section title with a coloured rail and an optional subtitle, so every block on a
+ * screen announces what it contains before the eye reaches the rows.
+ */
 @Composable
-fun SectionHeader(title: String, modifier: Modifier = Modifier, trailing: (@Composable () -> Unit)? = null) {
+fun SectionHeader(
+    title: String,
+    modifier: Modifier = Modifier,
+    subtitle: String? = null,
+    accent: Color? = null,
+    trailing: (@Composable () -> Unit)? = null
+) {
+    val extras = LocalExtras.current
     Row(
         modifier = modifier.fillMaxWidth(),
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(
-            title,
-            style = MaterialTheme.typography.titleMedium,
-            fontWeight = FontWeight.Bold
-        )
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            Box(
+                Modifier
+                    .width(3.dp)
+                    .height(18.dp)
+                    .clip(RoundedCornerShape(2.dp))
+                    .background(accent ?: extras.teal)
+            )
+            Spacer(Modifier.width(10.dp))
+            Column {
+                Text(
+                    title,
+                    style = MaterialTheme.typography.titleMedium,
+                    fontWeight = FontWeight.Bold
+                )
+                if (!subtitle.isNullOrBlank()) {
+                    Text(
+                        subtitle,
+                        style = MaterialTheme.typography.labelMedium,
+                        color = extras.secondaryText
+                    )
+                }
+            }
+        }
         trailing?.invoke()
     }
 }

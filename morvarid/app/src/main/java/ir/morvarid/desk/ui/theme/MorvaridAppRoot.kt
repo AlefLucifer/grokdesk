@@ -1,20 +1,23 @@
 package ir.morvarid.desk.ui.theme
 
 import androidx.compose.foundation.isSystemInDarkTheme
-import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.PaddingValues
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.filled.Home
-import androidx.compose.material.icons.filled.LocationOn
-import androidx.compose.material.icons.filled.People
-import androidx.compose.material.icons.filled.Settings
-import androidx.compose.material.icons.outlined.Home
-import androidx.compose.material.icons.outlined.LocationOn
-import androidx.compose.material.icons.outlined.People
-import androidx.compose.material.icons.outlined.Settings
+import androidx.compose.material.icons.automirrored.rounded.ArrowForward
+import androidx.compose.material.icons.rounded.Home
+import androidx.compose.material.icons.rounded.List
+import androidx.compose.material.icons.rounded.LocationOn
+import androidx.compose.material.icons.rounded.Notifications
+import androidx.compose.material.icons.rounded.Person
+import androidx.compose.material.icons.rounded.Settings
 import androidx.compose.material3.Icon
-import androidx.compose.material3.NavigationBar
-import androidx.compose.material3.NavigationBarItem
+import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -23,41 +26,55 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.navigation.NavHostController
+import ir.morvarid.desk.AppContainer
+import ir.morvarid.desk.vm.DeskViewModelFactory
+import androidx.navigation.NavGraph.Companion.findStartDestination
 import androidx.navigation.NavType
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
 import androidx.navigation.compose.rememberNavController
 import androidx.navigation.navArgument
-import ir.morvarid.desk.AppContainer
+import ir.morvarid.desk.ui.components.MorvaridNavBar
+import ir.morvarid.desk.ui.components.NavTab
 import ir.morvarid.desk.ui.screens.AreasScreen
 import ir.morvarid.desk.ui.screens.CrmScreen
 import ir.morvarid.desk.ui.screens.DashboardScreen
 import ir.morvarid.desk.ui.screens.ListingDetailScreen
 import ir.morvarid.desk.ui.screens.ListingsScreen
+import ir.morvarid.desk.ui.screens.RemindersScreen
 import ir.morvarid.desk.ui.screens.SettingsScreen
 import ir.morvarid.desk.vm.DeskViewModel
-import ir.morvarid.desk.vm.DeskViewModelFactory
-
-private data class Tab(val route: String, val label: String, val filled: ImageVector, val outlined: ImageVector)
-
-private val TABS = listOf(
-    Tab("dashboard", "داشبورد", Icons.Filled.Home, Icons.Outlined.Home),
-    Tab("areas", "مناطق", Icons.Filled.LocationOn, Icons.Outlined.LocationOn),
-    Tab("listings?areaId=-1", "فایل‌ها", Icons.Filled.People, Icons.Outlined.People),
-    Tab("crm", "مشتریان", Icons.Filled.People, Icons.Outlined.People),
-    Tab("settings", "تنظیمات", Icons.Filled.Settings, Icons.Outlined.Settings)
-)
 
 /**
- * Root of the Compose tree: owns the ViewModel, resolves the theme from settings,
- * and hosts the bottom navigation plus the snackbar used for every action feedback.
+ * Application shell: five tabs, one screen each, plus detail routes.
+ *
+ * Selection is carried by the travelling lamp in [MorvaridNavBar] — the active tab is
+ * the one that is lit — so the top bar only names the page and offers a way back.
  */
+private data class TabSpec(
+    val key: String,
+    val label: String,
+    val route: String,
+    val icon: ImageVector
+)
+
+private val Tabs = listOf(
+    TabSpec("dash", "خانه", "dash", Icons.Rounded.Home),
+    TabSpec("files", "فایل‌ها", "files", Icons.Rounded.List),
+    TabSpec("areas", "پروژه‌ها", "areas", Icons.Rounded.LocationOn),
+    TabSpec("crm", "مشتریان", "crm", Icons.Rounded.Person),
+    TabSpec("follow", "پیگیری", "reminders", Icons.Rounded.Notifications)
+)
+
+/** Root of the Compose tree: owns the ViewModel and resolves the theme from settings. */
 @Composable
 fun MorvaridAppRoot(container: AppContainer) {
     val vm: DeskViewModel = viewModel(factory = DeskViewModelFactory(container))
@@ -72,90 +89,170 @@ fun MorvaridAppRoot(container: AppContainer) {
 
 @Composable
 private fun AppShell(vm: DeskViewModel) {
-    val nav = rememberNavController()
-    val snackbar = remember { SnackbarHostState() }
+    val navController = rememberNavController()
+    val backStack by navController.currentBackStackEntryAsState()
+    val currentRoute = backStack?.destination?.route ?: "dash"
+    val extras = LocalExtras.current
     val toast by vm.toast.collectAsStateWithLifecycle()
-    val backStack by nav.currentBackStackEntryAsState()
-    val currentRoute = backStack?.destination?.route
+    val snackbar = remember { SnackbarHostState() }
+    val reminders by vm.reminders.collectAsStateWithLifecycle()
+    val areas by vm.areas.collectAsStateWithLifecycle()
+
+    val activeKey = when {
+        currentRoute == "dash" || currentRoute.startsWith("listing") -> "dash"
+
+
+        currentRoute.startsWith("files") -> "files"
+        currentRoute.startsWith("areas") -> "areas"
+        currentRoute.startsWith("crm") -> "crm"
+        else -> "follow"
+    }
+
+    val isDetail = currentRoute.startsWith("listing") || currentRoute.startsWith("settings")
+
+    val headerTitle = when {
+        currentRoute.startsWith("listing") -> "فایل"
+        currentRoute.startsWith("settings") -> "تنظیمات"
+        backStack?.arguments?.getLong("areaId") != null ->
+            areas.firstOrNull { it.id == backStack.arguments?.getLong("areaId") }?.name
+                ?: "فایل‌های پروژه"
+
+        else -> Tabs.first { it.key == activeKey }.label
+    }
+
+    val pendingFollowUps = remember(reminders) { reminders.count { !it.isDone } }
+
+    Scaffold(
+        containerColor = MaterialTheme.colorScheme.background,
+        topBar = {
+            Column(Modifier.padding(top = 6.dp)) {
+                Row(
+                    Modifier
+                        .fillMaxSize()
+                        .height(46.dp)
+                        .padding(horizontal = 6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    if (isDetail) {
+                        IconButton(onClick = { navController.popBackStack() }) {
+                            Icon(Icons.AutoMirrored.Rounded.ArrowForward, contentDescription = "بازگشت")
+                        }
+                    }
+                    Text(
+                        headerTitle,
+                        style = MaterialTheme.typography.titleMedium,
+                        fontWeight = FontWeight.ExtraBold,
+                        modifier = Modifier
+                            .weight(1f)
+                            .padding(start = if (isDetail) 2.dp else 8.dp)
+                    )
+                    if (!isDetail) {
+                        IconButton(onClick = { navController.navigate("settings") }) {
+                            Icon(Icons.Rounded.Settings, contentDescription = "تنظیمات")
+                        }
+                    }
+                }
+            }
+        },
+        snackbarHost = { SnackbarHost(snackbar) },
+        bottomBar = {
+            MorvaridNavBar(
+                tabs = Tabs.map { NavTab(it.key, it.label, it.icon, it.icon) },
+                selectedKey = activeKey,
+                badge = { key -> if (key == "follow") pendingFollowUps else 0 },
+                lampColor = extras.gold,
+                onSelect = { key ->
+                    val tab = Tabs.first { it.key == key }
+                    if (key == "dash") vm.clearFilters()
+                    navController.navigate(tab.route) {
+                        popUpTo(navController.graph.findStartDestination().id) { saveState = true }
+                        launchSingleTop = true
+                        restoreState = true
+                    }
+                }
+            )
+        }
+    ) { innerPadding ->
+        NavHost(
+            navController = navController,
+            startDestination = "dash",
+            modifier = Modifier
+                .fillMaxSize()
+                .padding(
+                    PaddingValues(
+                        top = innerPadding.calculateTopPadding(),
+                        bottom = innerPadding.calculateBottomPadding()
+                    )
+                )
+        ) {
+            composable("dash") {
+                DashboardScreen(
+                    vm = vm,
+                    onOpenArea = { id ->
+                        if (id < 0) {
+                            vm.focusArea(null)
+                            navController.navigate("files")
+                        } else {
+                            vm.focusArea(id)
+                            navController.navigate("files/$id")
+                        }
+                    },
+                    onOpenListing = { navController.navigate("listing/$it") }
+                )
+            }
+
+            composable("files") {
+                ListingsScreen(vm, areaId = null, onOpenListing = { navController.navigate("listing/$it") })
+            }
+
+            composable(
+                "files/{areaId}",
+                arguments = listOf(navArgument("areaId") { type = NavType.LongType })
+            ) { entry ->
+                ListingsScreen(
+                    vm,
+                    areaId = entry.arguments?.getLong("areaId"),
+                    onOpenListing = { navController.navigate("listing/$it") }
+                )
+            }
+
+            composable(
+                "listing/{listingId}",
+                arguments = listOf(navArgument("listingId") { type = NavType.LongType })
+            ) { entry ->
+                ListingDetailScreen(
+                    vm,
+                    entry.arguments?.getLong("listingId") ?: 0L,
+                    onBack = { navController.popBackStack() }
+                )
+            }
+
+            composable("areas") {
+                AreasScreen(
+                    vm,
+                    onOpenArea = { id ->
+                        vm.focusArea(id)
+                        navController.navigate("files/$id")
+                    }
+                )
+            }
+
+            composable("crm") { CrmScreen(vm) }
+
+            composable("reminders") {
+                RemindersScreen(vm)
+            }
+
+            composable("settings") {
+                SettingsScreen(vm)
+            }
+        }
+    }
 
     LaunchedEffect(toast) {
         toast?.let {
             snackbar.showSnackbar(it)
             vm.consumeToast()
         }
-    }
-
-    val extras = LocalExtras.current
-
-    Scaffold(
-        snackbarHost = { SnackbarHost(snackbar) },
-        bottomBar = {
-            NavigationBar(containerColor = extras.card) {
-                TABS.forEach { tab ->
-                    val key = tab.route.substringBefore("?")
-                    val selected = currentRoute == tab.route ||
-                        (tab.route.endsWith("areaId=-1") && currentRoute == "listings?areaId={areaId}")
-                    NavigationBarItem(
-                        selected = selected,
-                        onClick = { nav.goTo(tab.route) },
-                        icon = {
-                            Icon(
-                                if (selected) tab.filled else tab.outlined,
-                                contentDescription = tab.label
-                            )
-                        },
-                        label = { Text(tab.label) }
-                    )
-                }
-            }
-        }
-    ) { padding ->
-        Box(Modifier.padding(padding)) {
-            NavHost(navController = nav, startDestination = "dashboard") {
-                composable("dashboard") {
-                    DashboardScreen(
-                        vm = vm,
-                        onOpenArea = { id -> nav.goTo(if (id <= 0L) "listings?areaId=-1" else "listings?areaId=$id") },
-                        onOpenListing = { id -> nav.goTo("listing/$id") }
-                    )
-                }
-                composable("areas") {
-                    AreasScreen(
-                        vm = vm,
-                        onOpenArea = { id -> nav.goTo("listings?areaId=$id") }
-                    )
-                }
-                composable("crm") { CrmScreen(vm) }
-                composable("settings") { SettingsScreen(vm) }
-                composable(
-                    route = "listings?areaId={areaId}",
-                    arguments = listOf(navArgument("areaId") {
-                        type = NavType.StringType
-                        defaultValue = "-1"
-                    })
-                ) { entry ->
-                    val raw = entry.arguments?.getString("areaId")?.toLongOrNull() ?: -1L
-                    ListingsScreen(
-                        vm = vm,
-                        areaId = raw.takeIf { it > 0L },
-                        onOpenListing = { id -> nav.goTo("listing/$id") }
-                    )
-                }
-                composable(
-                    route = "listing/{listingId}",
-                    arguments = listOf(navArgument("listingId") { type = NavType.LongType })
-                ) { entry ->
-                    ListingDetailScreen(vm = vm, listingId = entry.arguments?.getLong("listingId") ?: -1L)
-                }
-            }
-        }
-    }
-}
-
-/** Bottom tabs must survive being tapped twice without stacking duplicates. */
-private fun NavHostController.goTo(route: String) {
-    navigate(route) {
-        launchSingleTop = true
-        restoreState = true
     }
 }

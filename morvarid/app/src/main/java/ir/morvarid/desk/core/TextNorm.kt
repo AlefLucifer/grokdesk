@@ -93,6 +93,25 @@ object TextNorm {
         return fold(text).contains(f)
     }
 
+    /** Folded text with every space removed, so «رونیکا‌پلاس» matches «رونیکا پلاس». */
+    fun squashed(text: String): String = fold(text).replace(" ", "")
+
+    private val readySignals = listOf("آماده", "نوساز", "تکمیل شده", "بدون ساکن", "آماده تحویل")
+    private val preSaleSignals = listOf("پیش فروش", "پیشفروش", "فاز بندی", "فازبندی", "مشاهده بعد از")
+
+    /** «آمادهٔ تحویل» signal in an ad title/description. Independent of [isPreSaleText]. */
+    fun isReadyText(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        val f = fold(text)
+        return readySignals.any { f.contains(it) }
+    }
+
+    fun isPreSaleText(text: String?): Boolean {
+        if (text.isNullOrBlank()) return false
+        val f = fold(text)
+        return preSaleSignals.any { f.contains(it) }
+    }
+
     /**
      * Parses a Persian price string into Toman.
      * «۲۸۰,۰۰۰,۰۰۰ تومان» -> 280000000, «۲۸۰ میلیون تومان» -> 280000000,

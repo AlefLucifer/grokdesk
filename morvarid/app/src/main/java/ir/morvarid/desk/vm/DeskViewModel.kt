@@ -7,6 +7,7 @@ import ir.morvarid.desk.MorvaridApp
 import ir.morvarid.desk.analytics.AreaStats
 import ir.morvarid.desk.analytics.FairResult
 import ir.morvarid.desk.analytics.PriceEngine
+import ir.morvarid.desk.analytics.isOpportunity
 import ir.morvarid.desk.core.TextNorm
 import ir.morvarid.desk.data.db.AreaEntity
 import ir.morvarid.desk.data.db.CustomerEntity
@@ -116,6 +117,14 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    private fun row(l: ListingEntity, stats: Map<Long, AreaStats>, now: Long): ListingRow {
+        val s = l.areaId?.let { stats[it] }
+        val blank = AreaStats.empty(l.areaId ?: 0L, l.areaName)
+        val fair = if (l.isBuyerRequest) PriceEngine.fairForBuyerRequest(l, s ?: blank)
+        else PriceEngine.fairFor(l, s ?: blank)
+        return ListingRow(l, s, fair, PriceEngine.hotnessOf(l, s ?: blank, now))
+    }
+
     fun rows(
         areaId: Long? = null,
         buyersOnly: Boolean = false,
@@ -123,17 +132,110 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
     ): List<ListingRow> {
         val stats = _areaStats.value
         val now = System.currentTimeMillis()
-        val base = listings.value
+        return listings.value
             .filter { areaId == null || it.areaId == areaId }
             .filter { !buyersOnly || it.isBuyerRequest }
-        return base.map { l ->
-            val s = l.areaId?.let { stats[it] }
-            val blank = AreaStats.empty(l.areaId ?: 0L, l.areaName)
-            val fair = if (l.isBuyerRequest) PriceEngine.fairForBuyerRequest(l, s ?: blank)
-            else PriceEngine.fairFor(l, s ?: blank)
-            ListingRow(l, s, fair, PriceEngine.hotnessOf(l, s ?: blank, now))
-        }.let { if (hotFirst) it.sortedByDescending { r -> r.hot } else it }
+            .map { row(it, stats, now) }
+            .let { if (hotFirst) it.sortedByDescending { r -> r.hot } else it }
     }
+
+    // ---- file filter -------------------------------------------------------
+
+    private val _filter = MutableStateFlow(ListingFilter())
+    val filter: StateFlow<ListingFilter> = _filter
+
+    fun patchFilter(transform: (ListingFilter) -> ListingFilter) {
+        _filter.value = transform(_filter.value)
+    }
+
+    /** Opens a project view: strict files of that rule only. */
+    fun focusArea(areaId: Long?) {
+        _filter.value = _filter.value.copy(areaId = areaId, withNearMiss = areaId != null)
+    }
+
+    fun clearFilters() {
+        _filter.value = ListingFilter(areaId = _filter.value.areaId)
+    }
+
+    /** Everything the current filter allows, in display order. */
+    fun filteredRows(): List<ListingRow> {
+        val f = _filter.value
+        val stats = _areaStats.value
+        val now = System.currentTimeMillis()
+        val text = f.query.trim()
+        val base = listings.value
+            .filter { l ->
+                when {
+                    f.areaId == null -> true
+                    l.areaId == f.areaId -> true
+                    f.withNearMiss -> l.areaId == null && l.nearMissAreaId == f.areaId
+                    else -> false
+                }
+            }
+            .filter { !f.readyOnly || it.isReady }
+            .filter { !f.preSaleOnly || it.isPreSale }
+            .filter { !f.buyersOnly || it.isBuyerRequest }
+            .filter { !f.offersOnly || !it.isBuyerRequest }
+            .filter { l ->
+                val p = l.priceTotal ?: 0L
+                (f.minPrice == null || p >= f.minPrice!!) && (f.maxPrice == null || p <= f.maxPrice!!)
+            }
+            .filter { text.isEmpty() || TextNorm.matches(it.title + " " + it.description + " " + (it.district ?: "") + " " + it.areaName, text) }
+            .map { row(it, stats, now) }
+
+        val fair = if (f.opportunityOnly) base.filter { it.fair?.label?.isOpportunity == true } else base
+        return when (f.sort) {
+            RowSort.HOT -> fair.sortedByDescending { it.hot }
+            RowSort.NEW -> fair.sortedByDescending { it.listing.firstSeen }
+            RowSort.PRICE_HIGH -> fair.sortedByDescending { it.listing.priceTotal ?: 0L }
+            RowSort.PRICE_LOW -> fair.filter { it.listing.priceTotal != null }
+                .sortedBy { it.listing.priceTotal ?: 0L }
+            RowSort.METER -> fair.sortedByDescending { it.listing.meter ?: 0 }
+        }
+    }
+
+    /**
+     * Grouped for the list screen: one block per project (strict matches first, in the
+     * office's own order), then the near-miss pile so nothing is hidden silently.
+     */
+    fun rowGroups(): List<RowGroup> {
+        val f = _filter.value
+        val all = filteredRows()
+        if (f.areaId != null) {
+            val strict = all.filter { it.listing.areaId == f.areaId }
+            val near = all.filter { it.listing.areaId != f.areaId }
+            val area = areas.value.firstOrNull { it.id == f.areaId }
+            val out = mutableListOf(
+                RowGroup(area?.name ?: "فایل‌ها", f.areaId, area?.colorHex ?: "#14B8A6", strict)
+            )
+            if (near.isNotEmpty() && f.withNearMiss) {
+                out += RowGroup("نزدیک به این پروژه — بررسی شود", f.areaId, "#94A3B8", near, true)
+            }
+            return out
+        }
+        val byArea = all.groupBy { it.listing.areaId }
+        val ordered = areas.value
+            .sortedBy { it.sortOrder }
+            .mapNotNull { area -> byArea[area.id]?.let { RowGroup(area.name, area.id, area.colorHex, it) } }
+        val unassigned = (byArea[null] ?: emptyList())
+        return if (unassigned.isEmpty()) ordered
+        else ordered + RowGroup("تطبیق داده‌نشده", null, "#94A3B8", unassigned, true)
+    }
+
+    fun topHot(n: Int = 6): List<ListingRow> = rows(hotFirst = true).take(n)
+
+    fun topNew(n: Int = 6): List<ListingRow> = rows(hotFirst = false)
+        .sortedByDescending { it.listing.firstSeen }
+        .take(n)
+
+    /** Below-market files, cheapest against the district median first. */
+    fun opportunities(n: Int = 4): List<ListingRow> = rows(hotFirst = true)
+        .filter { it.fair?.label?.isOpportunity == true && !it.listing.isBuyerRequest }
+        .sortedBy { it.fair?.diffPercent ?: 0.0 }
+        .take(n)
+
+    /** Count of ads that matched no rule — the signal that a keyword set needs widening. */
+    fun unassignedCount(): Int = listings.value.count { it.areaId == null && !it.isBuyerRequest }
 
     fun scanNow() {
         if (_scanning.value) return
@@ -176,35 +278,67 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun addArea(name: String, keywords: String, colorHex: String) {
-        val list = keywords.split("،", ",", "\n")
-            .map { it.trim() }
-            .filter { it.length >= 2 }
-        if (name.isBlank() || list.isEmpty()) {
-            _toast.value = "نام محله و حداقل یک کلیدواژه لازم است"
+    fun addArea(
+        name: String,
+        keywords: String,
+        colorHex: String,
+        project: String = "",
+        locality: String = "",
+        onlyReady: Boolean = false,
+        isActive: Boolean = true
+    ) {
+        val list = splitList(keywords)
+        if (name.isBlank() || (list.isEmpty() && project.isBlank() && locality.isBlank())) {
+            _toast.value = "نام لیست و دست‌کم یک نام پروژه، محله یا کلیدواژه لازم است"
             return
         }
         viewModelScope.launch {
-            container.areaRepository.add(name, list, colorHex)
+            container.areaRepository.add(
+                name = name,
+                keywords = list,
+                colorHex = colorHex,
+                project = project,
+                locality = locality,
+                onlyReady = onlyReady
+            ).also { id ->
+                if (!isActive) container.areaRepository.byId(id)?.let {
+                    container.areaRepository.update(it.copy(isActive = false))
+                }
+            }
             _toast.value = "«$name» اضافه شد"
             recomputeStats()
         }
     }
 
-    fun updateArea(area: AreaEntity, keywords: String, isActive: Boolean) {
+    fun updateArea(
+        area: AreaEntity,
+        name: String,
+        project: String,
+        locality: String,
+        keywords: String,
+        onlyReady: Boolean,
+        colorHex: String,
+        isActive: Boolean
+    ) {
         viewModelScope.launch {
             container.areaRepository.update(
                 area.copy(
-                    keywords = TextNorm.keywordsToJson(
-                        keywords.split("،", ",", "\n").map { it.trim() }.filter { it.length >= 2 }
-                    ),
-                    isActive = isActive
+                    name = name.ifBlank { area.name },
+                    project = project,
+                    locality = locality,
+                    onlyReady = onlyReady,
+                    colorHex = colorHex,
+                    isActive = isActive,
+                    keywords = TextNorm.keywordsToJson(splitList(keywords))
                 )
             )
-            _toast.value = "منطقه به‌روزرسانی شد"
+            _toast.value = "قاعده ذخیره شد؛ در اسکن بعدی فایل‌ها بازطبقه‌بندی می‌شوند"
             recomputeStats()
         }
     }
+
+    private fun splitList(raw: String): List<String> =
+        raw.split("،", ",", "\n").map { it.trim() }.filter { it.length >= 2 }
 
     fun deleteArea(area: AreaEntity) {
         viewModelScope.launch {

@@ -17,6 +17,10 @@ enum class FairLabel(val text: String) {
     UNKNOWN("بدون معیار")
 }
 
+/** Below-market listings worth calling a buyer about first. */
+val FairLabel.isOpportunity: Boolean
+    get() = this == FairLabel.GOLD || this == FairLabel.BELOW
+
 data class AreaStats(
     val areaId: Long,
     val areaName: String = "",

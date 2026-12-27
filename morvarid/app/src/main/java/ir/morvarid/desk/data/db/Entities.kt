@@ -20,8 +20,17 @@ import kotlinx.coroutines.flow.Flow
 data class AreaEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
     val name: String,
-    /** JSON array of broad search keywords. */
+    /** JSON array of broad search keywords (soft signal, also used to build queries). */
     val keywords: String = "[]",
+    /**
+     * Spellings of the *building / project* name that must appear in the ad for it to join
+     * this area, separated by `|`. Empty means "no project gate".
+     */
+    val project: String = "",
+    /** Locality that must appear in the ad, same `|` syntax. Empty means "no locality gate". */
+    val locality: String = "",
+    /** When true only «آمادهٔ تحویل» files are accepted. */
+    val onlyReady: Boolean = false,
     val colorHex: String = "#14B8A6",
     val isActive: Boolean = true,
     val isPreset: Boolean = false,
@@ -65,7 +74,12 @@ interface AreaDao {
 
 @Entity(
     tableName = "listings",
-    indices = [Index(value = ["source", "sourceId"], unique = true), Index("areaId"), Index("phone")]
+    indices = [
+        Index(value = ["source", "sourceId"], unique = true),
+        Index("areaId"),
+        Index("phone"),
+        Index("nearMissAreaId")
+    ]
 )
 data class ListingEntity(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -84,7 +98,13 @@ data class ListingEntity(
     /** Buyer request (درخواست خرید) rather than an offer for sale. */
     val isBuyerRequest: Boolean = false,
     val isPreSale: Boolean = false,
+    /** The ad advertises a ready-to-move unit («آماده», «نوساز», …). */
+    val isReady: Boolean = false,
     val isSample: Boolean = false,
+    /** Why a near-miss ad was not assigned, in Persian. Blank when it matched cleanly. */
+    val matchHint: String = "",
+    /** Area this near-miss almost belonged to, so the project view can list it. */
+    val nearMissAreaId: Long? = null,
     val sellerName: String? = null,
     val phone: String? = null,
     val url: String? = null,
@@ -119,6 +139,9 @@ interface ListingDao {
 
     @Query("SELECT * FROM listings WHERE areaId = :areaId")
     suspend fun byArea(areaId: Long): List<ListingEntity>
+
+    @Query("SELECT * FROM listings WHERE areaId IS NULL AND nearMissAreaId = :areaId ORDER BY firstSeen DESC LIMIT 40")
+    suspend fun nearMiss(areaId: Long): List<ListingEntity>
 
     @Query("SELECT * FROM listings")
     suspend fun all(): List<ListingEntity>
@@ -324,7 +347,7 @@ interface PricePointDao {
         InteractionEntity::class,
         PricePointEntity::class
     ],
-    version = 1,
+    version = 2,
     exportSchema = false
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -336,11 +359,28 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun pricePointDao(): PricePointDao
 
     companion object {
+        /**
+         * v1 → v2: watched areas gained precise match rules (project name, locality,
+         * ready-only) and listings gained delivery status plus the near-miss bookkeeping
+         * that explains why an ad was *not* filed under a project.
+         */
+        private val MIGRATION_1_2 = object : androidx.room.migration.Migration(1, 2) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE areas ADD COLUMN project TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE areas ADD COLUMN locality TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE areas ADD COLUMN onlyReady INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE listings ADD COLUMN isReady INTEGER NOT NULL DEFAULT 0")
+                db.execSQL("ALTER TABLE listings ADD COLUMN matchHint TEXT NOT NULL DEFAULT ''")
+                db.execSQL("ALTER TABLE listings ADD COLUMN nearMissAreaId INTEGER")
+                db.execSQL("CREATE INDEX IF NOT EXISTS index_listings_nearMissAreaId ON listings(nearMissAreaId)")
+            }
+        }
+
         fun build(context: android.content.Context): AppDatabase =
             androidx.room.Room.databaseBuilder(
                 context.applicationContext,
                 AppDatabase::class.java,
                 "morvarid.db"
-            ).fallbackToDestructiveMigration().build()
+            ).addMigrations(MIGRATION_1_2).fallbackToDestructiveMigration().build()
     }
 }

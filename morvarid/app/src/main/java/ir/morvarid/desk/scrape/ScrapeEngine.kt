@@ -2,6 +2,8 @@ package ir.morvarid.desk.scrape
 
 import android.content.Context
 import android.util.Log
+import ir.morvarid.desk.core.AreaRule
+import ir.morvarid.desk.core.TextNorm
 import ir.morvarid.desk.data.db.AreaEntity
 import ir.morvarid.desk.data.prefs.SettingsStore
 import ir.morvarid.desk.data.repo.AreaRepository
@@ -103,20 +105,37 @@ class ScrapeEngine(
         )
     }
 
-    /** Area name first (best precision), then the most distinctive keywords. */
+    /**
+     * Query plan, most specific first, so a project never gets crawled as its district:
+     * 1. «project + locality» for every preset rule («رونیکا پالاس نگین پیروزی»)
+     * 2. the project name alone — one cheap call that catches all branches of a brand
+     * 3. locality + «آماده» for zones watched only for ready units
+     * 4. the area name and its best keyword, for hand-added rules
+     */
     private fun buildQueries(areas: List<AreaEntity>): List<String> {
         val out = LinkedHashSet<String>()
-        for (area in areas) {
-            val kws = ir.morvarid.desk.core.TextNorm.keywordsFromJson(area.keywords)
-            val distinctive = kws.filter { it.length in 4..22 }
-                .sortedByDescending { it.length }
-                .take(2)
-            val candidates = listOf(area.name) + distinctive
-            for (c in candidates) {
-                val q = c.trim()
-                if (q.length >= 3) out += q
-                if (out.size >= MAX_QUERIES) return out.toList()
-            }
+
+        fun push(text: String): Boolean {
+            val q = text.trim().replace(Regex("\\s+"), " ")
+            if (q.length < 4) return true
+            out += q
+            return out.size < MAX_QUERIES
+        }
+
+        areas.forEach { area ->
+            val project = AreaRule.headline(area.project)
+            val locality = AreaRule.headline(area.locality)
+            val combo = listOf(project, locality).filter { it.isNotBlank() }.joinToString(" ")
+            if (combo.isNotBlank() && !push(combo)) return out.toList()
+        }
+        areas.map { AreaRule.headline(it.project) }.distinct().forEach { if (!push(it)) return out.toList() }
+        areas.filter { it.onlyReady }.map { AreaRule.headline(it.locality) }
+            .filter { it.isNotBlank() }.distinct()
+            .forEach { if (!push("$it آماده")) return out.toList() }
+        areas.forEach { area ->
+            if (!push(area.name)) return out.toList()
+            val best = TextNorm.keywordsFromJson(area.keywords).maxByOrNull { it.length }
+            if (best != null && !push(best)) return out.toList()
         }
         return out.toList()
     }

@@ -13,6 +13,8 @@ data class ScrapedListing(
     val floor: String? = null,
     val isBuyerRequest: Boolean = false,
     val isPreSale: Boolean = false,
+    /** Ready-to-move («آماده», «نوساز»…). Derived from the text by the repository when false. */
+    val isReady: Boolean = false,
     val sellerName: String? = null,
     val phone: String? = null,
     val url: String? = null,
