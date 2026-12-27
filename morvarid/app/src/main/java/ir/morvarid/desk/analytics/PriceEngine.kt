@@ -184,7 +184,13 @@ object PriceEngine {
     fun deltaText(delta: Double): String {
         val sign = if (delta >= 0) "+" else "−"
         val a = abs(delta)
-        val body = if (a >= 100) a.roundToInt().toString() else String.format(java.util.Locale.US, "%.1f", a)
+        val body = if (a >= 100) a.roundToInt().toString() else peFixed(a, 1)
         return sign + body + "٪"
     }
+}
+
+
+private fun peFixed(v: Double, decimals: Int): String {
+    val pattern = if (decimals <= 0) "0" else "0." + "#".repeat(decimals)
+    return java.text.DecimalFormat(pattern, java.text.DecimalFormatSymbols(java.util.Locale.US)).format(v)
 }

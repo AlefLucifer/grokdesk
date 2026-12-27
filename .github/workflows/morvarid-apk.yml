@@ -68,13 +68,38 @@ jobs:
           fi
           exit $RC
 
-      - name: Upload build log on failure
+      - name: Publish build report to a side branch
         if: failure()
-        uses: actions/upload-artifact@v4
-        with:
-          name: morvarid-build-log
-          path: morvarid/build.log
-          if-no-files-found: ignore
+        working-directory: ${{ github.workspace }}
+        run: |
+          set +e
+          cd "$GITHUB_WORKSPACE"
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "branch: $GITHUB_REF_NAME"
+            echo "exit: build step"
+            echo
+            echo "### Kotlin compiler errors"
+            echo '```'
+            grep -E "^e: " morvarid/build.log | head -200
+            echo '```'
+            echo
+            echo "### Gradle failure"
+            echo '```'
+            sed -n '/What went wrong/,/^\* Try/p' morvarid/build.log | head -40
+            echo '```'
+            echo
+            echo "### Tail"
+            echo '```'
+            tail -60 morvarid/build.log
+            echo '```'
+          } > morvarid-build-report.md
+          git checkout --orphan ci-report -q
+          git rm -r --cached . -q --ignore-unmatch
+          git add -f morvarid-build-report.md
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "build report"
+          git push -f origin HEAD:morvarid-ci-report
+          echo "Report pushed to branch morvarid-ci-report (morvarid-build-report.md)"
 
       - name: Verify APK (signature + manifest)
         run: |

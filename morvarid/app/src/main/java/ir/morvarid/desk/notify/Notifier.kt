@@ -104,7 +104,7 @@ class Notifier(
         val price = listing.priceTotal?.let { Format.toman(it) } ?: "قیمت ذکر نشده"
         manager.notify(
             NEW_BASE + (listing.id % 100000).toInt(),
-            build(CH_NEW, title, "${listing.title.take(80)} — $price", NEW_BASE + listing.id, R.raw.notify_chime)
+            build(CH_NEW, title, "${listing.title.take(80)} — $price", NEW_BASE + (listing.id % 100000).toInt(), R.raw.notify_chime)
         )
     }
 
@@ -139,7 +139,7 @@ class Notifier(
         body: String,
         id: Int,
         sound: Int?,
-        extra: NotificationCompat.Builder.() -> NotificationCompat.Builder = {}
+        extra: NotificationCompat.Builder.() -> NotificationCompat.Builder = { this }
     ): Notification {
         val intent = Intent(context, MainActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or Intent.FLAG_ACTIVITY_CLEAR_TOP

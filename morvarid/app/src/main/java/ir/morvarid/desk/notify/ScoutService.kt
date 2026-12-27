@@ -27,6 +27,10 @@ import kotlinx.coroutines.launch
  * The 5-minute heartbeat. A foreground service keeps it alive while the screen is on;
  * [ReminderReceiver] re-arms an exact alarm after every run, reboot and app update.
  */
+/** DataStore is suspend-only, but onStartCommand is not; park on a worker thread. */
+private fun <T> blockingFirst(block: suspend () -> T): T =
+    kotlinx.coroutines.runBlocking { block() }
+
 class ScoutService : android.app.Service() {
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -46,7 +50,7 @@ class ScoutService : android.app.Service() {
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
-        val running = container.settings.flow.first().scoutEnabled
+        val running = blockingFirst { container.settings.flow.first().scoutEnabled }
         startForeground(
             Notifier.SERVICE_ID,
             container.notifier.serviceNotification(

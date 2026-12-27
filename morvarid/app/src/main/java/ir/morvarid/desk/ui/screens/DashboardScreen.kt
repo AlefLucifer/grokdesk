@@ -226,7 +226,7 @@ fun DashboardScreen(
 }
 
 @Composable
-private fun ListingCard(row: ListingRow, onClick: () -> Unit) {
+fun ListingCard(row: ListingRow, onClick: () -> Unit) {
     val extras = LocalExtras.current
     val l = row.listing
     GlassCard(onClick = onClick) {

@@ -23,9 +23,9 @@ object Format {
     fun compact(v: Long): String {
         val abs = kotlin.math.abs(v)
         return when {
-            abs >= 1_000_000_000_000L -> faDigits(String.format(Locale.US, "%.2f", v / 1e12)).trimEnd('0').trimEnd('.') + " هزار میلیارد"
-            abs >= 1_000_000_000L -> faDigits(String.format(Locale.US, "%.2f", v / 1e9)).trimEnd('0').trimEnd('.') + " میلیارد"
-            abs >= 1_000_000L -> faDigits(String.format(Locale.US, "%.2f", v / 1e6)).trimEnd('0').trimEnd('.') + " میلیون"
+            abs >= 1_000_000_000_000L -> faDigits(fixed(v / 1e12, 2)).trimEnd('0').trimEnd('.') + " هزار میلیارد"
+            abs >= 1_000_000_000L -> faDigits(fixed(v / 1e9, 2)).trimEnd('0').trimEnd('.') + " میلیارد"
+            abs >= 1_000_000L -> faDigits(fixed(v / 1e6, 2)).trimEnd('0').trimEnd('.') + " میلیون"
             abs >= 1_000L -> faDigits(plain.format(v))
             else -> faDigits(v.toString())
         }
@@ -42,7 +42,7 @@ object Format {
     }
 
     fun percent(v: Double): String {
-        val s = String.format(Locale.US, if (kotlin.math.abs(v) >= 100) "%.0f" else "%.1f", v)
+        val s = fixed(v, if (kotlin.math.abs(v) >= 100) 0 else 1)
         return faDigits(s) + "٪"
     }
 
@@ -52,12 +52,9 @@ object Format {
 
     fun clock(ts: Long): String {
         val c = java.util.Calendar.getInstance().apply { timeInMillis = ts }
-        return faDigits(
-            String.format(
-                Locale.US, "%02d:%02d",
-                c.get(java.util.Calendar.HOUR_OF_DAY), c.get(java.util.Calendar.MINUTE)
-            )
-        )
+        val h = pad2(c.get(java.util.Calendar.HOUR_OF_DAY))
+        val m = pad2(c.get(java.util.Calendar.MINUTE))
+        return faDigits("$h:$m")
     }
 
     fun date(ts: Long): String = Jalali.format(ts, "yyyy/MM/dd")
@@ -69,4 +66,12 @@ object Format {
             faDigits(d.substring(0, 4) + " " + d.substring(4, 7) + " " + d.substring(7))
         } else faDigits(d)
     }
+
+    /** Locale-safe fixed-point rendering; avoids java.lang.String.format's Locale overloads. */
+    private fun fixed(v: Double, decimals: Int): String {
+        val pattern = if (decimals <= 0) "0" else "0." + "#".repeat(decimals)
+        return java.text.DecimalFormat(pattern, java.text.DecimalFormatSymbols(Locale.US)).format(v)
+    }
+
+    private fun pad2(v: Int): String = if (v < 10) "0$v" else "$v"
 }

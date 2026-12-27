@@ -66,9 +66,14 @@ object Format {
     fun percent(delta: Double): String {
         val sign = if (delta >= 0) "+" else "−"
         val a = kotlin.math.abs(delta)
-        val body = if (a >= 100) String.format(Locale.US, "%.0f", a) else String.format(Locale.US, "%.1f", a)
+        val body = if (a >= 100) fixed(a, 0) else fixed(a, 1)
         return TextNorm.faDigits(sign + body) + "٪"
     }
 
     fun score(v: Int): String = TextNorm.faDigits(v.toString())
+}
+
+private fun fixed(v: Double, decimals: Int): String {
+    val pattern = if (decimals <= 0) "0" else "0." + "#".repeat(decimals)
+    return java.text.DecimalFormat(pattern, java.text.DecimalFormatSymbols(java.util.Locale.US)).format(v)
 }

@@ -105,9 +105,10 @@ object SeedData {
             district: String? = null
         ): ListingEntity {
             val perMeter = if (price != null && meter != null && meter > 0) price / meter else null
+            val sid = id()
             return ListingEntity(
                 source = source,
-                sourceId = id(),
+                sourceId = sid,
                 title = title,
                 description = title,
                 areaName = areaName,
@@ -117,7 +118,7 @@ object SeedData {
                 rooms = rooms,
                 sellerName = null,
                 phone = phone,
-                url = "https://divar.ir/v/$sourceId",
+                url = "https://divar.ir/v/$sid",
                 district = district,
                 postedLabel = "نمونه",
                 isBuyerRequest = buyer,

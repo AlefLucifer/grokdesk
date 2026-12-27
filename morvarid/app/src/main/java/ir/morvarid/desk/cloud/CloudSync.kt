@@ -54,7 +54,7 @@ class CloudSync(
         }
     }
 
-    private fun areaJson(): JSONArray {
+    private suspend fun areaJson(): JSONArray {
         val arr = JSONArray()
         areaRepository.all().forEach { a ->
             arr.put(
@@ -69,7 +69,7 @@ class CloudSync(
         return arr
     }
 
-    private fun listingJson(): JSONArray {
+    private suspend fun listingJson(): JSONArray {
         val arr = JSONArray()
         listingRepository.all().forEach { l ->
             arr.put(
@@ -94,7 +94,7 @@ class CloudSync(
         return arr
     }
 
-    private fun customerJson(): JSONArray {
+    private suspend fun customerJson(): JSONArray {
         val arr = JSONArray()
         crmRepository.customers().forEach { c ->
             arr.put(

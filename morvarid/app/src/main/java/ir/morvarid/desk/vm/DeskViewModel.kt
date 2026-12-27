@@ -222,6 +222,19 @@ class DeskViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
+    /** Saves the customer first so the reminder can point at the real row id. */
+    fun saveCustomerWithFollowUp(customer: CustomerEntity, note: String, at: Long?) {
+        viewModelScope.launch {
+            val id = container.crmRepository.saveCustomer(customer)
+            container.crmRepository.logInteraction(id, "note", "ثبت مشتری")
+            if (at != null && at > 0L) {
+                container.crmRepository.addReminder(id, null, note, at)
+                ReminderReceiver.scheduleReminders(getApplication())
+            }
+            _toast.value = "مشتری ذخیره شد"
+        }
+    }
+
     fun deleteCustomer(id: Long) {
         viewModelScope.launch {
             container.crmRepository.deleteCustomer(id)

@@ -203,8 +203,7 @@ fun CrmScreen(vm: DeskViewModel) {
             title = "ثبت مشتری جدید",
             onDismiss = { showAdd = false },
             onSave = { c, followUp ->
-                vm.saveCustomer(c)
-                if (followUp != null && followUp > 0) vm.addReminder(c.id, "پیگیری اولیه", followUp)
+                vm.saveCustomerWithFollowUp(c, "پیگیری اولیه", followUp)
                 showAdd = false
             }
         )
@@ -216,8 +215,11 @@ fun CrmScreen(vm: DeskViewModel) {
             initial = customer,
             onDismiss = { editing = null },
             onSave = { c, followUp ->
-                vm.saveCustomer(c.copy(id = customer.id, createdAt = customer.createdAt))
-                if (followUp != null && followUp > 0) vm.addReminder(customer.id, "پیگیری", followUp)
+                vm.saveCustomerWithFollowUp(
+                    c.copy(id = customer.id, createdAt = customer.createdAt),
+                    "پیگیری",
+                    followUp
+                )
                 editing = null
             }
         )
