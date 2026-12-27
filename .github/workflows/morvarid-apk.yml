@@ -11,6 +11,7 @@ on:
       - 'arena/**'
     tags:
       - 'v*'
+      - 'morvarid-v*'
 
 permissions:
   contents: write
@@ -183,7 +184,7 @@ jobs:
           else
             gh release create "$GITHUB_REF_NAME" "$OUT_APK" \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Morvarid $GITHUB_REF_NAME" \
+              --title "مروارید $GITHUB_REF_NAME" \
               --notes "$NOTES"
           fi
           echo "Release published for $GITHUB_REF_NAME"
