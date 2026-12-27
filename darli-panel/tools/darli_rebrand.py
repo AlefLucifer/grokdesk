@@ -101,7 +101,20 @@ version `0.88.0`), used under the terms of the GNU Affero General Public License
    (dictionary + productive-shape rules + MutationObserver) so upstream's 10 000-line
    `renderer.ts` stays mergeable; language switches with `localStorage darli.lang` and a
    中文 / فارسی button, defaulting to `fa`.
-7. **Network coordinates kept upstream** — the kernel release feed, the GitHub repo/asset names
+7. **Daily quota + multi-account pool** — `packages/worker-core/src/quota.ts` and
+   `quota-runtime.ts` count bytes that pass the data plane (in-memory, flushed to KV at most
+   every 4 MB and 800 writes/day, so the ledger can never starve the panel's own config writes),
+   expose the numbers at `/api/v1/quota` and `/__quota`, and — when `failoverEnabled` is on and
+   this account is over its daily budget — answer `/sub/<token>` with a 302 to a healthy peer
+   account. `dailyGB`, `accountsRaw`, `failoverEnabled` are ordinary `UserConfig` fields, saved
+   through the existing `/api/v1/config` path (so they inherit its validation and masking), and
+   surfaced on a new 「📡 سهمیه و حساب‌ها」 tab.
+8. **Darli Client** — `packages/darli-client/` (`@darli/client`, binary name `darli`): a
+   dependency-free Node CLI that keeps the account pool on the user's side, reads the quota
+   through `/__quota` or the `Subscription-Userinfo` header, rotates when an account drains,
+   follows and reports the panel's 302, and measures real TCP/TLS latency (`bench`). It mirrors
+   the server's sticky-then-ordered selection policy so client and panel agree on who is active.
+9. **Network coordinates kept upstream** — the kernel release feed, the GitHub repo/asset names
    (`GITHUB_REPO`, `RepoName`, `controlZip`, `dataZip`) and the jsDelivr relay-IP list still point
    at the upstream repository; renaming them turns the self-updater into silent 404s. Repoint them
    in `FIXUPS` once Darli Panel publishes its own releases. Vendored mirrors

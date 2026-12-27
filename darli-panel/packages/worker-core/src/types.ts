@@ -34,6 +34,10 @@ export interface Env {
   XHTTP_MODE?: string
   /** 数据面实现（仅 `self`，纯自研） */
   DATAPLANE?: string
+  /** 多账号池（JSON 或 `主号=250|备用=100:https://x` 速记）；面板配置优先于它 */
+  DARLI_ACCOUNTS?: string
+  /** 对端 `/__quota` 探测令牌：两侧必须一致，空 = 不探测 */
+  QUOTA_PROBE_TOKEN?: string
   /** 客户端 TLS 指纹（uTLS 枚举；留空 = 不伪装） */
   CLIENT_FINGERPRINT?: string
   /** 是否在订阅节点里启用 ECH（客户端侧能力） */
@@ -186,6 +190,18 @@ export interface UserConfig {
    * 客户端会重连：牺牲单条大流量会话，保住整个部署可用。
    */
   dataBudgetMB: number
+  /**
+   * 本账号每日流量预算（GB），0 = 不限。
+   *
+   * 与 `dataBudgetMB` 的分工：后者是**单连接**熔断（防一条大流量把 isolate
+   * 拖到 1102），前者是**账号级自然日**预算（决定何时把客户端引到备用账号）。
+   * 两者都不设 = 行为与引入本功能前完全一致。
+   */
+  dailyGB?: number
+  /** 多账号池原文（JSON 或速记）；解析失败按未配置处理，见 quota.ts */
+  accountsRaw?: string
+  /** 本账号吃满时是否把 /sub 请求 302 到备用账号的订阅地址 */
+  failoverEnabled?: boolean
   /**
    * 出站拨号时序参数（P1 #11，走 KV > env > default 三层）。
    *

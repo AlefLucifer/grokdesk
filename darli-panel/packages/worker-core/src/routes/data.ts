@@ -21,6 +21,7 @@ import { timingSafeEqual } from '../util'
 import { loadDataPlaneConfig } from './control'
 import { kvConfigSnapshot } from '../config'
 import { createStore, storeKind } from '../store'
+import { quotaProbeBody, snapshotQuota } from '../quota-runtime'
 
 /** 汇总出站代理池 */
 export function collectProxies(config: UserConfig): ProxyEndpoint[] {
@@ -248,6 +249,24 @@ export async function routeDataPlane(
   }
 
   const config = await loadDataPlaneConfig(env)
+  // 配额探测端点（Darli 多账号池）：让**其它账号的面板**能读到本数据面
+  // 今天的用量，从而在某个账号吃满时把客户端引走。
+  //
+  // 鉴权用环境变量 `QUOTA_PROBE_TOKEN`（不进 KV、不进订阅、不进面板导出）：
+  // 未配置该变量时端点直接 404，等于功能关闭 —— 默认不暴露任何用量。
+  // 返回体只有字节数与日界，没有账号名、域名、UUID 或目标列表。
+  if (url.pathname === '/__quota' && request.method === 'GET') {
+    const secret = (env.QUOTA_PROBE_TOKEN ?? '').trim()
+    if (!secret) return null
+    const provided = url.searchParams.get('token') ?? ''
+    if (!timingSafeEqual(provided, secret)) return new Response('forbidden', { status: 403 })
+    const snapshot = await snapshotQuota(createStore(env), config, env)
+    return new Response(quotaProbeBody(snapshot), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    })
+  }
+
 
   // 出站诊断端点：自研数据面专有。
   //

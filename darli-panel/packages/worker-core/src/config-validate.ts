@@ -360,6 +360,22 @@ export function validateConfigPatch(patch: Record<string, unknown>): FieldError[
   if (has('maxNodes')) checkRange(Number(patch.maxNodes), 'maxNodes', 0, 500, errors)
   if (has('dls')) checkRange(Number(patch.dls), 'dls', 0, 1000, errors)
   if (has('maxLatency')) checkRange(Number(patch.maxLatency), 'maxLatency', 0, 10000, errors)
+  if (has('dailyGB')) {
+    checkRange(Number(patch.dailyGB), 'dailyGB', 0, 100000, errors)
+  }
+  if (has('accountsRaw')) {
+    const raw = String(patch.accountsRaw ?? '')
+    if (raw.length > 4000) errors.push({ field: 'accountsRaw', message: 'accountsRaw 过长（上限 4000 字符）' })
+    if (raw.trim().startsWith('[')) {
+      try {
+        const arr = JSON.parse(raw)
+        if (!Array.isArray(arr)) errors.push({ field: 'accountsRaw', message: 'accountsRaw 必须是数组' })
+        else if (arr.length > 12) errors.push({ field: 'accountsRaw', message: 'accountsRaw 最多 12 个账号' })
+      } catch {
+        errors.push({ field: 'accountsRaw', message: 'accountsRaw 的 JSON 解析失败' })
+      }
+    }
+  }
   if (has('dataBudgetMB')) {
     checkRange(Number(patch.dataBudgetMB), 'dataBudgetMB', 0, 102400, errors)
   }

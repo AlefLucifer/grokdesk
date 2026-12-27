@@ -20,6 +20,7 @@ import { ByteStream } from './stream'
 import { parseVless, parseVlessBuffer, validateVlessHeader, vlessAuthFailed, VLESS_COMMAND_TCP, type VlessHeader } from './vless'
 import type { DialResult, ProxyEndpoint } from '../outbound/dial'
 import { relay, TrafficMeter } from '../budget'
+import { creditTraffic } from '../quota-runtime'
 import { readBodyLimited } from '../util'
 
 import { dial } from '../outbound/dial'
@@ -637,6 +638,7 @@ async function pumpUplink(session: XhttpSession, dialResult: DialResult): Promis
         session.pending.delete(session.nextPumpSeq)
         session.nextPumpSeq += 1
         if (chunk.byteLength === 0) continue
+        creditTraffic(chunk.byteLength)
         if (session.traffic.add(chunk.byteLength)) {
           // 超限直接丢弃这一块并归还额度
           releaseRetainedBytes(session, chunk.byteLength)
@@ -937,6 +939,7 @@ async function handleSessionDownlink(
           // 而回收是在**别人发来新请求**时触发的，等于任意一条新连接
           // 就能把别人正在下载的会话掐掉。
           touchSession(session, 'downlink', Date.now())
+          creditTraffic(value.byteLength)
           if (session.traffic.add(value.byteLength)) {
             recordXhttpDiagnostics(session.targetLabel, { kind: 'budget', message: '流量超限', candidate: 'traffic' }, 'XHTTP 下行流量超限')
             cleanup()

@@ -38,6 +38,7 @@ import {
 } from '../outbound/endpoint-health'
 import { buildDialOptions } from '../outbound/dial-options'
 import { TrafficMeter } from '../budget'
+import { creditTraffic } from '../quota-runtime'
 import { truncate } from '../util'
 import {
   classifyDialFailure,
@@ -877,6 +878,8 @@ export async function handleWebSocket(
               confirmRelaySuccess(target.hostname, dialed.endpoint)
             }
           }
+          // 账号级日账本：与单连接熔断同口径，但跨连接累加（纯内存计数）
+          creditTraffic(value.byteLength)
           // 流量熔断：超限立即结束，不再把这块数据发给客户端
           if (traffic.add(value.byteLength)) {
             cutByTraffic()
@@ -1636,6 +1639,7 @@ export async function handleWebSocket(
 
     // 数据面流量熔断：上下行都计量，超限即断（0 = 不限制）
     sessionUlBytes += bytes.byteLength
+    creditTraffic(bytes.byteLength)
     if (traffic.add(bytes.byteLength)) {
       cutByTraffic()
       return

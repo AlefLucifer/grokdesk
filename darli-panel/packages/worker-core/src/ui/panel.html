@@ -245,6 +245,23 @@
   /* === Tables === */
   .table-wrap { max-height: 400px; overflow: auto; border: 1px solid var(--border); border-radius: var(--radius-sm); background: var(--bg-input); }
   table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+
+  /* === سهمیه (Darli quota) === */
+  .qbar {
+    position: relative; height: 10px; border-radius: 999px; overflow: hidden;
+    background: rgba(255,255,255,0.06); border: 1px solid var(--border); margin-top: 10px;
+  }
+  .qfill { display: block; height: 100%; width: 0; background: linear-gradient(90deg, var(--primary), #7ee0d5); transition: width .35s ease; }
+  .qfill.warn { background: linear-gradient(90deg, #e8b13c, #f0d089); }
+  .qfill.drain { background: linear-gradient(90deg, #e05a5a, #f09a9a); }
+  .qgrid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; margin-top: 12px; }
+  .qstat { border: 1px solid var(--border); border-radius: var(--radius-sm); padding: 10px 12px; background: rgba(255,255,255,0.015); }
+  .qstat .qv { font-size: 18px; font-weight: 600; color: var(--text-main); }
+  .qstat .qk { font-size: 11.5px; color: var(--text-secondary); margin-top: 2px; }
+  .qstate { font-size: 11.5px; padding: 2px 8px; border-radius: 999px; border: 1px solid var(--border); white-space: nowrap; }
+  .qstate.ok { color: #7ee0d5; border-color: rgba(34,195,182,0.45); }
+  .qstate.warn { color: #f0d089; border-color: rgba(232,177,60,0.45); }
+  .qstate.drain { color: #f09a9a; border-color: rgba(224,90,90,0.45); }
   th, td { text-align: left; padding: 9px 12px; border-bottom: 1px solid var(--border); }
   th { color: var(--text-secondary); font-weight: 500; font-size: 12px; position: sticky; top: 0; background: #111827; z-index: 1; }
   tbody tr:hover { background: rgba(255,255,255,0.025); }
@@ -341,6 +358,7 @@
     <button data-tab="overview" class="active">📊 نمای کلی</button>
     <button data-tab="pool">🌐 منابع گره</button>
     <button data-tab="sub">🔗 مرکز اشتراک</button>
+    <button data-tab="quota">📡 سهمیه و حساب‌ها</button>
     <button data-tab="optimize">⚡ بهینه‌یابی محلی</button>
     <button data-tab="inbound">🛡️ تنظیمات ورودی</button>
     <button data-tab="advanced">⚙️ خروجی و پیشرفته</button>
@@ -503,6 +521,68 @@
   </section>
 
   <!-- Tab 3: 本地优选 -->
+  <!-- Tab: سهمیه روزانه و استخر حساب‌ها (Darli) -->
+  <section class="tab-page hidden" id="tab-quota">
+    <div class="card">
+      <div class="card-head">
+        <h2><span class="dot"></span>مصرف امروز این حساب</h2>
+        <button class="ghost sm" id="btnQuotaRefresh">نوسازی ↻</button>
+      </div>
+      <div id="quotaSummary" class="hint">در حال خواندن سهمیه…</div>
+      <div class="qbar" id="quotaBar" hidden><span class="qfill" id="quotaBarFill"></span></div>
+      <div class="qgrid" id="quotaStats"></div>
+      <p class="hint" id="quotaHint" style="margin:12px 0 0"></p>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>استخر حساب‌های کلادفلر</h2>
+      <p class="hint">
+        اگر سهمیهٔ روزانهٔ این حساب پر شود، درخواست اشتراک به‌صورت خودکار به حساب بعدی هدایت می‌شود؛
+        کلاینت بدون تغییر تنظیمات در اولین نوسازی اشتراک به مسیر تازه می‌افتد.</p>
+      <div style="overflow-x:auto;margin-top:10px">
+        <table id="quotaTable">
+          <thead><tr><th>حساب</th><th>سقف روزانه</th><th>مصرف‌شده</th><th>مانده</th><th>وضعیت</th><th>آدرس پنل</th></tr></thead>
+          <tbody></tbody>
+        </table>
+      </div>
+      <p class="tip" id="quotaPoolHint"></p>
+    </div>
+
+    <div class="card">
+      <h2><span class="dot"></span>تنظیم سهمیه و جابه‌جایی</h2>
+      <div class="grid" style="margin-top:12px">
+        <div class="field">
+          <label>سقف ترافیک روزانه (گیگابایت، ۰ = بدون سقف)</label>
+          <input id="cfgDailyGB" type="number" min="0" max="100000" step="1" placeholder="0" />
+          <p class="tip">
+            این عدد <b>سقف دلخواه خود شما</b> است، نه عدد اعلامی کلادفلر: کلادفلر مصرف گیگابایتیِ پروکسی را در پلن استاندارد اندازه‌گیری نمی‌کند،
+            اما هر حساب یک روز عملیاتی دارد که اگر بیش از حد شلوغ شود کیفیت همهٔ گره‌ها افت می‌کند. با گذاشتن یک سقف روزانه،
+            پنل هم <b>مصرف را نشان می‌دهد</b> و هم می‌داند کِی باید به حساب بعدی برود.</p>
+        </div>
+        <div class="field">
+          <label>استخر حساب‌ها</label>
+          <textarea id="cfgAccounts" rows="5" spellcheck="false" placeholder="نام=250 | پشتیبان=100:https://panel.example.com"></textarea>
+          <p class="tip">
+            هر خط یک حساب. شکل کوتاه: <code>نام=GB</code> و برای حساب راه دور <code>نام=GB:https://آدرس-پنل</code>.
+            می‌توانید JSON هم بنویسید: <code>[{"name":"...","dailyGB":250,"baseUrl":"https://..."},{"name":"..."}]</code>
+            <br>حسابی که <b>آدرس ندارد</b> همان همین پنل است؛ آدرس‌دارها حساب‌های دیگر‌اند.
+            برای اینکه پنل بتواند مصرف حساب راه دور را بخواند، متغیر <code>QUOTA_PROBE_TOKEN</code> باید در <b>هر دو</b> حساب یکسان باشد.</p>
+        </div>
+      </div>
+      <div class="switch-box" style="margin-top:12px">
+        <div class="sw-info">
+          <div class="sw-title">پر شدن سهمیه → هدایت خودکار اشتراک به حساب بعدی</div>
+          <div class="sw-desc">
+            وقتی روشن باشد و سقف این حساب رد شود، مسیر <code>/sub/…</code> با <code>302</code> به پنل حساب بعدی می‌رود.
+            تا وقتی مصرف حساب راه دور تأیید نشود، هیچ هدایتی انجام نمی‌شود — «نمی‌دانیم» یعنی «بفرست».
+            اگر فقط مصرف را می‌خواهید ببینید، این را خاموش بگذارید.</div>
+        </div>
+        <input type="checkbox" id="cfgFailoverOn" />
+      </div>
+      <div class="row end" style="margin-top:12px"><button class="primary" id="btnSaveQuota">ذخیرهٔ سهمیه و حساب‌ها</button></div>
+    </div>
+  </section>
+
   <section class="tab-page hidden" id="tab-optimize">
     <div class="card">
       <h2><span class="dot"></span>بهینه‌یابی اتصال واقعی محلی (True-Connect Scanner)</h2>
@@ -1020,6 +1100,19 @@
       }
       return s;
     }
+
+    /* Node and pool labels arrive from the kernel in Chinese (data/pools.ts builds them). Shown in
+       Persian here; the subscription the client imports keeps the upstream text. Longest key first,
+       so 优选域名 is not eaten by 优选. */
+    var FA_LABELS = [["艾哈迈达巴德","احمدآباد"],["吉尔吉斯斯坦","قرقیزستان"],["官方优选IP","IPهای رسمی منتخب"],["斯里巴加湾","سری‌بگاوان"],["阿姆斯特丹","آمستردام"],["斯德哥尔摩","استکهلم"],["伊斯坦布尔","استانبول"],["哈萨克斯坦","قزاقستان"],["塔吉克斯坦","تاجیکستان"],["沙特阿拉伯","عربستان سعودی"],["远程API","APIٔ راه دور"],["测速CSV","CSVٔ سرعت‌سنجی"],["素叻他尼","سورات‌تانی"],["胡志明市","هو‌شی‌مین"],["班加罗尔","بنگلور"],["海得拉巴","حیدرآباد"],["加尔各答","کلکته"],["加德满都","کاتماندو"],["伊斯兰堡","اسلام‌آباد"],["乌兰巴托","اولان‌باتور"],["科威特城","شهر کویت"],["马斯喀特","مسقط"],["特拉维夫","تل‌آویو"],["第比利斯","تفلیس"],["阿拉木图","آلماتی"],["阿斯塔纳","آستانه"],["比什凯克","بیشکک"],["法兰克福","فرانکفورت"],["马来西亚","مالزی"],["孟加拉国","بنگلادش"],["斯里兰卡","سری‌لانکا"],["巴基斯坦","پاکستان"],["马尔代夫","مالدیو"],["阿塞拜疆","آذربایجان"],["格鲁吉亚","گرجستان"],["亚美尼亚","ارمنستان"],["澳大利亚","استرالیا"],["优选域名","دامنه‌های منتخب"],["自动选择","انتخاب خودکار"],["故障转移","جابه‌جایی خطا"],["新加坡","سنگاپور"],["吉隆坡","کوالالامپور"],["马尼拉","مانیل"],["克拉克","کلارک"],["雅加达","جاکارتا"],["巴厘岛","بالی"],["科伦坡","کولومبو"],["卡拉奇","کراچی"],["拉合尔","لاهور"],["利雅得","ریاض"],["麦纳麦","ماناما"],["贝鲁特","بیروت"],["巴格达","بغداد"],["埃里温","ایروان"],["杜尚别","دوشنبه"],["墨尔本","ملبورن"],["洛杉矶","لس‌آنجلس"],["圣何塞","سن‌خوزه"],["西雅图","سیاتل"],["芝加哥","شیکاگو"],["华盛顿","واشینگتن"],["纽瓦克","نیوارک"],["多伦多","تورنتو"],["温哥华","ونکوور"],["马德里","مادرید"],["菲律宾","فیلیپین"],["尼泊尔","نپال"],["柬埔寨","کامبوج"],["卡塔尔","قطر"],["科威特","کویت"],["黎巴嫩","لبنان"],["伊拉克","عراق"],["以色列","اسرائیل"],["阿联酋","امارات"],["新西兰","نیوزیلند"],["加拿大","کانادا"],["意大利","ایتالیا"],["西班牙","اسپانیا"],["奥地利","اتریش"],["俄罗斯","روسیه"],["土耳其","ترکیه"],["阿根廷","آرژانتین"],["墨西哥","مکزیک"],["香港","هنگ‌کنگ"],["澳门","ماکائو"],["台北","تایپه"],["高雄","گائوسینگ"],["东京","توکیو"],["大阪","اوساکا"],["札幌","ساپورو"],["福冈","فوکوئوکا"],["冲绳","اکیناوا"],["首尔","سئول"],["釜山","بوسان"],["新山","جوهور بارو"],["古晋","کوچینگ"],["曼谷","بانکوک"],["清迈","چیانگ‌مای"],["河内","هانوئی"],["岘港","دانانگ"],["宿务","سبو"],["日惹","جوگیاکارتا"],["玛琅","مالانگ"],["孟买","بمبئی"],["金奈","چنای"],["德里","دهلی"],["科钦","کوچین"],["浦那","پونا"],["达卡","داکا"],["金边","پنوم‌پن"],["万象","وینتیان"],["兴义","شینگ‌ئی"],["安顺","آن‌سون"],["广州","گوانگژو"],["常德","چانگده"],["郑州","ژنگژو"],["重庆","چونگ‌کینگ"],["长沙","چانگشا"],["成都","چنگدو"],["常州","چانگژو"],["大连","دالیان"],["福州","فوجو"],["佛山","فوشان"],["澄迈","چنگ‌مای"],["绍兴","شائوکسینگ"],["台州","تایژو"],["嘉兴","جیاکسینگ"],["南昌","نانتشانگ"],["昆明","کون‌مینگ"],["贵阳","گوئی‌یانگ"],["兰州","لانژو"],["洛阳","لوئیانگ"],["北京","پکن"],["上海","شانگهای"],["衡水","هنگ‌شوئی"],["深圳","شنژن"],["青岛","کینگ‌دائو"],["铜仁","تونگ‌رن"],["济南","ژی‌نان"],["阳泉","یانگ‌کوان"],["武汉","ووهان"],["襄阳","شیانگ‌یانگ"],["宝鸡","بائوجی"],["迪拜","دبی"],["多哈","دوحه"],["吉达","جده"],["达曼","دمام"],["安曼","عمّان"],["海法","حیفا"],["巴库","باکو"],["悉尼","سیدنی"],["伦敦","لندن"],["巴黎","پاریس"],["中国","چین"],["台湾","تایوان"],["日本","ژاپن"],["韩国","کرهٔ جنوبی"],["泰国","تایلند"],["越南","ویتنام"],["印尼","اندونزی"],["印度","هند"],["不丹","بوتان"],["老挝","لائوس"],["文莱","برونئی"],["蒙古","مغولستان"],["巴林","بحرین"],["阿曼","عمان"],["约旦","اردن"],["美国","آمریکا"],["英国","بریتانیا"],["德国","آلمان"],["法国","فرانسه"],["荷兰","هلند"],["瑞典","سوئد"],["瑞士","سوئیس"],["波兰","لهستان"],["南非","آفریقای جنوبی"],["巴西","برزیل"],["智利","شیلی"]];
+    function faLabel(s) {
+      if (s == null) return s;
+      var v = String(s);
+      for (var i = 0; i < FA_LABELS.length; i++) {
+        if (v.indexOf(FA_LABELS[i][0]) >= 0) v = v.split(FA_LABELS[i][0]).join(FA_LABELS[i][1]);
+      }
+      return v;
+    }
   /* ===== end Darli faMsg ===== */
   function toast(msg, isErr) {
     var t = $('toast');
@@ -1237,7 +1330,7 @@
       ['نسخهٔ هستهٔ سامانه ', ver]
     ];
     $('statusBox').innerHTML = items.map(function (it) {
-      return '<div class="item"><div class="k">' + esc(it[0]) + '</div><div class="v">' + esc(it[1]) + '</div></div>';
+      return '<div class="item"><div class="k">' + esc(it[0]) + '</div><div class="v">' + esc(faLabel(it[1])) + '</div></div>';
     }).join('');
     // 读取时刻：证明这些值是现读的（「边缘机房」随当前网络的就近路由变化，
     // 长期停在同一页不会自己更新，切回本页才会重新读取）。
@@ -1310,6 +1403,9 @@
     $('cfgResolvePreferred').checked = c.resolvePreferred !== false;
     $('cfgAggressiveRedial').checked = !!c.aggressiveRedial;
     $('cfgDataBudget').value = c.dataBudgetMB == null ? 512 : c.dataBudgetMB;
+    $('cfgDailyGB').value = c.dailyGB == null ? 0 : c.dailyGB;
+    $('cfgFailoverOn').checked = !!c.failoverEnabled;
+    $('cfgAccounts').value = c.accountsRaw || '';
     var relayRedial = Number(c.relayRedialMax);
     $('cfgRelayRedial').value = String(Number.isFinite(relayRedial) ? Math.min(8, Math.max(1, Math.round(relayRedial))) : 2);
 
@@ -1320,6 +1416,7 @@
     $('domainCount').value = c.domainCount || 10;
     syncSourceCards();
     captureAdvancedBaseline();
+    captureQuotaBaseline();
   }
 
   function syncEchFields() {
@@ -1376,7 +1473,7 @@
     var list = (r.nodes || []).slice(0, 100);
     var rows = list.map(function (n, i) {
       return '<tr><td>' + (i + 1) + '</td><td><span class="tag ' + esc(n.source) + '">' + esc(n.source) + '</span></td>' +
-        '<td class="mono">' + hostTxt(n.ip) + ':' + n.port + '</td><td>' + esc(n.coloLabel || n.colo || '-') + '</td>' +
+        '<td class="mono">' + hostTxt(n.ip) + ':' + n.port + '</td><td>' + esc(faLabel(n.coloLabel || n.colo || '-')) + '</td>' +
         '<td>' + (n.latency ? n.latency + ' ms' : '-') + '</td><td>' + (n.speed ? n.speed + ' MB/s' : '-') + '</td></tr>';
     }).join('');
     $('nodeTable').querySelector('tbody').innerHTML = rows || '<tr><td colspan="6" class="muted">در حال حاضر هیچ گره‌ای موجود نیست</td></tr> ';
@@ -1397,7 +1494,7 @@
   function renderSummary(r) {
     var groups = r.groups || [];
     var html = groups.map(function (g) {
-      return '<span class="pill"><b>' + esc(g.name) + '</b> · ' + g.count + 'مورد</span> ';
+      return '<span class="pill"><b>' + esc(faLabel(g.name)) + '</b> · ' + g.count + 'مورد</span> ';
     }).join('');
     if (!html) html = '<span class="muted">داده‌ای برای توزیع گره‌ها نیست</span> ';
     html += '<span class="pill">حذف تکرار - ' + ((r.stats && r.stats.deduped) || 0) + '</span>';
@@ -1511,6 +1608,150 @@
     $('subSurge').value = base + '?target=surge';
   }
 
+  // === سهمیهٔ روزانه و استخر حساب‌ها (Darli) ===
+  //
+  // سه فیلد (dailyGB / accountsRaw / failoverEnabled) روی همان /api/v1/config
+  // ذخیره می‌شوند — اعتبارسنجی سمت سرور همین مسیر است و نباید میانبری برایش ساخت.
+  var QUOTA_FIELDS = [
+    { key: 'dailyGB', id: 'cfgDailyGB' },
+    { key: 'failoverEnabled', id: 'cfgFailoverOn', bool: true },
+    { key: 'accountsRaw', id: 'cfgAccounts' }
+  ];
+  var quotaBaseline = null;
+  var quotaCache = null;
+
+  function quotaGB(bytes) {
+    var n = Number(bytes) || 0;
+    var gb = n / 1073741824;
+    if (gb >= 100) return gb.toFixed(0) + ' GB';
+    if (gb >= 1) return gb.toFixed(1) + ' GB';
+    return (n / 1048576).toFixed(0) + ' MB';
+  }
+
+  function quotaDur(sec) {
+    var s = Math.max(0, Math.round(Number(sec) || 0));
+    var h = Math.floor(s / 3600), m = Math.floor((s % 3600) / 60);
+    if (h > 0) return h + 'h ' + m + 'm';
+    return m + 'm';
+  }
+
+  function quotaState(row, activeId) {
+    if (!row.account.enabled) return { cls: 'warn', text: 'غیرفعال' };
+    if (row.unknown) return { cls: 'warn', text: 'نامشخص' };
+    if (row.drained) return { cls: 'drain', text: 'پر شده' };
+    if (row.account.id === activeId) return { cls: 'ok', text: 'فعال' };
+    return { cls: '', text: 'آماده' };
+  }
+
+  function loadQuota() {
+    return api('/api/v1/quota').then(function (r) {
+      quotaCache = r;
+      renderQuota(r);
+    }).catch(function (e) {
+      $('quotaSummary').textContent = 'خواندن سهمیه ناموفق بود: ' + e.message;
+    });
+  }
+
+  function renderQuota(r) {
+    var rows = r.rows || [];
+    var active = null;
+    rows.forEach(function (row) { if (row.account.id === r.activeId) active = row; });
+
+    $('quotaSummary').innerHTML = 'حساب فعال: <b>' + faLabel(active ? active.account.name : r.activeName) + '</b>'
+      + (r.pooled ? '' : ' (تک‌حسابی)');
+
+    var bar = $('quotaBar'), fill = $('quotaBarFill');
+    if (active && active.percent !== null && active.percent !== undefined) {
+      bar.hidden = false;
+      fill.style.width = Math.min(100, active.percent) + '%';
+      fill.className = 'qfill' + (active.percent >= 100 ? ' drain' : active.percent >= 90 ? ' warn' : '');
+    } else {
+      bar.hidden = true;
+      fill.style.width = '0%';
+      fill.className = 'qfill';
+    }
+
+    var stats = [
+      ['مصرف امروز', active ? quotaGB(active.usedBytes) : quotaGB(r.accountedBytes)],
+      ['سقف روزانه', active && active.limitBytes ? active.account.dailyGB + ' GB' : 'بدون سقف'],
+      ['مانده', active && active.remainingBytes !== null && active.remainingBytes !== undefined ? quotaGB(active.remainingBytes) : '—'],
+      ['بازگشت تا صفر شدن', quotaDur(r.secondsToReset) + ' (UTC)']
+    ];
+    $('quotaStats').innerHTML = stats.map(function (it) {
+      return '<div class="qstat"><div class="qv">' + it[1] + '</div><div class="qk">' + it[0] + '</div></div>';
+    }).join('');
+
+    $('quotaHint').innerHTML = r.exhausted
+      ? 'همهٔ حساب‌های فعال سقف امروز را رد کرده‌اند؛ اشتراک روی آخرین حساب می‌ماند تا نیمه‌شب UTC.'
+      : (r.failoverReady > 0
+        ? 'هدایت خودکار روشن است و ' + r.failoverReady + ' حساب آمادهٔ پذیرش دارد.'
+        : 'برای هدایت خودکار، دست‌کم یک حساب راه دور با آدرس پنل و توکن مشترک (QUOTA_PROBE_TOKEN) اضافه کنید.');
+
+    var body = $('quotaTable').querySelector('tbody');
+    body.innerHTML = rows.map(function (row) {
+      var st = quotaState(row, r.activeId);
+      var pct = row.percent === null || row.percent === undefined ? '—' : row.percent + '٪';
+      var canPick = row.account.enabled && !row.drained && row.account.id !== r.activeId;
+      return '<tr>'
+        + '<td>' + esc(faLabel(row.account.name)) + '</td>'
+        + '<td>' + (row.limitBytes ? row.account.dailyGB + ' GB' : '—') + '</td>'
+        + '<td>' + quotaGB(row.usedBytes) + '</td>'
+        + '<td>' + (row.remainingBytes === null || row.remainingBytes === undefined ? '—' : quotaGB(row.remainingBytes)) + '</td>'
+        + '<td><span class="qstate ' + st.cls + '">' + st.text + '</span> ' + pct
+        + (canPick ? ' <button class="ghost sm" data-quota-pick="' + esc(row.account.id) + '">انتخاب</button>' : '')
+        + '</td>'
+        + '<td class="mono">' + (row.account.baseUrl ? esc(row.account.baseUrl) : 'همین پنل') + '</td>'
+        + '</tr>';
+    }).join('');
+  }
+
+  function readQuotaRaw() {
+    var raw = {};
+    QUOTA_FIELDS.forEach(function (f) {
+      var el = $(f.id);
+      if (!el) return;
+      raw[f.key] = f.bool ? el.checked : el.value;
+    });
+    return raw;
+  }
+
+  function captureQuotaBaseline() { quotaBaseline = readQuotaRaw(); }
+
+  function quotaPayload() {
+    var gb = Number(($('cfgDailyGB').value || '0').trim());
+    return {
+      dailyGB: Number.isFinite(gb) ? Math.min(100000, Math.max(0, Math.round(gb * 100) / 100)) : 0,
+      failoverEnabled: $('cfgFailoverOn').checked,
+      accountsRaw: $('cfgAccounts').value.trim().slice(0, 4000)
+    };
+  }
+
+  function changedQuotaPatch() {
+    var now = readQuotaRaw();
+    var payload = quotaPayload();
+    var patch = {};
+    QUOTA_FIELDS.forEach(function (f) {
+      if (!Object.prototype.hasOwnProperty.call(now, f.key)) return;
+      var before = quotaBaseline ? quotaBaseline[f.key] : '';
+      var after = now[f.key];
+      var changed = f.bool ? after !== before : String(after).trim() !== String(before).trim();
+      if (changed) {
+        patch[f.key] = payload[f.key];
+      }
+    });
+    return patch;
+  }
+
+  function saveQuota() {
+    if (!quotaBaseline) { toast('پیکربندی کامل بار نشده؛ نوسازی کنید'); return; }
+    var patch = changedQuotaPatch();
+    if (Object.keys(patch).length === 0) { toast('تغییری برای ذخیره نیست'); return; }
+    return saveConfig(patch, 'سهمیه و استخر حساب‌ها ذخیره شد').then(function () {
+      quotaBaseline = readQuotaRaw();
+      return loadQuota();
+    });
+  }
+
   // === [Module 5: Event Listeners & User Actions] ===
   function switchTab(tab) {
     Array.prototype.forEach.call($('tabs').children, function (b) {
@@ -1524,6 +1765,7 @@
     // （用户曾因此以为这几张卡是硬编码的）。
     if (tab === 'overview') loadStatus();
     if (tab === 'sub' || tab === 'pool') loadNodes();
+    if (tab === 'quota') loadQuota();
   }
 
   /**
@@ -1638,6 +1880,18 @@
     });
 
     $('btnRefresh').addEventListener('click', function () { loadAll(); toast('وضعیت نوسازی شد '); });
+
+    $('btnQuotaRefresh').addEventListener('click', function () { loadQuota(); toast('سهمیه نوسازی شد '); });
+    $('btnSaveQuota').addEventListener('click', function () { saveQuota(); });
+    $('quotaTable').addEventListener('click', function (e) {
+      var btn = e.target.closest('[data-quota-pick]');
+      if (!btn) return;
+      var id = btn.getAttribute('data-quota-pick');
+      api('/api/v1/quota/rotate', { method: 'POST', body: JSON.stringify({ id: id }) })
+        .then(function () { return loadQuota(); })
+        .then(function () { toast('حساب فعال عوض شد '); })
+        .catch(function (err) { toast(err.message, true); });
+    });
     $('btnLogout').addEventListener('click', function () {
       api('/api/v1/logout', { method: 'POST' }).finally(function () { showLogin(); });
     });

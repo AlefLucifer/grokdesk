@@ -40,6 +40,7 @@ import { randomHex } from './util'
 import { CpuBudget } from './budget'
 import { readJsonLimited } from './util'
 import { invalidateAuth } from './routes/shared'
+import { accountPool, ledgerDiagnostics, setStickyAccount, snapshotQuota, clearQuotaCaches as invalidateQuotaCaches } from './quota-runtime'
 import { BUILD_VERSION, PKG_VERSION } from './version'
 
 
@@ -548,6 +549,28 @@ export async function handleApi(
     // 绕开 15 秒缓存：否则面板显示的是旧值，保存时又会把别的页面刚改的字段盖回去。
     const fresh = await readFreshConfig(store, config)
     return json({ ok: true, config: stripFactoryOverlays(fresh) })
+  }
+
+  // ---- 账号级日流量与多账号池（Darli）----
+  //
+  // 只读快照 + 手动轮转。**保存池子配置走通用 /config PUT** —— dailyGB /
+  // accountsRaw / failoverEnabled 都是 UserConfig 字段，另开一套写接口只会
+  // 绕过后端的 validateConfigPatch 安全边界。
+  if (path === '/quota' && method === 'GET') {
+    const snapshot = await snapshotQuota(store, config, env)
+    return json({ ok: true, ...snapshot, ledger: ledgerDiagnostics() })
+  }
+
+  if (path === '/quota/rotate' && method === 'POST') {
+    const parsed = await parseJsonBody<{ id?: unknown }>(request, 4096)
+    if ('response' in parsed) return parsed.response
+    const id = String(parsed.value.id ?? '').trim()
+    if (!id) return error('缺少账号 ID', 400)
+    const pool = accountPool(config, env)
+    if (!pool.some((a) => a.id === id && a.enabled)) return error('账号不在可用池里', 400)
+    await setStickyAccount(store, id)
+    invalidateQuotaCaches()
+    return json({ ok: true, activeId: id })
   }
 
   if (path === '/config' && method === 'PUT') {

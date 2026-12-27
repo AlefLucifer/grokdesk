@@ -24,6 +24,8 @@ import { loadSubSecret, verifySubToken } from '../sub-token'
 import { timingSafeEqual } from '../util'
 import { getPanelHtml } from '../ui/panel'
 import { jsonError } from '../ui/neutral'
+import { failoverTarget, quotaProbeBody, snapshotQuota } from '../quota-runtime'
+import { subscriptionTtl } from '../quota'
 import { getStore, getConfig, getAuth, invalidateConfig, resolveFormat, resolveFormatByUserAgent, normalizeNodeDomain } from './shared'
 
 // 从 shared 再导出：历史 import 路径（含测试）保持不变，同时避免 api.ts ↔ control.ts 循环依赖
@@ -86,10 +88,39 @@ async function handleSubscription(
 ): Promise<Response> {
   const config = await getConfig(store, env)
   const token = url.pathname.slice('/sub/'.length).split('/')[0] ?? ''
+  // ⚠️ 鉴权必须排在故障切换之前：探测会向对端发 HTTP 请求，未鉴权者若能触发它，
+  // 就等于拿到一个「带着我们的令牌打第三方」的跳板，还白烧子请求配额。
   if (!(await authorizeSubscription(store, config, url, token))) {
     return jsonError('订阅令牌无效', 403)
   }
 
+  // 多账号故障切换（Darli）：本账号今天的预算吃满且配了备用账号时，把这次
+  // 订阅请求直接 302 到备用账号的订阅地址。客户端（Clash / mihomo / v2rayN /
+  // Darli Client）都是跟随重定向下载订阅的，因此**无需改客户端**就能换线，
+  // 这是「最小时间内恢复可用」的最短路径 —— 下一次刷新即生效。
+  //
+  // 只在显式开启 `failoverEnabled` 且**探测确认**备用未吃满时才跳转：
+  // 把用户引到一个探测失败的账号，比让他继续用本账号更糟。
+  // 一次快照同时供「跳转判定」与结尾的用量头使用：探测是对等账号的 HTTP 请求，
+  // 每次订阅多做一次会白烧子请求配额（免费计划 50 次/请求）。
+  let quota = config.failoverEnabled || (config.dailyGB ?? 0) > 0
+    ? await snapshotQuota(store, config, env)
+    : null
+
+  if (config.failoverEnabled && quota) {
+    const target = failoverTarget(quota)
+    if (target) {
+      return new Response(null, {
+        status: 302,
+        headers: {
+          Location: `${target}/sub/${token}${url.search}`,
+          // 不缓存：切换要立刻生效
+          'Cache-Control': 'no-store',
+          'Darli-Failover': quota.activeId,
+        },
+      })
+    }
+  }
   // 格式判定优先级：URL 显式参数 > User-Agent > 默认 base64。
   //
   // 客户端导入订阅时只给 URL、不加 `?target=clash`，
@@ -176,6 +207,22 @@ async function handleSubscription(
   }
   const rendered = renderSubscription(format, ctx)
 
+  // 配额可见性（Darli）：设了日预算才发 `Subscription-Userinfo`，
+  // 客户端（Clash/mihomo/Karing）就会在订阅卡片上显示「今日已用 / 上限 / 重置时间」。
+  // 未设预算时**一个字节都不多发** —— 与引入本功能前完全一致（也避免上游注释里
+  // 提到的「客户端显示 0 B / 0 B 1970/1/1」观感问题）。
+  const quotaHeaders: Record<string, string> = {}
+  quota ??= await snapshotQuota(store, config, env)
+  const activeRow = quota.rows.find((r) => r.account.id === quota!.activeId)
+  if (activeRow && activeRow.limitBytes > 0) {
+    const expiry = Math.floor(Date.now() / 1000) + quota.secondsToReset
+    quotaHeaders['Subscription-Userinfo'] =
+      `upload=${activeRow.usedBytes}; download=${activeRow.usedBytes}; total=${activeRow.limitBytes}; expiry=${expiry}`
+    quotaHeaders['Profile-Update-Interval'] = String(Math.max(1, Math.round(subscriptionTtl(quota!, quota.rotated) / 60)))
+  }
+  quotaHeaders['Darli-Active-Account'] = quota.activeId
+  quotaHeaders['Darli-Reset-In'] = String(quota.secondsToReset)
+
   return new Response(rendered.body, {
     status: 200,
     headers: {
@@ -187,6 +234,7 @@ async function handleSubscription(
       //   Profile-Title  Clash / mihomo 读它做卡片标题，非 ASCII 时按 RFC 2047 编码
       'Content-Disposition': subContentDisposition(config.subName),
       'Profile-Title': subProfileTitle(config.subName),
+      ...quotaHeaders,
       // 不返回 Subscription-Userinfo：Karing/圈X 等客户端读到 0 值会在节点下方
       // 显示「0 B / 0 B 1970/1/1」，观感差；不返回则客户端不显示流量/到期信息。
     },
@@ -248,6 +296,24 @@ export async function routeControlPlane(
       onConfigChanged: invalidateConfig,
     })
     if (apiResponse) return apiResponse
+  }
+
+  // 配额探测（对端面板读这里判断本账号今天还能不能用）。
+  //
+  // 运营者填的 `baseUrl` 是**面板地址**（控制面），拆分部署时数据面在另一个域名上，
+  // 因此两侧都要有这个端点：控制面给面板地址用，数据面（routes/data.ts）给纯数据域名用。
+  // 同样的令牌、同样的返回体，不存在两套口径。
+  if (url.pathname === '/__quota' && request.method === 'GET') {
+    const secret = (env.QUOTA_PROBE_TOKEN ?? '').trim()
+    if (!secret) return null
+    if (!timingSafeEqual(url.searchParams.get('token') ?? '', secret)) {
+      return new Response('forbidden', { status: 403, headers: { 'Cache-Control': 'no-store' } })
+    }
+    const snapshot = await snapshotQuota(store, await getConfig(store, env), env)
+    return new Response(quotaProbeBody(snapshot), {
+      status: 200,
+      headers: { 'Content-Type': 'application/json; charset=utf-8', 'Cache-Control': 'no-store' },
+    })
   }
 
   // 订阅

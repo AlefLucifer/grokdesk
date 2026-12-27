@@ -5,9 +5,11 @@
 **انشعابی از [CFPilot](https://github.com/xmwengxing/CFPilot) (AGPL-3.0) — برند و رابط کاملاً فارسی و راست‌به‌چپ.**
 
 پنل مدیریت روی **Cloudflare Pages** بدون سرور · پروتکل‌های VLESS / Trojan / XHTTP ·
-بهینه‌یابی اتصال واقعی · اشتراک خودانطباق برای V2Ray، Clash/Mihomo، Sing-box و Surge
+بهینه‌یابی اتصال واقعی · اشتراک خودانطباق برای V2Ray، Clash/Mihomo، Sing-box و Surge ·
+**سهمیهٔ روزانه با نمایش مصرف و جابه‌جایی خودکار میان چند حساب کلادفلر**
 
 📘 راهنمای استقرار فارسی: [`docs/darli-panel-fa.md`](./docs/darli-panel-fa.md) ·
+📡 سهمیه و استخر حساب‌ها: بخش ۱۰ همان راهنما · 💻 کلاینت: [`packages/darli-client`](./packages/darli-client)
 🧾 فهرست تغییرات و حقوق بالادست: [`DARLI-NOTICE.md`](./DARLI-NOTICE.md) ·
 🔁 بازسازی برندسازی: `npm run fa` · 👁 پیش‌نمایش محلی: `npm run preview`
 

@@ -1,0 +1,26 @@
+{
+  "name": "@darli/client",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "Darli Client — کلاینت خط فرمان پنل دارلی: سهمیهٔ روزانه، جابه‌جایی خودکار میان حساب‌ها، و سنجش تأخیر گره‌ها",
+  "license": "AGPL-3.0-only",
+  "bin": {
+    "darli": "dist/cli.js"
+  },
+  "files": [
+    "dist",
+    "README.md"
+  ],
+  "engines": {
+    "node": ">=20.10.0"
+  },
+  "scripts": {
+    "build": "node scripts/build.mjs",
+    "typecheck": "tsc --noEmit -p tsconfig.json"
+  },
+  "devDependencies": {
+    "esbuild": "^0.24.0",
+    "typescript": "^5.6.0"
+  }
+}

@@ -22,6 +22,7 @@
   ],
   "workspaces": [
     "packages/worker-core",
+    "packages/darli-client",
     "packages/cli",
     "packages/cli-mesh",
     "packages/ui"

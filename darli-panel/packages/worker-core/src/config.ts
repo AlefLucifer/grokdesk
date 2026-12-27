@@ -57,6 +57,11 @@ export const DEFAULT_CONFIG: UserConfig = {
   // 512MB 对单连接是很大的量（正常浏览/视频不会触及），超限主动断流让
   // 客户端重连，CPU 随新 invocation 归零。显式设 0 可恢复旧的不限制行为。
   dataBudgetMB: 512,
+  // 账号级日预算（GB）：0 = 不限。默认关闭，因为「不限」是既有部署的语义，
+  // 打开后必须在面板里看得见用量，否则用户会遇到「不知道为什么切线」。
+  dailyGB: 0,
+  accountsRaw: '',
+  failoverEnabled: false,
   // 出站拨号时序（P1 #11）：此前散落在 4 个调用点的硬编码常量，
   // 统一到这里，经 configFromEnv / mergeConfig 走 KV > env > default 三层。
   dialConnectMs: 5000,
@@ -229,6 +234,9 @@ export function configFromEnv(env: Env): UserConfig {
     nat64: normalizeNat64(text(env.NAT64, '')),
     concurrentDial: bool(env.TCP_CONCURRENT_DIAL, true),
     dataBudgetMB: clampNum(env.DATA_BUDGET_MB, DEFAULT_CONFIG.dataBudgetMB, 0, 102400),
+    dailyGB: clampNum(env.DAILY_GB, 0, 0, 100_000),
+    accountsRaw: text(env.DARLI_ACCOUNTS, ''),
+    failoverEnabled: bool(env.FAILOVER_ENABLED, false),
     dialConnectMs: num(env.DIAL_CONNECT_MS, DEFAULT_CONFIG.dialConnectMs),
     dialBudgetMs: num(env.DIAL_BUDGET_MS, DEFAULT_CONFIG.dialBudgetMs),
     dohBudgetMs: num(env.DOH_BUDGET_MS, DEFAULT_CONFIG.dohBudgetMs),
@@ -377,9 +385,16 @@ export function mergeConfig(base: UserConfig, override: Partial<UserConfig>): Us
       key === 'poolOfficial' ||
       key === 'poolDomain' ||
       key === 'poolManual' ||
+      key === 'failoverEnabled' ||
       key === 'unlockProbe'
     ) {
       ;(merged as unknown as Record<string, boolean>)[key] = bool(value, false)
+    } else if (key === 'dailyGB') {
+      // 留空 = 0（不限）。这里与 dataBudgetMB 相反是有意为之：日预算的默认值就是「不限」。
+      ;(merged as unknown as Record<string, number>)[key] = clampNum(value, 0, 0, 100_000)
+    } else if (key === 'accountsRaw') {
+      // 池子原文只限长度，格式问题在 quota.ts 里逐条跳过（坏账号不能让面板不可用）
+      ;(merged as unknown as Record<string, string>)[key] = String(value ?? '').slice(0, 4000)
     } else if (key === 'dataBudgetMB') {
       // 留空 → 出厂 512；只有显式填 0 才表示「不限制」。
       // 早前走 num(value, 0)：Number('') 得 0，用户清空输入框点保存

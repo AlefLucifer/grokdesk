@@ -9,6 +9,9 @@ coverage/
 tools/*.preview.png
 tools/*-preview.png
 tools/darli-mark-preview.png
+# ...except the wordmark render, which is the committed proof that the vectorised
+# DARLI glyphs actually rasterise (see tools/preview-wordmark.py)
+!tools/darli-wordmark-preview.png
 
 # local preview secrets, if anyone ever drops one next to the harness
 .preview.env
