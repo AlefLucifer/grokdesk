@@ -1,0 +1,134 @@
+name: Morvarid APK
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+      - 'arena/**'
+    tags:
+      - 'v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: morvarid
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Build release APK
+        run: |
+          set +e
+          gradle assembleRelease --no-daemon --stacktrace > build.log 2>&1
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            echo "::error::Gradle build failed (exit $RC)"
+            grep -E "^e: |error:|What went wrong|Execution failed|Could not resolve|Unresolved reference" build.log | head -60
+            {
+              echo "### Gradle build failure"
+              echo '```'
+              grep -E "^e: |What went wrong|Execution failed|Unresolved reference" build.log | head -60
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "--- last 60 lines ---"
+            tail -60 build.log
+          else
+            tail -12 build.log
+          fi
+          exit $RC
+
+      - name: Upload build log on failure
+        if: failure()
+        uses: actions/upload-artifact@v4
+        with:
+          name: morvarid-build-log
+          path: morvarid/build.log
+          if-no-files-found: ignore
+
+      - name: Verify APK (signature + manifest)
+        run: |
+          set -e
+          APK=$(ls app/build/outputs/apk/release/*.apk | head -1)
+          echo "Built: $APK ($(du -h "$APK" | cut -f1))"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort | tail -1)
+          if [ -z "$APKSIGNER" ]; then echo "::error::apksigner not found"; exit 1; fi
+          "$APKSIGNER" verify --print-certs "$APK" | head -6
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort | tail -1)
+          if [ -z "$AAPT" ]; then echo "::error::aapt2 not found"; exit 1; fi
+          BADGE=$("$AAPT" dump badging "$APK" | grep -E "^package:|^application-label|^sdkVersion" | tr '\n' ' ')
+          echo "Badging: $BADGE"
+          echo "$BADGE" | grep -q "name='ir.morvarid.desk'"
+          echo "$BADGE" | grep -q "sdkVersion:'24'"
+          unzip -l "$APK" | grep -q "classes.dex"
+          unzip -l "$APK" | grep -q "res/font"
+          DEXSIZE=$(unzip -l "$APK" | awk '/classes\.dex/{print $1; exit}')
+          APKSIZE=$(stat -c%s "$APK")
+          echo "APK bytes: $APKSIZE | classes.dex bytes: $DEXSIZE"
+          {
+            echo "APK_SIZE=$APKSIZE"
+            echo "DEX_SIZE=$DEXSIZE"
+            echo "BADGE=$BADGE"
+            echo "APK_PATH=$APK"
+          } >> "$GITHUB_ENV"
+
+      - name: Name artifact
+        run: |
+          mkdir -p dist
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            OUT="dist/Morvarid-${GITHUB_REF_NAME}.apk"
+          else
+            OUT="dist/Morvarid-latest.apk"
+          fi
+          cp "$APK_PATH" "$OUT"
+          echo "OUT_APK=$OUT" >> "$GITHUB_ENV"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: morvarid-apk
+          path: morvarid/dist/*.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (tags only)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="مروارید — اپ مشاور املاک (APK). پایش زندهٔ دیوار و شیپور، قیمت‌گذاری منصفانه، CRM و حباب شیشه‌ای تماس.
+
+**Build verification**
+- \`$BADGE\`
+- APK: $APK_SIZE bytes · classes.dex: $DEX_SIZE bytes · signed (apksigner verify ✓)
+
+**Install:** download the asset below → open on your phone → allow 'install from unknown sources' if asked."
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$OUT_APK" --clobber --repo "$GITHUB_REPOSITORY"
+            gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
+          else
+            gh release create "$GITHUB_REF_NAME" "$OUT_APK" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "Morvarid $GITHUB_REF_NAME" \
+              --notes "$NOTES"
+          fi
+          echo "Release published for $GITHUB_REF_NAME"
