@@ -119,10 +119,13 @@ jobs:
           [ -n "$AAPT" ] || AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f 2>/dev/null | sort | tail -1)
           [ -n "$AAPT" ] || fail "aapt/aapt2 not found"
           BADGE_RAW=$("$AAPT" dump badging "$APK" 2>&1)
-          BADGE=$(printf '%s\n' "$BADGE_RAW" | grep -E "^package:|^application-label|^sdkVersion|^targetSdkVersion" | tr '\n' ' ')
+          BADGE=$(printf '%s\n' "$BADGE_RAW" | grep -E "^package:|^sdkVersion|^minSdkVersion|^targetSdkVersion|^application-label:'|^application-icon-160" | tr '\n' ' ')
           echo "Badging: $BADGE"
           printf '%s\n' "$BADGE_RAW" | grep -q "name='ir.morvarid.desk'" || fail "package missing in badging: $BADGE"
-          printf '%s\n' "$BADGE_RAW" | grep -q "sdkVersion:'24'" || fail "minSdk 24 missing: $BADGE"
+          printf '%s\n' "$BADGE_RAW" | grep -Eq "^(sdkVersion|minSdkVersion):'24'" || {
+            echo "::error::minSdk line missing; first badging lines: $(printf '%s\n' "$BADGE_RAW" | head -8 | tr '\n' ' | ')"
+            fail "minSdk 24 missing from badging"
+          }
           LIST=$(unzip -l "$APK")
           printf '%s\n' "$LIST" | grep -q "classes.dex" || fail "no classes.dex"
           printf '%s\n' "$LIST" | grep -q "AndroidManifest.xml" || fail "no manifest"
