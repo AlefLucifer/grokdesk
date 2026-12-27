@@ -57,15 +57,26 @@ jobs:
 
       - name: Verify signature and package names
         run: |
-          set -e
+          set -eo pipefail
           ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
           APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
           AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort | tail -1)
-          for f in app/build/outputs/apk/panel/release/*.apk app/build/outputs/apk/client/release/*.apk; do
-            echo "== $f ($(stat -c%s "$f") bytes)"
-            "$APKSIGNER" verify --print-certs "$f" | head -3
-            "$AAPT" dump badging "$f" | grep -E "^package: name=|^application-label:'|^sdkVersion|^minSdkVersion" | head -4
-          done
+          if [ -z "$APKSIGNER" ] || [ -z "$AAPT" ]; then
+            echo "::error::ابزار build-tools پیدا نشد؛ مسیر SDK را بررسی کنید ($ANDROID_HOME)"
+            exit 1
+          fi
+          check() { # $1 = APK, $2 = نام بستهٔ مورد انتظار
+            echo "== $1 ($(stat -c%s "$1") bytes)"
+            # بدون pipefail، شکست apksigner پشت head پنهان می‌شد و APK امضانشده منتشر می‌شد
+            "$APKSIGNER" verify --print-certs "$1" | head -3
+            BADGING=$("$AAPT" dump badging "$1")
+            echo "$BADGING" | grep -E "^package: name=|^application-label:|^sdkVersion:" | head -3
+            echo "$BADGING" | grep -q "name='$2'" || { echo "::error::$1 بستهٔ $2 نیست"; exit 1; }
+            SIZE=$(stat -c%s "$1")
+            [ "$SIZE" -gt 100000 ] || { echo "::error::$1 خیلی کوچک است ($SIZE بایت) — بیلد ناقص"; exit 1; }
+          }
+          check app/build/outputs/apk/panel/release/*.apk ir.darli.panel
+          check app/build/outputs/apk/client/release/*.apk ir.darli.client
 
       - name: Name artifacts
         run: |

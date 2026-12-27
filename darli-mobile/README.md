@@ -5,6 +5,15 @@
 موبایل است: نشانی را نگه می‌دارد، ترافیک شبکهٔ داخلی را مجاز می‌کند، و صفحهٔ
 خطای فارسی نشان می‌دهد.
 
+**دانلود (نسخهٔ منتشرشده):**
+
+```text
+https://github.com/AlefLucifer/grokdesk/releases/download/darli-v1.1.0/Darli-Client-v1.1.0.apk
+https://github.com/AlefLucifer/grokdesk/releases/download/darli-v1.1.0/Darli-Panel-v1.1.0.apk
+```
+
+صفحهٔ ریلیز: <https://github.com/AlefLucifer/grokdesk/releases/tag/darli-v1.1.0>
+
 | مزه (flavor) | بسته | برای چه کسی | نشانی پیش‌فرض |
 | --- | --- | --- | --- |
 | `client` | `ir.darli.client` — «دارلی — کلاینت» | کاربر نهایی که به پنل وصل می‌شود | نشانی اپ کلاینت (پورت ۸۷۹۲) |
