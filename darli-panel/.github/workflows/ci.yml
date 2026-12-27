@@ -42,6 +42,10 @@ jobs:
         #   SC2035 —— 同上，「glob 建议写成 ./*glob*」的措辞建议。
         run: actionlint -ignore SC2016 -ignore SC2012 -ignore SC2035 .github/workflows/*.yml
 
+      # دارلی: این انشعاب فارسی است. اگر همگام‌سازی با بالادست رشتهٔ چینیِ
+      # ترجمه‌نشده جا بیندازد، بهتر است همین‌جا شکست بخورد نه در محیط کاربر.
+      - name: 🇮🇷 Darli Persian coverage
+        run: npm run fa:check
       - name: 类型检查
         run: npm run typecheck
       - name: 单元测试
