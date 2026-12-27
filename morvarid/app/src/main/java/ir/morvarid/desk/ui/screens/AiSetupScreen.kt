@@ -419,7 +419,7 @@ private fun ProviderRow(
             }
             Spacer(Modifier.height(6.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                TextButton(onClick = onKey) { Text(if (hasKey) "تعویض کلید" : "کلید API") }
+                TextButton(onClick = onKey) { Text(if (hasKey) "تعویض کلید" else "کلید API") }
                 TextButton(onClick = onTest) { Text("خواندن مدل‌ها") }
                 Spacer(Modifier.weight(1f))
                 if (!provider.builtin) {
