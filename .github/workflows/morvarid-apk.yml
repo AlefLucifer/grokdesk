@@ -151,7 +151,8 @@ jobs:
         run: |
           mkdir -p dist
           if [ "$GITHUB_REF_TYPE" = "tag" ]; then
-            OUT="dist/Morvarid-${GITHUB_REF_NAME}.apk"
+            TAG="${GITHUB_REF_NAME#morvarid-}"
+            OUT="dist/Morvarid-${TAG}.apk"
           else
             OUT="dist/Morvarid-latest.apk"
           fi
