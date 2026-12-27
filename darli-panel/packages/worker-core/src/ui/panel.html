@@ -1265,6 +1265,13 @@
 
   function loadAll() {
     loadStatus();
+    // سهمیه را از همان ابتدا می‌خواند تا ردیف «مصرف امروز» در نمای کلی خالی نماند؛
+    // شکست آن نباید بارگذاری بقیهٔ پنل را متوقف کند (loadQuota خودش toast می‌زند).
+    api('/api/v1/quota').then(function (r) {
+      quotaCache = r;
+      renderQuota(r);
+      loadStatus();
+    }).catch(function () {});
 
     api('/api/v1/pool/meta').then(function (m) {
       $('builtinDomains').value = 'داخلی ' + m.builtin.domains + 'دامنهٔ بهینه / ' + m.builtin.cidrs + 'بازهٔ CIDR رسمی ';
@@ -1329,6 +1336,10 @@
       ['استخر بهینه‌یابی اتصال واقعی ', (s.localIps || 0) + 'مورد '],
       ['نسخهٔ هستهٔ سامانه ', ver]
     ];
+    // ردیف سهمیه فقط وقتی اضافه می‌شود که واقعاً خوانده شده باشد — یک «—» ماندگار
+    // بدتر از نبودنِ ردیف است، چون کاربر فکر می‌کند مصرف صفر است.
+    var quotaText = quotaSummaryText();
+    if (quotaText) items.push(['مصرف امروز حساب (سهمیهٔ روزانه) ', quotaText]);
     $('statusBox').innerHTML = items.map(function (it) {
       return '<div class="item"><div class="k">' + esc(it[0]) + '</div><div class="v">' + esc(faLabel(it[1])) + '</div></div>';
     }).join('');
@@ -1612,6 +1623,23 @@
   //
   // سه فیلد (dailyGB / accountsRaw / failoverEnabled) روی همان /api/v1/config
   // ذخیره می‌شوند — اعتبارسنجی سمت سرور همین مسیر است و نباید میانبری برایش ساخت.
+  /**
+   * خلاصهٔ یک‌خطی سهمیه برای کارت «وضعیت اجرای سامانه».
+   * '' یعنی هنوز خوانده نشده (سطر را نشان نده)، یعنی سقفی تعریف نشده (عمداً بی‌سقف است).
+   */
+  function quotaSummaryText() {
+    if (!quotaCache) return '';
+    var rows = quotaCache.rows || [];
+    var active = null;
+    rows.forEach(function (r) { if (r.account.id === quotaCache.activeId) active = r; });
+    if (!active || !active.limitBytes) return 'بدون سقف روزانه';
+    var txt = quotaGB(active.usedBytes) + ' / ' + quotaGB(active.limitBytes)
+      + ' · بازنشانی تا ' + quotaDur(quotaCache.secondsToReset);
+    if (quotaCache.localDrained) txt += ' · پر شده';
+    else if (quotaCache.pooled && quotaCache.failoverReady) txt += ' · جابه‌جایی آماده';
+    return txt;
+  }
+
   var QUOTA_FIELDS = [
     { key: 'dailyGB', id: 'cfgDailyGB' },
     { key: 'failoverEnabled', id: 'cfgFailoverOn', bool: true },
