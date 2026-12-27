@@ -1,0 +1,85 @@
+plugins {
+    id 'com.android.application'
+    id 'org.jetbrains.kotlin.android'
+}
+
+// دو اپ از یک پوسته: «دارلی پنل» و «دارلی کلاینت».
+// آنچه فرق می‌کند فقط نام، آشناسه و رنگ است — پس منطق WebView یک‌بار نوشته می‌شود.
+// نشانی پیش‌فرض از gradle.properties (DARLI_PANEL_URL / DARLI_CLIENT_URL).
+// اگر خالی باشد، اپ در اولین اجرا از کاربر نشانی می‌پرسد.
+def panelUrl = project.findProperty("DARLI_PANEL_URL") ?: ""
+def clientUrl = project.findProperty("DARLI_CLIENT_URL") ?: ""
+
+android {
+    namespace 'ir.darli.mobile'
+    compileSdk 34
+
+    defaultConfig {
+        minSdk 24
+        targetSdk 34
+        versionCode 1
+        versionName "1.1.0"
+        buildConfigField "String", "DEFAULT_URL", "\"\""
+    }
+
+    buildFeatures {
+        buildConfig true
+    }
+
+    flavorDimensions "app"
+    productFlavors {
+        panel {
+            dimension "app"
+            applicationId "ir.darli.panel"
+            resValue "string", "app_name", "دارلی — پنل"
+            buildConfigField "String", "DEFAULT_URL", "\"" + panelUrl + "\""
+        }
+        client {
+            dimension "app"
+            applicationId "ir.darli.client"
+            resValue "string", "app_name", "دارلی — کلاینت"
+            buildConfigField "String", "DEFAULT_URL", "\"" + clientUrl + "\""
+        }
+    }
+
+    signingConfigs {
+        release {
+            // همان keystore موجود در مخزن (مثل بقیهٔ اپ‌های این پروژه).
+            // برای انتشار عمومی، کلید مخصوص دارلی را بسازید و همین مسیر را عوض کنید.
+            def ks = rootProject.file("signing/release.p12")
+            if (ks.exists()) {
+                storeFile ks
+                storeType "PKCS12"
+                storePassword "neonracer-2026"
+                keyAlias "neonracer"
+                keyPassword "neonracer-2026"
+            }
+        }
+    }
+
+    buildTypes {
+        release {
+            minifyEnabled false
+            shrinkResources false
+            proguardFiles getDefaultProguardFile('proguard-android-optimize.txt'), 'proguard-rules.pro'
+            signingConfig signingConfigs.release
+        }
+    }
+
+    compileOptions {
+        sourceCompatibility JavaVersion.VERSION_17
+        targetCompatibility JavaVersion.VERSION_17
+    }
+
+    kotlinOptions {
+        jvmTarget = '17'
+    }
+
+    lint {
+        abortOnError false
+        checkReleaseBuilds false
+    }
+}
+
+dependencies {
+}

@@ -1,0 +1,117 @@
+name: Darli APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'arena/**'
+    tags:
+      - 'darli-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: darli-mobile
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Build both APKs
+        run: |
+          set +e
+          gradle assemblePanelRelease assembleClientRelease --no-daemon --stacktrace > build.log 2>&1
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            KOTLIN=$(grep -E "^e: file://" build.log | sed -E 's#^e: file://[^ ]*/([A-Za-z0-9_]+\.kt):([0-9]+):[0-9]+: #\1:\2  #')
+            GRADLE=$(sed -n '/What went wrong/,/^\* Try/p' build.log | grep -vE "^\* Try|^What went wrong|^$" | head -8)
+            [ -n "$KOTLIN" ] && echo "::error::$(printf '%s\n' "$KOTLIN" | head -20 | paste -sd '~' - | sed 's/~/%0A/g')"
+            [ -n "$GRADLE" ] && echo "::error::$(printf '%s\n' "$GRADLE" | paste -sd '~' - | sed 's/~/%0A/g')"
+            [ -z "$KOTLIN" ] && [ -z "$GRADLE" ] && echo "::error::$(tail -25 build.log | paste -sd '~' - | sed 's/~/%0A/g')"
+            {
+              echo "### Gradle build failure (exit $RC)"
+              echo '```'
+              printf '%s\n' "${KOTLIN:-$GRADLE}" | head -30
+              tail -40 build.log | head -40
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $RC
+
+      - name: Verify signature and package names
+        run: |
+          set -e
+          ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort | tail -1)
+          for f in app/build/outputs/apk/panel/release/*.apk app/build/outputs/apk/client/release/*.apk; do
+            echo "== $f ($(stat -c%s "$f") bytes)"
+            "$APKSIGNER" verify --print-certs "$f" | head -3
+            "$AAPT" dump badging "$f" | grep -E "^package: name=|^application-label:'|^sdkVersion|^minSdkVersion" | head -4
+          done
+
+      - name: Name artifacts
+        run: |
+          set -e
+          mkdir -p dist
+          VERSION="${GITHUB_REF_NAME#darli-}"
+          [ "$GITHUB_REF_TYPE" = "tag" ] || VERSION="latest"
+          cp app/build/outputs/apk/panel/release/*.apk "dist/Darli-Panel-${VERSION}.apk"
+          cp app/build/outputs/apk/client/release/*.apk "dist/Darli-Client-${VERSION}.apk"
+          ls -l dist
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: darli-apks
+          path: darli-mobile/dist/*.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (tags only)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          VERSION="${GITHUB_REF_NAME#darli-}"
+          NOTES="دارلی — اپ موبایل (APK). دو بسته در همین ریلیز:
+
+          - \`Darli-Panel-${VERSION}.apk\` — پنل اپراتوری روی گوشی
+          - \`Darli-Client-${VERSION}.apk\` — رابط کلاینت روی گوشی
+
+          **نصب:** فایل را دانلود و باز کنید؛ اگر اندروید پرسید، «نصب از منابع
+          ناشناخته» را اجازه دهید.
+
+          **اولین اجرا:** نشانی را وارد کنید —
+          پنل: \`http://IP-رایانه:8787\` یا دامنهٔ عمومی پنل
+          کلاینت: \`http://IP-رایانه:8792\` (یا \`https://...\`)
+          رمز ورود همان رمز اپ است (پیش‌فرض \`darli-app\`).
+
+          نشانی را با \`http://\` بدهید تا ترافیک شبکهٔ داخلی کار کند؛ اپ هر دو
+          حالت http و https را می‌پذیرد."
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.apk --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.apk \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "دارلی ${VERSION} — اپ موبایل" \
+              --notes "$NOTES"
+          fi
+          echo "Published APKs for $GITHUB_REF_NAME"
