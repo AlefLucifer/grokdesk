@@ -144,6 +144,15 @@ object Jalali {
 
     fun format(jy: Int, jm: Int, jd: Int): String = format(JDate(jy, jm, jd))
 
+    /** Jalali date of an epoch-millis stamp, rendered with yyyy / MM / dd placeholders. */
+    fun formatMillis(millis: Long, pattern: String = "yyyy/MM/dd"): String {
+        val j = of(millis)
+        return pattern
+            .replace("yyyy", j.jy.toString())
+            .replace("MM", j.jm.toString().padStart(2, '0'))
+            .replace("dd", j.jd.toString().padStart(2, '0'))
+    }
+
     fun formatShort(j: JDate): String {
         val y = TextNorm.faDigits(j.jy.toString())
         val m = TextNorm.faDigits((if (j.jm < 10) "0" else "") + j.jm)

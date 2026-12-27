@@ -57,7 +57,7 @@ object Format {
         return faDigits("$h:$m")
     }
 
-    fun date(ts: Long): String = Jalali.format(ts, "yyyy/MM/dd")
+    fun date(ts: Long): String = Jalali.formatMillis(ts, "yyyy/MM/dd")
 
     fun phone(v: String?): String {
         if (v.isNullOrBlank()) return "—"
