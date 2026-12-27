@@ -115,13 +115,14 @@ jobs:
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
-          NOTES="مروارید — اپ مشاور املاک (APK). پایش زندهٔ دیوار و شیپور، قیمت‌گذاری منصفانه، CRM و حباب شیشه‌ای تماس.
+          NOTES="مروارید — اپ مشاور املاک (APK).
 
-**Build verification**
-- \`$BADGE\`
-- APK: $APK_SIZE bytes · classes.dex: $DEX_SIZE bytes · signed (apksigner verify ✓)
+          **Build verification**
+          - \`$BADGE\`
+          - APK: $APK_SIZE bytes · classes.dex: $DEX_SIZE bytes · signed (apksigner verify ✓)
 
-**Install:** download the asset below → open on your phone → allow 'install from unknown sources' if asked."
+          **Install:** download the asset below, open it on your phone, and allow
+          'install from unknown sources' if asked."
           if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
             gh release upload "$GITHUB_REF_NAME" "$OUT_APK" --clobber --repo "$GITHUB_REPOSITORY"
             gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
