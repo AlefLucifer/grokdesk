@@ -7,7 +7,7 @@ coverage/
 
 # scratch renderings from tools/*.py (regenerate with: /tmp/pv/bin/python tools/preview-wordmark.py)
 tools/*.preview.png
-tools/wordmark-preview.png
+tools/*-preview.png
 tools/darli-mark-preview.png
 
 # local preview secrets, if anyone ever drops one next to the harness

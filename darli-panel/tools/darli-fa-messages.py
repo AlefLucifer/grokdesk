@@ -42,7 +42,12 @@ BLOCK = """
   }}
 {end}"""
 
-TOAST_RE = re.compile(r"(function toast\(msg, isErr\) \{\n\s*var t = \$\('toast'\);\n\s*)t\.textContent = msg;")
+# Accepts both the upstream body and our own wrapped one, so re-running the pipeline after a merge
+# repairs the hook instead of aborting on "unknown shape".
+TOAST_RE = re.compile(
+    r"(function toast\(msg, isErr\) \{\n\s*var t = \$\('toast'\);\n\s*)"
+    r"t\.textContent = (?:faMsg\()?(msg)\)?;"
+)
 
 
 def js_pattern(source: str) -> str:
@@ -53,27 +58,34 @@ def js_pattern(source: str) -> str:
 
 def build_block() -> str:
     exact = {" ".join(zh.split()): fa for zh, fa in FA_MESSAGES}
-    rules = ",\n    ".join(
+    rules = ",".join(
         "[%s, %s]" % (js_pattern(pat), json.dumps(rep, ensure_ascii=False))
         for pat, rep in FA_PATTERNS
     )
     return BLOCK.format(
         start=START, end=END,
-        exact=json.dumps(exact, ensure_ascii=False, indent=6).replace("\n", "\n  "),
-        rules="[\n    " + rules + "\n  ]",
+        # compact JSON: the block lives inside a shipped HTML file, and one-line-per-entry made
+        # every re-run of the pipeline grow the file by the table size
+        exact=json.dumps(exact, ensure_ascii=False, separators=(",", ":")),
+        rules="[" + rules + "]",
     )
 
 
 def main() -> None:
     src = PANEL.read_text(encoding="utf-8")
-    if START in src and END in src:
-        src = re.sub(re.escape(START) + r"[\s\S]*?" + re.escape(END), "", src)
+    # Drop every previously generated block (loop: legacy runs may have left more than one, and a
+    # marker worded slightly differently must not survive as an orphan table).
+    stale = re.compile(r"\n[ \t]*/\* ===== Darli faMsg[\s\S]*?end Darli faMsg ===== \*/[ \t]*\n")
+    while stale.search(src):
+        src = stale.sub("\n", src)
+    src = re.sub(r"\n[ \t]*\n(?=\s*function toast\()", "\n", src)
 
     anchor = re.search(r"\n(\s*)function toast\(msg, isErr\) \{", src)
     if not anchor:
         raise SystemExit("toast() not found in panel.html — refusing to write")
     indent = anchor.group(1)
-    block = "\n" + "\n".join((indent + line) if line.strip() else line for line in build_block().split("\n"))
+    body = build_block().strip("\n")          # one leading \n only: the anchor already consumed one
+    block = "\n" + "\n".join((indent + line) if line.strip() else line for line in body.split("\n"))
     src = src[:anchor.start()] + block + src[anchor.start():]
 
     new, n = TOAST_RE.subn(r"\1t.textContent = faMsg(msg);", src, count=1)
