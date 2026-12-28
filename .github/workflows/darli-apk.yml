@@ -55,6 +55,37 @@ jobs:
           fi
           exit $RC
 
+      - name: Publish build report to a side branch
+        if: failure()
+        run: |
+          set +e
+          cd "$GITHUB_WORKSPACE"
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "ref: $GITHUB_REF_NAME"
+            echo
+            echo "### Kotlin compiler errors"
+            echo '```'
+            grep -E "^e: " darli-mobile/build.log | head -200
+            echo '```'
+            echo
+            echo "### Gradle failure"
+            echo '```'
+            sed -n '/What went wrong/,/^\* Try/p' darli-mobile/build.log | head -60
+            echo '```'
+            echo
+            echo "### Tail"
+            echo '```'
+            tail -80 darli-mobile/build.log
+            echo '```'
+          } > darli-build-report.md
+          git checkout --orphan ci-report -q
+          git rm -r --cached . -q --ignore-unmatch
+          git add -f darli-build-report.md
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "darli build report"
+          git push -f origin HEAD:darli-ci-report
+          echo "report pushed to branch darli-ci-report"
+
       - name: Verify signature and package names
         run: |
           set -eo pipefail
