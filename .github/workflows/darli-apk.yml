@@ -29,39 +29,35 @@ jobs:
           distribution: temurin
           java-version: '17'
 
-      # v3 requests the retired "tools" package by default. v4 uses the current
-      # command-line tools and installs only platform-tools by default.
-      - name: Set up Android SDK
-        uses: android-actions/setup-android@v4
-        with:
-          packages: 'platform-tools'
-
-      - name: Install Android platform and build tools
+      # Use the SDK already present on GitHub-hosted runners. This is the same
+      # approach as the repository's successful Android builds and avoids a
+      # separate sdkmanager metadata download for every run.
+      - name: Locate Android SDK
         run: |
-          set -e
-          SDK_ROOT="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
-          SDKMANAGER=$(find "$SDK_ROOT/cmdline-tools" -type f -path '*/bin/sdkmanager' 2>/dev/null | sort -V | tail -1)
-          if [ -z "$SDKMANAGER" ]; then
-            SDKMANAGER=$(command -v sdkmanager || true)
+          set -euo pipefail
+          found=""
+          for candidate in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" "$HOME/android-sdk" /usr/local/lib/android/sdk; do
+            if [ -n "$candidate" ] && [ -d "$candidate" ]; then
+              found="$candidate"
+              break
+            fi
+          done
+          if [ -z "$found" ]; then
+            found="$HOME/android-sdk"
+            mkdir -p "$found/cmdline-tools"
+            curl -fsSL -o /tmp/cmdline-tools.zip "https://dl.google.com/android/repository/commandlinetools-linux-11076708_latest.zip"
+            unzip -q -o /tmp/cmdline-tools.zip -d "$found/cmdline-tools"
+            rm -rf "$found/cmdline-tools/latest"
+            mv "$found/cmdline-tools/cmdline-tools" "$found/cmdline-tools/latest"
+            yes | "$found/cmdline-tools/latest/bin/sdkmanager" --licenses >/dev/null 2>&1 || true
           fi
-          if [ -z "$SDKMANAGER" ]; then
-            echo "::error::sdkmanager not found under $SDK_ROOT"
-            exit 1
-          fi
-          echo "Using $SDKMANAGER with SDK root $SDK_ROOT"
-          yes | "$SDKMANAGER" --sdk_root="$SDK_ROOT" --licenses >/dev/null 2>&1 || true
-          set +e
-          OUTPUT=$("$SDKMANAGER" --sdk_root="$SDK_ROOT" --install "platforms;android-37" "build-tools;36.0.0" "platform-tools" 2>&1)
-          RC=$?
-          set -e
-          if [ $RC -ne 0 ]; then
-            echo "::error::sdkmanager failed with exit code $RC"
-            echo "$OUTPUT" | while IFS= read -r line; do
-              if [ -n "$line" ]; then echo "::error::$line"; fi
-            done
-            exit $RC
-          fi
-          echo "$OUTPUT"
+          {
+            echo "ANDROID_HOME=$found"
+            echo "ANDROID_SDK_ROOT=$found"
+          } >> "$GITHUB_ENV"
+          echo "Using Android SDK: $found"
+          echo "Installed platforms: $(ls "$found/platforms" 2>/dev/null | tr '\n' ' ')"
+          echo "Installed build tools: $(ls "$found/build-tools" 2>/dev/null | tr '\n' ' ')"
 
       - name: Prepare release signing key
         env:
