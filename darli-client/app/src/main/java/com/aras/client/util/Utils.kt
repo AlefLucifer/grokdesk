@@ -287,6 +287,9 @@ object Utils {
      * @param uriString The URI string to open.
      */
     fun openUri(context: Context, uriString: String) {
+        // Several optional links are intentionally disabled in this build. Do not
+        // turn an empty value (or a query-only value) into an ACTION_VIEW intent.
+        if (uriString.isBlank() || uriString.startsWith("?")) return
         try {
             val uri = uriString.toUri()
             context.startActivity(Intent(Intent.ACTION_VIEW, uri))

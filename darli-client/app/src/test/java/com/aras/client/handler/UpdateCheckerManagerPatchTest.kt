@@ -17,18 +17,18 @@ class UpdateCheckerManagerPatchTest {
         tagName = "v1.8.76",
         body = "",
         assets = listOf(
-            asset("Darli Client_1.8.76_arm64-v8a.apk"),
-            asset("Darli Client_1.8.76_x86_64.apk"),
-            asset("Darli Client_1.8.76_arm64-v8a_from_1.8.75.patch"),
-            asset("Darli Client_1.8.76_x86_64_from_1.8.75.patch"),
-            asset("Darli Client_1.8.76_arm64-v8a_from_1.8.71.patch")
+            asset("DarliClient_1.8.76_arm64-v8a.apk"),
+            asset("DarliClient_1.8.76_x86_64.apk"),
+            asset("DarliClient_1.8.76_arm64-v8a_from_1.8.75.patch"),
+            asset("DarliClient_1.8.76_x86_64_from_1.8.75.patch"),
+            asset("DarliClient_1.8.76_arm64-v8a_from_1.8.71.patch")
         )
     )
 
     @Test
     fun picksPatchForInstalledAbiAndVersion() {
         val patch = UpdateCheckerManager.pickPatchAsset(release, "1.8.76", "1.8.75", "arm64-v8a")
-        assertEquals("Darli Client_1.8.76_arm64-v8a_from_1.8.75.patch", patch?.name)
+        assertEquals("DarliClient_1.8.76_arm64-v8a_from_1.8.75.patch", patch?.name)
     }
 
     @Test

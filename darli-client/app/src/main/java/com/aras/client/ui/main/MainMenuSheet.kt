@@ -270,23 +270,25 @@ fun MainMenuSheet(
             )
             Spacer(Modifier.height(10.dp))
 
-            // Contact & support
+            // Contact & support. The optional Telegram link is hidden when disabled.
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 ContactChip(
                     iconRes = R.drawable.ic_source_code_24dp,
-                    label = "GitHub · ArasTey",
+                    label = "GitHub · Darli Client",
                     modifier = Modifier.weight(1f),
                     onClick = { Utils.openUri(context, AppConfig.APP_URL) }
                 )
-                ContactChip(
-                    iconRes = R.drawable.ic_telegram_24dp,
-                    label = "@imArasTey",
-                    modifier = Modifier.weight(1f),
-                    onClick = { Utils.openUri(context, AppConfig.TG_CHANNEL_URL) }
-                )
+                if (AppConfig.TG_CHANNEL_URL.isNotBlank()) {
+                    ContactChip(
+                        iconRes = R.drawable.ic_telegram_24dp,
+                        label = "Telegram",
+                        modifier = Modifier.weight(1f),
+                        onClick = { Utils.openUri(context, AppConfig.TG_CHANNEL_URL) }
+                    )
+                }
             }
         }
         }

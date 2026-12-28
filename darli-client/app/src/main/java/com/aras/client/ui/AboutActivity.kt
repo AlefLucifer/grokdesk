@@ -103,11 +103,13 @@ fun AboutScreen(
                 title = stringResource(R.string.title_pref_feedback),
                 onClick = { Utils.openUri(context, AppConfig.APP_ISSUES_URL) }
             )
-            SettingsMenuItem(
-                icon = painterResource(R.drawable.ic_telegram_24dp),
-                title = stringResource(R.string.title_tg_channel),
-                onClick = { Utils.openUri(context, AppConfig.TG_CHANNEL_URL) }
-            )
+            if (AppConfig.TG_CHANNEL_URL.isNotBlank()) {
+                SettingsMenuItem(
+                    icon = painterResource(R.drawable.ic_telegram_24dp),
+                    title = stringResource(R.string.title_tg_channel),
+                    onClick = { Utils.openUri(context, AppConfig.TG_CHANNEL_URL) }
+                )
+            }
             VersionInfoBlock(
                 versionText = versionText,
                 appIdText = appIdText

@@ -14,6 +14,11 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 object UpdateCheckerManager {
+    private fun versionFromTag(tag: String): String =
+        tag.removePrefix("darli-client-v")
+            .removePrefix("darli-v")
+            .removePrefix("v")
+
     private val TAG_REGEX = Regex("/releases/tag/([^/?#\"\\s]+)")
 
     suspend fun checkForUpdate(
@@ -54,7 +59,7 @@ object UpdateCheckerManager {
         installedVersion: String?,
         installedAbi: String?
     ): CheckUpdateResult {
-        val latestVersion = latestRelease.tagName.removePrefix("v")
+        val latestVersion = versionFromTag(latestRelease.tagName)
         LogUtil.i(
             AppConfig.TAG,
             "Found new version: $latestVersion (current: ${BuildConfig.VERSION_NAME})"
@@ -100,7 +105,7 @@ object UpdateCheckerManager {
             fetchLatestStableTag() ?: fetchLatestTagFromAtom()
         } ?: throw IllegalStateException("Failed to resolve the latest release")
 
-        val latestVersion = tag.removePrefix("v")
+        val latestVersion = versionFromTag(tag)
         LogUtil.i(
             AppConfig.TAG,
             "Found new version on release page: $latestVersion (current: ${BuildConfig.VERSION_NAME})"
@@ -113,7 +118,7 @@ object UpdateCheckerManager {
         return CheckUpdateResult(
             hasUpdate = true,
             latestVersion = latestVersion,
-            downloadUrl = "${AppConfig.APP_RELEASES_URL}/download/v$latestVersion/$apkName",
+            downloadUrl = "${AppConfig.APP_RELEASES_URL}/download/$tag/$apkName",
             downloadFileName = apkName
         )
     }
@@ -134,7 +139,7 @@ object UpdateCheckerManager {
     }
 
     /**
-     * Asset names follow `Darli Client_<version>_<abi>.apk`, ordered by the device's
+     * Asset names follow `DarliClient_<version>_<abi>.apk`, ordered by the device's
      * ABI preference with the universal APK last.
      */
     internal fun fallbackApkNames(
@@ -143,8 +148,8 @@ object UpdateCheckerManager {
     ): List<String> {
         val known = setOf("arm64-v8a", "armeabi-v7a", "x86_64", "x86")
         val abis = supportedAbis.map { it.lowercase() }.filter { it in known }
-        return abis.map { "Darli Client_${version}_$it.apk" } +
-            "Darli Client_${version}_universal.apk"
+        return abis.map { "DarliClient_${version}_$it.apk" } +
+            "DarliClient_${version}_universal.apk"
     }
 
     private fun fetchText(url: String, timeout: Int = 5000): String? {
@@ -213,7 +218,7 @@ object UpdateCheckerManager {
     }
 
     /**
-     * Patch assets are named `Darli Client_<newVersion>_<abi>_from_<installedVersion>.patch`,
+     * Patch assets are named `DarliClient_<newVersion>_<abi>_from_<installedVersion>.patch`,
      * so the ABI and starting version have to match the installed app exactly.
      */
     internal fun pickPatchAsset(

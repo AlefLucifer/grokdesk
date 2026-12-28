@@ -6,7 +6,7 @@ on:
     branches:
       - arena/13b6ea3a-grokdesk
     tags:
-      - 'darli-v*'
+      - 'darli-client-v*'
 
 permissions:
   contents: write
@@ -29,36 +29,60 @@ jobs:
           distribution: temurin
           java-version: '17'
 
+      # v3 requests the retired "tools" package by default. v4 uses the current
+      # command-line tools and installs only platform-tools by default.
       - name: Set up Android SDK
-        uses: android-actions/setup-android@v3
+        uses: android-actions/setup-android@v4
+        with:
+          packages: 'platform-tools'
 
-      - name: Install SDK packages (platform 37 + build-tools)
+      - name: Install Android platform and build tools
         run: |
-          yes | sdkmanager --licenses >/dev/null 2>&1 || true
-          sdkmanager "platforms;android-37" "build-tools;35.0.0" "platform-tools"
+          set -e
+          sdkmanager --licenses >/dev/null 2>&1 || true
+          sdkmanager "platforms;android-37" "build-tools;36.0.0" "platform-tools"
 
-      - name: Generate signing keystore
+      - name: Prepare release signing key
+        env:
+          KEYSTORE_B64: ${{ secrets.KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+          KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
-          KEYPASS=$(openssl rand -base64 18 | tr -d '/+=' | head -c 24)
-          echo "KEYPASS=$KEYPASS" >> "$GITHUB_ENV"
-          keytool -genkeypair -v \
-            -keystore darli-release.keystore \
-            -alias darli -keyalg RSA -keysize 2048 -validity 10000 \
-            -storepass "$KEYPASS" -keypass "$KEYPASS" \
-            -dname "CN=Darli, OU=Darli, O=Darli, L=, S=, C=IR"
-          {
-            echo "storeFile=darli-release.keystore"
-            echo "storePassword=$KEYPASS"
-            echo "keyAlias=darli"
-            echo "keyPassword=$KEYPASS"
-          } > keystore.properties
-          echo "keystore written"
+          set -e
+          mkdir -p keystore
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASSWORD" ] && [ -n "$KEY_ALIAS" ]; then
+            printf '%s' "$KEYSTORE_B64" | base64 -d > keystore/darli-release.jks
+            KEY_PASS="${KEY_PASSWORD:-$KEYSTORE_PASSWORD}"
+            printf '%s\n' \
+              "storeFile=keystore/darli-release.jks" \
+              "storePassword=$KEYSTORE_PASSWORD" \
+              "keyAlias=$KEY_ALIAS" \
+              "keyPassword=$KEY_PASS" \
+              > keystore.properties
+            echo "Using repository signing key"
+          else
+            KEYPASS=$(openssl rand -base64 18 | tr -d '/+=' | head -c 24)
+            keytool -genkeypair -v \
+              -keystore keystore/darli-release.jks \
+              -alias darli -keyalg RSA -keysize 2048 -validity 10000 \
+              -storepass "$KEYPASS" -keypass "$KEYPASS" \
+              -dname "CN=Darli Client, OU=Darli, O=Darli, C=IR"
+            printf '%s\n' \
+              "storeFile=keystore/darli-release.jks" \
+              "storePassword=$KEYPASS" \
+              "keyAlias=darli" \
+              "keyPassword=$KEYPASS" \
+              > keystore.properties
+            echo "Using an ignored ephemeral CI signing key"
+          fi
 
       - name: Build release APKs
         run: |
           set +e
+          rm -rf app/build/outputs/apk/release
           chmod +x ./gradlew
-          ./gradlew assembleRelease --no-daemon --stacktrace > build.log 2>&1
+          ./gradlew :app:assembleRelease --no-daemon --stacktrace > build.log 2>&1
           RC=$?
           if [ $RC -ne 0 ]; then
             echo "::error::Gradle build failed (exit $RC)"
@@ -83,56 +107,76 @@ jobs:
       - name: Read version
         id: ver
         run: |
+          set -e
           NAME=$(sed -nE 's/^[[:space:]]*versionName = "([^"]*)".*/\1/p' app/build.gradle.kts | head -1)
           CODE=$(sed -nE 's/^[[:space:]]*versionCode = ([0-9]+).*/\1/p' app/build.gradle.kts | head -1)
+          if [ -z "$NAME" ] || [ -z "$CODE" ]; then
+            echo "::error::Could not read versionName/versionCode"
+            exit 1
+          fi
           echo "name=$NAME" >> "$GITHUB_OUTPUT"
           echo "code=$CODE" >> "$GITHUB_OUTPUT"
-          echo "tag=darli-v$NAME" >> "$GITHUB_OUTPUT"
+          echo "tag=darli-client-v$NAME" >> "$GITHUB_OUTPUT"
 
       - name: Verify APKs (signature + manifest)
         run: |
           set -e
-          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner 2>/dev/null | sort | tail -1)
-          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort | tail -1)
-          for APK in app/build/outputs/apk/release/*.apk; do
-            echo "Verifying $APK ($(du -h "$APK" | cut -f1))"
+          VERSION='${{ steps.ver.outputs.name }}'
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f 2>/dev/null | sort -V | tail -1)
+          if [ -z "$APKSIGNER" ] || [ -z "$AAPT" ]; then
+            echo "::error::apksigner or aapt2 not found under $ANDROID_HOME/build-tools"
+            exit 1
+          fi
+          for ABI in arm64-v8a armeabi-v7a x86_64 x86 universal; do
+            APK="app/build/outputs/apk/release/DarliClient_${VERSION}_${ABI}.apk"
+            if [ ! -f "$APK" ]; then
+              echo "::error::Missing expected APK: $APK"
+              exit 1
+            fi
+            echo "Verifying $APK ($(stat -c%s "$APK") bytes)"
             "$APKSIGNER" verify --print-certs "$APK" >/dev/null
-            BADGE=$("$AAPT" dump badging "$APK" | grep -E "^package:|^application-label:|^sdkVersion" | tr '\n' ' ')
+            BADGE=$("$AAPT" dump badging "$APK" | grep -E "^package:|^application-label|^sdkVersion" | tr '\n' ' ')
             echo "  $BADGE"
             echo "$BADGE" | grep -q "name='com.darli.client'"
-            echo "$BADGE" | grep -q "versionName='1.0.0'"
+            echo "$BADGE" | grep -q "versionName='$VERSION'"
             echo "$BADGE" | grep -q "Darli Client"
+            unzip -l "$APK" | grep -q 'classes.dex'
           done
+          (cd app/build/outputs/apk/release && sha256sum DarliClient_*.apk > SHA256SUMS.txt)
           echo "All APKs verified."
 
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
           name: darli-client-apks
-          path: darli-client/app/build/outputs/apk/release/*.apk
+          path: |
+            darli-client/app/build/outputs/apk/release/*.apk
+            darli-client/app/build/outputs/apk/release/SHA256SUMS.txt
           if-no-files-found: error
 
       - name: Publish GitHub Release
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
+          set -e
           TAG="${{ steps.ver.outputs.tag }}"
-          BADGE=$(unzip -p app/build/outputs/apk/release/DarliClient_${{ steps.ver.outputs.name }}_universal.apk 2>/dev/null >/dev/null; \
-                  AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 2>/dev/null | sort | tail -1); \
-                  "$AAPT" dump badging "app/build/outputs/apk/release/DarliClient_${{ steps.ver.outputs.name }}_universal.apk" | grep -E "^package:|^sdkVersion" | tr '\n' ' ')
-          NOTES="Darli Client — a rebranded build of ArasClient (package com.darli.client, version ${{ steps.ver.outputs.name }}).
-          Built and signed by GitHub Actions from the committed source.
+          VERSION="${{ steps.ver.outputs.name }}"
+          NOTES="Darli Client $VERSION — a rebranded build of ArasClient.
 
-          **Install:** download the APK that matches your device (most phones: arm64-v8a; universal installs everywhere), open it on your phone, and allow 'Install from unknown sources' if prompted.
+          **Package:** com.darli.client
+          **Version:** $VERSION (versionCode ${{ steps.ver.outputs.code }})
 
-          **Note:** the signing key is regenerated each build run and attached as darli-release.keystore — keep it if you want in-place updates later."
+          **Install:** download the APK for your device and open it on your phone. Most phones should use arm64-v8a; the universal APK works on any supported ABI. Allow 'Install from unknown sources' if Android asks.
+
+          APKs and SHA256SUMS.txt are attached to this release."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" app/build/outputs/apk/release/*.apk darli-release.keystore --clobber --repo "$GITHUB_REPOSITORY"
+            gh release upload "$TAG" app/build/outputs/apk/release/*.apk app/build/outputs/apk/release/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
             gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
           else
-            gh release create "$TAG" app/build/outputs/apk/release/*.apk darli-release.keystore \
+            gh release create "$TAG" app/build/outputs/apk/release/*.apk app/build/outputs/apk/release/SHA256SUMS.txt \
               --repo "$GITHUB_REPOSITORY" \
-              --title "Darli Client ${{ steps.ver.outputs.name }}" \
+              --title "Darli Client $VERSION" \
               --notes "$NOTES"
           fi
           echo "Release $TAG published"
