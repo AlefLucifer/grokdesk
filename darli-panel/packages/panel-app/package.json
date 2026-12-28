@@ -1,0 +1,17 @@
+{
+  "name": "@darli/panel-app",
+  "version": "1.0.0",
+  "private": true,
+  "type": "module",
+  "description": "دارلی پنل — اجرا به‌شکل اپلیکیشن محلی (همان کدِ کنترل‌پلین و دیتاپلین، روی رانتایم واقعی Workers، با ذخیرهٔ ماندگار روی دیسک)",
+  "license": "AGPL-3.0-only",
+  "engines": {
+    "node": ">=20.10.0"
+  },
+  "bin": {
+    "darli-panel-app": "src/launch.mjs"
+  },
+  "scripts": {
+    "start": "node src/launch.mjs"
+  }
+}

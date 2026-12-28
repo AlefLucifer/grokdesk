@@ -1,0 +1,197 @@
+name: Morvarid APK
+
+on:
+  workflow_dispatch:
+  pull_request:
+    branches:
+      - main
+  push:
+    branches:
+      - main
+      - 'arena/**'
+    tags:
+      - 'v*'
+      - 'morvarid-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: morvarid
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Build release APK
+        run: |
+          set +e
+          gradle assembleRelease --no-daemon --stacktrace > build.log 2>&1
+          RC=$?
+          # The Actions log host is not reachable from every network, so the failure
+          # detail is published as a check annotation (readable through the REST API).
+          emit() {
+            TEXT=$(printf '%s' "$1" | sed 's/%/%25/g; s/\t/ /g' | paste -sd '~' - | sed 's/~/%0A/g')
+            echo "::error::$TEXT"
+          }
+          if [ $RC -ne 0 ]; then
+            KOTLIN=$(grep -E "^e: file://" build.log | sed -E 's#^e: file://[^ ]*/([A-Za-z0-9_]+\.kt):([0-9]+):[0-9]+: #\1:\2  #')
+            GRADLE=$(sed -n '/What went wrong/,/^\* Try/p' build.log | grep -vE "^\* Try|^What went wrong|^$" | head -6)
+            if [ -n "$KOTLIN" ]; then
+              echo "Kotlin errors: $(printf '%s\n' "$KOTLIN" | wc -l)"
+              emit "$(printf '%s\n' "$KOTLIN" | head -40)"
+            fi
+            if [ -n "$GRADLE" ]; then emit "$GRADLE"; fi
+            if [ -z "$KOTLIN" ] && [ -z "$GRADLE" ]; then
+              emit "$(tail -35 build.log)"
+            fi
+            {
+              echo "### Gradle build failure (exit $RC)"
+              echo '```'
+              printf '%s\n' "${KOTLIN:-$(tail -35 build.log)}" | head -40
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $RC
+
+      - name: Publish build report to a side branch
+        if: failure()
+        working-directory: ${{ github.workspace }}
+        run: |
+          set +e
+          cd "$GITHUB_WORKSPACE"
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "branch: $GITHUB_REF_NAME"
+            echo "exit: build step"
+            echo
+            echo "### Kotlin compiler errors"
+            echo '```'
+            grep -E "^e: " morvarid/build.log | head -200
+            echo '```'
+            echo
+            echo "### Gradle failure"
+            echo '```'
+            sed -n '/What went wrong/,/^\* Try/p' morvarid/build.log | head -40
+            echo '```'
+            echo
+            echo "### Tail"
+            echo '```'
+            tail -60 morvarid/build.log
+            echo '```'
+          } > morvarid-build-report.md
+          git checkout --orphan ci-report -q
+          git rm -r --cached . -q --ignore-unmatch
+          git add -f morvarid-build-report.md
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "build report"
+          git push -f origin HEAD:morvarid-ci-report
+          echo "Report pushed to branch morvarid-ci-report (morvarid-build-report.md)"
+
+      - name: Verify APK (signature + manifest)
+        run: |
+          set +e
+          fail() { echo "::error::$1"; exit 1; }
+          APK=$(ls app/build/outputs/apk/release/*.apk 2>/dev/null | head -1)
+          [ -n "$APK" ] || fail "no APK produced: $(ls -R app/build/outputs/apk 2>/dev/null | head -20)"
+          echo "Built: $APK ($(du -h "$APK" | cut -f1))"
+          ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          echo "SDK: $ANDROID_HOME"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort | tail -1)
+          [ -n "$APKSIGNER" ] || fail "apksigner not found under $ANDROID_HOME/build-tools"
+          SIG=$("$APKSIGNER" verify --print-certs "$APK" 2>&1)
+          echo "$SIG" | head -6
+          echo "$SIG" | grep -qi "DOES NOT VERIFY" && fail "APK is not signed: $(echo "$SIG" | head -3)"
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f 2>/dev/null | sort | tail -1)
+          [ -n "$AAPT" ] || AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt -type f 2>/dev/null | sort | tail -1)
+          [ -n "$AAPT" ] || fail "aapt/aapt2 not found"
+          BADGE_RAW=$("$AAPT" dump badging "$APK" 2>&1)
+          BADGE=$(printf '%s\n' "$BADGE_RAW" | grep -E "^package:|^sdkVersion|^minSdkVersion|^targetSdkVersion|^application-label:'|^application-icon-160" | tr '\n' ' ')
+          echo "Badging: $BADGE"
+          printf '%s\n' "$BADGE_RAW" | grep -q "name='ir.morvarid.desk'" || fail "package missing in badging: $BADGE"
+          printf '%s\n' "$BADGE_RAW" | grep -Eq "^(sdkVersion|minSdkVersion):'24'" || {
+            echo "::error::minSdk line missing; first badging lines: $(printf '%s\n' "$BADGE_RAW" | head -8 | tr '\n' ' | ')"
+            fail "minSdk 24 missing from badging"
+          }
+          LIST=$(unzip -l "$APK")
+          printf '%s\n' "$LIST" | grep -q "classes.dex" || fail "no classes.dex"
+          printf '%s\n' "$LIST" | grep -q "AndroidManifest.xml" || fail "no manifest"
+          FONTS=$(printf '%s\n' "$LIST" | grep -c "res/font")
+          DEXSIZE=$(printf '%s\n' "$LIST" | awk '/classes\.dex/{print $1; exit}')
+          APKSIZE=$(stat -c%s "$APK")
+          echo "fonts=$FONTS APK=$APKSIZE dex=$DEXSIZE"
+          [ "$FONTS" -ge 4 ] || echo "::warning::expected Vazirmatn fonts in res/font, found $FONTS"
+          {
+            echo "APK_SIZE=$APKSIZE"
+            echo "DEX_SIZE=$DEXSIZE"
+            echo "BADGE=$BADGE"
+            echo "APK_PATH=$APK"
+          } >> "$GITHUB_ENV"
+          {
+            echo "### APK verified"
+            echo "- \`$BADGE\`"
+            echo "- size $APKSIZE bytes · classes.dex $DEXSIZE bytes · signed with the repo keystore"
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - name: Name artifact
+        run: |
+          mkdir -p dist
+          if [ "$GITHUB_REF_TYPE" = "tag" ]; then
+            TAG="${GITHUB_REF_NAME#morvarid-}"
+            OUT="dist/Morvarid-${TAG}.apk"
+          else
+            OUT="dist/Morvarid-latest.apk"
+          fi
+          cp "$APK_PATH" "$OUT"
+          echo "OUT_APK=$OUT" >> "$GITHUB_ENV"
+
+      - name: Upload build artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: morvarid-apk
+          path: morvarid/dist/*.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (tags only)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          NOTES="مروارید — اپ مشاور املاک (APK).
+
+          **Build verification**
+          - \`$BADGE\`
+          - APK: $APK_SIZE bytes · classes.dex: $DEX_SIZE bytes · signed (apksigner verify ✓)
+
+          **Install:** download the asset below, open it on your phone, and allow
+          'install from unknown sources' if asked."
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" "$OUT_APK" --clobber --repo "$GITHUB_REPOSITORY"
+            # Only overwrite notes that this workflow itself wrote, so a hand-written
+            # release description survives a re-tag of the same version.
+            CURRENT=$(gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --json body --jq '.body')
+            case "$CURRENT" in
+              ""|"مروارید — اپ مشاور املاک (APK)."*) gh release edit "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" --notes "$NOTES" ;;
+              *) echo "Keeping the existing hand-written release notes." ;;
+            esac
+          else
+            gh release create "$GITHUB_REF_NAME" "$OUT_APK" \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "مروارید $GITHUB_REF_NAME" \
+              --notes "$NOTES"
+          fi
+          echo "Release published for $GITHUB_REF_NAME"

@@ -1,0 +1,10 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">مروارید</string>
+    <string name="notification_channel_scout">فایل‌های جدید</string>
+    <string name="notification_channel_scout_desc">آگهی‌ها و درخواست‌های خرید جدید در مناطق هدف</string>
+    <string name="notification_channel_followup">یادآور پیگیری</string>
+    <string name="notification_channel_followup_desc">یادآوری تماس و پیگیری مشتری‌ها</string>
+    <string name="notification_channel_service">سرویس پس‌زمینه</string>
+    <string name="notification_channel_service_desc">بررسی دوره‌ای آگهی‌ها در پس‌زمینه</string>
+</resources>

@@ -1,0 +1,157 @@
+name: Darli APK
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - main
+      - 'arena/**'
+    tags:
+      - 'darli-v*'
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: darli-mobile
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Set up JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: '17'
+
+      - name: Set up Gradle 8.7
+        uses: gradle/actions/setup-gradle@v3
+        with:
+          gradle-version: '8.7'
+
+      - name: Build both APKs
+        run: |
+          set +e
+          gradle assemblePanelRelease assembleClientRelease --no-daemon --stacktrace > build.log 2>&1
+          RC=$?
+          if [ $RC -ne 0 ]; then
+            KOTLIN=$(grep -E "^e: file://" build.log | sed -E 's#^e: file://[^ ]*/([A-Za-z0-9_]+\.kt):([0-9]+):[0-9]+: #\1:\2  #')
+            GRADLE=$(sed -n '/What went wrong/,/^\* Try/p' build.log | grep -vE "^\* Try|^What went wrong|^$" | head -8)
+            [ -n "$KOTLIN" ] && echo "::error::$(printf '%s\n' "$KOTLIN" | head -20 | paste -sd '~' - | sed 's/~/%0A/g')"
+            [ -n "$GRADLE" ] && echo "::error::$(printf '%s\n' "$GRADLE" | paste -sd '~' - | sed 's/~/%0A/g')"
+            [ -z "$KOTLIN" ] && [ -z "$GRADLE" ] && echo "::error::$(tail -25 build.log | paste -sd '~' - | sed 's/~/%0A/g')"
+            {
+              echo "### Gradle build failure (exit $RC)"
+              echo '```'
+              printf '%s\n' "${KOTLIN:-$GRADLE}" | head -30
+              tail -40 build.log | head -40
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+          fi
+          exit $RC
+
+      - name: Publish build report to a side branch
+        if: failure()
+        run: |
+          set +e
+          cd "$GITHUB_WORKSPACE"
+          {
+            echo "commit: $GITHUB_SHA"
+            echo "ref: $GITHUB_REF_NAME"
+            echo
+            echo "### Kotlin compiler errors"
+            echo '```'
+            grep -E "^e: " darli-mobile/build.log | head -200
+            echo '```'
+            echo
+            echo "### Gradle failure"
+            echo '```'
+            sed -n '/What went wrong/,/^\* Try/p' darli-mobile/build.log | head -60
+            echo '```'
+            echo
+            echo "### Tail"
+            echo '```'
+            tail -80 darli-mobile/build.log
+            echo '```'
+          } > darli-build-report.md
+          git checkout --orphan ci-report -q
+          git rm -r --cached . -q --ignore-unmatch
+          git add -f darli-build-report.md
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" commit -q -m "darli build report"
+          git push -f origin HEAD:darli-ci-report
+          echo "report pushed to branch darli-ci-report"
+
+      - name: Verify signature and package names
+        run: |
+          set -eo pipefail
+          ANDROID_HOME="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f | sort | tail -1)
+          AAPT=$(find "$ANDROID_HOME/build-tools" -name aapt2 -type f | sort | tail -1)
+          if [ -z "$APKSIGNER" ] || [ -z "$AAPT" ]; then
+            echo "::error::ابزار build-tools پیدا نشد؛ مسیر SDK را بررسی کنید ($ANDROID_HOME)"
+            exit 1
+          fi
+          check() { # $1 = APK, $2 = نام بستهٔ مورد انتظار
+            echo "== $1 ($(stat -c%s "$1") bytes)"
+            # بدون pipefail، شکست apksigner پشت head پنهان می‌شد و APK امضانشده منتشر می‌شد
+            "$APKSIGNER" verify --print-certs "$1" | head -3
+            BADGING=$("$AAPT" dump badging "$1")
+            echo "$BADGING" | grep -E "^package: name=|^application-label:|^sdkVersion:" | head -3
+            echo "$BADGING" | grep -q "name='$2'" || { echo "::error::$1 بستهٔ $2 نیست"; exit 1; }
+            SIZE=$(stat -c%s "$1")
+            [ "$SIZE" -gt 100000 ] || { echo "::error::$1 خیلی کوچک است ($SIZE بایت) — بیلد ناقص"; exit 1; }
+          }
+          check app/build/outputs/apk/panel/release/*.apk ir.darli.panel
+          check app/build/outputs/apk/client/release/*.apk ir.darli.client
+
+      - name: Name artifacts
+        run: |
+          set -e
+          mkdir -p dist
+          VERSION="${GITHUB_REF_NAME#darli-}"
+          [ "$GITHUB_REF_TYPE" = "tag" ] || VERSION="latest"
+          cp app/build/outputs/apk/panel/release/*.apk "dist/Darli-Panel-${VERSION}.apk"
+          cp app/build/outputs/apk/client/release/*.apk "dist/Darli-Client-${VERSION}.apk"
+          ls -l dist
+
+      - name: Upload build artifacts
+        uses: actions/upload-artifact@v4
+        with:
+          name: darli-apks
+          path: darli-mobile/dist/*.apk
+          if-no-files-found: error
+
+      - name: Publish GitHub Release (tags only)
+        if: github.ref_type == 'tag'
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -e
+          VERSION="${GITHUB_REF_NAME#darli-}"
+          NOTES="دارلی — اپ موبایل (APK)
+
+          **\`Darli-Client-${VERSION}.apk\** — کلاینت VPN روی گوشی (مثل v2rayNG):
+          ۱. «افزودن کانفیگ» → لینک \`vless://…\` یا \`trojan://…\` را بچسبانید (یا «اشتراک» + نشانی \`/sub/…\`).
+          ۲. روی گره بزنید تا انتخاب شود؛ دکمهٔ «تأخیر» سلامت گره‌ها را می‌سنجد.
+          ۳. «وصل شدن» → در پنجرهٔ اندروید «اتصال». از آن لحظه ترافیک گوشی از همان گره می‌رود — بدون رایانه، بدون سرور میانی.
+          پشتیبانی: VLESS/Trojan روی WebSocket با \`security=tls\` یا \`none\`. هنوز نه: vmess، reality، grpc، xhttp، hysteria2.
+          اندروید ۷+. تنظیمات: DNS از گره، LAN بدون گره، پذیرش گواهی ناشناس.
+
+          **\`Darli-Panel-${VERSION}.apk\** — پوستهٔ موبایل پنل اپراتور؛ پنل یک وب‌اپ است که باید روی سرور/رایانه بالا باشد
+          (\`http://IP:8787/panel\` یا دامنهٔ عمومی). رمز پیش‌فرض اپ کلاینت دسکتاپ: \`darli-app\`.
+
+          **نصب:** فایل را باز کنید؛ اگر اندروید پرسید «نصب از منابع ناشناخته» را اجازه دهید."
+          if gh release view "$GITHUB_REF_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$GITHUB_REF_NAME" dist/*.apk --clobber --repo "$GITHUB_REPOSITORY"
+          else
+            gh release create "$GITHUB_REF_NAME" dist/*.apk \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "دارلی ${VERSION} — اپ موبایل" \
+              --notes "$NOTES"
+          fi
+          echo "Published APKs for $GITHUB_REF_NAME"

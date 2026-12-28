@@ -1,0 +1,37 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- نام برنامه از productFlavor (resValue) می‌آید؛ این‌ها فقط متن‌های پوسته‌اند -->
+    <string name="setup_hint">نشانی پنل را وارد کنید تا اپ همان‌جا وصل شود.</string>
+    <string name="address_hint">مثال: http://192.168.1.10:8792</string>
+    <string name="connect">وصل شدن</string>
+    <string name="reload">نوبه‌سازی</string>
+    <string name="change_address">تغییر نشانی</string>
+    <string name="retry">تلاش دوباره</string>
+    <string name="error_title">پنل در دسترس نیست</string>
+    <string name="error_body">یا اپ روی سیستم شما بالا نیست، یا گوشی به همان شبکه راه ندارد. نشانی را بررسی کنید و دوباره تلاش کنید.</string>
+    <string name="setup_note">نشانی را با http:// یا https:// بنویسید. اگر پنل را روی رایانش اجرا کرده‌اید، آدرس IP همان رایانه در همان شبکه را بدهید.</string>
+    <string name="bad_address">نشانی معتبر نیست</string>
+
+    <!-- کلاینت (VPN واقعی روی گوشی) -->
+    <string name="status_default">آماده</string>
+    <string name="traffic_default">↑ 0 B   ↓ 0 B</string>
+    <string name="vpn_connect">وصل شدن</string>
+    <string name="vpn_stop">قطع کردن</string>
+    <string name="add_config">افزودن کانفیگ</string>
+    <string name="subscription">اشتراک</string>
+    <string name="test_latency">سنجش تأخیر</string>
+    <string name="settings">تنظیمات</string>
+    <string name="log_title">رویدادها</string>
+    <string name="clear_log">پاک کردن</string>
+    <string name="paste_hint">vless:// یا trojan:// را اینجا بچسبانید (یکی در هر خط)</string>
+    <string name="sub_hint">نشانی اشتراک (https://…)</string>
+    <string name="save">ذخیره</string>
+    <string name="cancel">انصراف</string>
+    <string name="download">دریافت</string>
+    <string name="delete">حذف</string>
+    <string name="delete_question">این کانفیگ حذف شود؟</string>
+    <string name="dns_through_node">DNS از راه گره (پیشنهادی)</string>
+    <string name="allow_insecure_tls">گواهی ناشناس را بپذیر (فقط تست)</string>
+    <string name="bypass_lan">شبکهٔ داخلی بدون گره</string>
+    <string name="import_subscription">دریافت اشتراک</string>
+</resources>

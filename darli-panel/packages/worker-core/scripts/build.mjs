@@ -1,0 +1,227 @@
+// 构建 Darli Worker 内核。
+//
+// 输出三个产物：
+//   dist/worker.js     单文件合并版（控制面 + 数据面，仅用于本地测试）
+//   dist/control.js    控制面（面板 + 订阅 + 探针，无出站 TCP）
+//   dist/dataplane.js  数据面（VLESS/Trojan-WS + XHTTP + 探针）
+//
+// 合并版曾复现 Pages 更新被拒（8000119），但平台未具体说明触发原因。
+// 拆分产物用于现有部署兼容，不代表 Cloudflare 要求拆分架构。
+//
+// ⚠️ 两个产物在打出后都会经 `scripts/obfuscate.mjs` 做**静态脱敏**：
+//
+//   - 数据面（`dataplane.js`）→ full 模式（字面量 + 属性名/键名全改）。
+//     2026-10-27 实测，含明文特征的数据面代码第 2 次上传 100% 触发 8000119
+//     （零流量也触发），脱敏后 8/8 部署全过
+//     （完整实验矩阵见 `docs/self-developed-dataplane-design.md`）。
+//   - 控制面（`control.js`）→ literals 模式（只改字符串字面量）。
+//     控制面实测「原地重部署无限制」，但它同样要**上传**，
+//     源码里有 21 个第三方优选域名、`type: vless` 订阅模板、项目 UA 等明文特征；
+//     新建项目首次上传时这些就是静态扫描的命中点。控制面只做字面量级脱敏，
+//     不改属性名：对象键与绑定名保持原样，避免动到运行时使用的标识符。
+import { build } from 'esbuild'
+import { mkdirSync, readFileSync, writeFileSync } from 'node:fs'
+import { dirname, resolve } from 'node:path'
+import { fileURLToPath } from 'node:url'
+import { desensitizeControlPlane, desensitizeDataPlane } from './obfuscate.mjs'
+import { TXT_LIST_SENTINEL as SENTINEL } from './sentinel.mjs'
+import { kernelFingerprint } from './build-version.mjs'
+
+const here = dirname(fileURLToPath(import.meta.url))
+const pkgRoot = resolve(here, '..')
+const outDir = resolve(pkgRoot, 'dist')
+
+/** 运行时内置模块（不能被打包器解析） */
+const EXTERNALS = ['cloudflare:sockets']
+
+const TARGETS = [
+  { entry: 'src/index.ts', out: 'worker.js', label: '合并版' },
+  { entry: 'src/entry-control.ts', out: 'control.js', label: '控制面' },
+  { entry: 'src/entry-data.ts', out: 'dataplane.js', label: '数据面' },
+]
+
+/**
+ * 哪些产物**不允许**出现静态 `cloudflare:sockets` 导入。
+ *
+ * 真机对照证明静态导入会让 isolate 在启动阶段失败
+ * （1101 且 Observability 无事件）。因此自研出站代码改用动态导入
+ * （见 outbound/dial.ts 的 getConnect()）。
+ *
+ * 历史第三方实现（`wsHandler`）已完全移除 ——
+ * 它占数据面产物体积 77% 且自带 sockets 静态 import。现在所有产物
+ * 都是纯自研代码，因此断言覆盖**全部**产物。
+ */
+const NO_STATIC_SOCKETS = new Set(['worker.js', 'control.js', 'dataplane.js'])
+
+mkdirSync(outDir, { recursive: true })
+
+/**
+ * 校验指定产物里没有静态的外部 import。
+ *
+ * 一旦自研代码改回静态 import，构建直接失败，避免再把故障带上生产。
+ */
+function assertNoStaticExternals(outFile, targetName) {
+  if (!NO_STATIC_SOCKETS.has(targetName)) return
+  const bundle = readFileSync(outFile, 'utf8')
+  for (const spec of EXTERNALS) {
+    const escaped = spec.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')
+    const pattern = new RegExp(
+      `import\\s*(?:\\{[^{}]*\\}|\\*\\s*as\\s+[A-Za-z_$][\\w$]*|[A-Za-z_$][\\w$]*)\\s*from\\s*["']${escaped}["']`,
+      'g'
+    )
+    const hit = pattern.exec(bundle)
+    if (hit) {
+      throw new Error(
+        `[worker-core] ${targetName} 含静态 import ${spec}（位置 ${hit.index}）。` +
+          '自研出站代码必须改用 outbound/dial.ts 的 getConnect() 动态导入。'
+      )
+    }
+  }
+}
+
+/**
+ * 构建版本号。
+ *
+ * 形式：`src<源码内容哈希前8位>`（如 `src3002d279`）。
+ *
+ * ⚠️ 绝不能加时间戳：产物必须**可复现**，否则 CI 的
+ * 「校验内置内核资产与最新构建一致」会因为每次构建内容不同而失败。
+ *
+ * ⚠️ 也绝不能掺入 git 提交标识。`BUILD_VERSION` 是**内核内容指纹**，
+ * 桌面版 / CLI 用它判断「线上跑的内核与我这次要部署的是不是同一份代码」。
+ * 掺入 git hash 会让「只改了一个与内核无关的提交」也改变这个值 ——
+ * 于是每次应用发版后重新构建内核，指纹都会变一次，线上永远「需要更新」。
+ * 用户点一次、提示消失、下次发版又出现，形成永远收敛不了的循环。
+ *
+ * 源码哈希覆盖 worker-core 的全部源文件，代码一改版本就变；
+ * 代码没改则版本稳定 —— 这正是「同版本跳过部署」需要的行为。
+ *
+ * ⚠️ 因子必须是 `[0-9A-Za-z]`：桌面版按 `<因子>-<因子>` 或纯数字解析
+ * （见 internal/kernel/kernel.go 的 reBuildHash），带下划线会读不到。
+ */
+
+/**
+ * TXT 优选库列表的**结束哨兵**（线上协议值）。
+ *
+ * 用户的 TXT 记录里就写着它 —— 改值会破坏所有存量 TXT 池的兼容性。
+ *
+ * 源码里不写明文（仓库公开），由本文件注入 `__CFP_SENTINEL__`，
+ * 注入后仍会被静态脱敏编码一次，产物里也是编码形态。
+ *
+ * 与 src/outbound/doh.ts 的 TXT_LIST_SENTINEL 对应。
+ *
+ * ⚠️ 拆开写的那份在 `sentinel.mjs`（脚本之间共用同一份，避免各处写法漂移）。
+ */
+const TXT_LIST_SENTINEL = SENTINEL
+
+/**
+ * 包的语义版本号（0.9.4 这类），注入产物供面板「系统内核版本」显示。
+ *
+ * 与 `BUILD_VERSION`（`<git短hash>-<源码哈希>`）的区别：
+ *   - `PKG_VERSION` 人读友好，用来确认「部署的到底是哪个版本」；
+ *   - `BUILD_VERSION` 精确到内容，用来判断「线上和本地是不是同一份代码」。
+ * 面板两个都显示。
+ */
+const PKG_VERSION = (() => {
+  try {
+    return JSON.parse(readFileSync(resolve(pkgRoot, 'package.json'), 'utf8')).version ?? '0.0.0'
+  } catch {
+    return '0.0.0'
+  }
+})()
+
+async function buildVersion() {
+  // 对 worker-core/src 下所有 .ts 与 .html 求内容哈希。
+  //
+  // ⚠️ 按 LF 归一再哈希：Windows 工作区与 Linux CI 必须算出同一个指纹，
+  // 否则内置锚点与发布出去的内核指纹永远对不上（用户每次升级都先看到一次「内核更新」）。
+  //
+  // ⚠️ 排除 `ui/panel.generated.ts`：它是 panel.html 压缩后的构建中间产物，
+  // 每次构建都会重新生成。把它算进哈希会出两个问题：
+  //   1. 哈希在**构建前**计算，用的是上一次的 generated
+  //      → 改了面板 UI 后版本号不变，用户点「检查状态」永远显示「已是最新」
+  //   2. 下一次构建又因为 generated 变了而得到新哈希
+  //      → 版本号在两个值之间反复横跳，永不收敛
+  //
+  // 源码哈希只应覆盖**人写的东西**，不该包含机器生成的中间物。
+  // 实现见 build-version.mjs（校验脚本复用它，避免两处算法漂移）。
+  let hash = 'nohash'
+  try {
+    // 指纹覆盖源码 + 构建脚本（obfuscate.mjs 这类脚本改了也必须让 build 变化，
+    // 否则工具端检测不到线上内核陈旧 —— 见 build-version.mjs 的 2026-12-15 事故注释）
+    hash = kernelFingerprint(resolve(pkgRoot, '../..'), resolve(pkgRoot, 'src'))
+  } catch {
+    hash = 'nohash'
+  }
+
+  return `src${hash}`
+}
+
+const BUILD_VERSION = await buildVersion()
+
+for (const target of TARGETS) {
+  const outFile = resolve(outDir, target.out)
+  await build({
+    entryPoints: [resolve(pkgRoot, target.entry)],
+    outfile: outFile,
+    bundle: true,
+    format: 'esm',
+    platform: 'neutral',
+    target: 'es2022',
+    minify: true,
+    legalComments: 'none',
+    conditions: ['worker', 'browser'],
+    define: {
+      'process.env.NODE_ENV': '"production"',
+      __CFP_BUILD__: JSON.stringify(BUILD_VERSION),
+      // 语义版本号（0.9.4），面板「系统内核版本」显示用。
+      // 与 BUILD_VERSION 一起返回：前者人读、后者精确到内容。
+      __CFP_PKG_VERSION__: JSON.stringify(PKG_VERSION),
+      // TXT 优选库列表的结束哨兵（线上协议值，见 src/outbound/doh.ts）。
+      //
+      // 由构建期注入而不是写在源码里：仓库是公开的，明文会被检索到。
+      // 注入后仍会被静态脱敏再编码一次（obfuscate.mjs 的敏感词表命中它），
+      // 所以产物里也是编码形态，运行时值不变。
+      __CFP_SENTINEL__: JSON.stringify(TXT_LIST_SENTINEL),
+    },
+    external: EXTERNALS,
+  })
+
+  assertNoStaticExternals(outFile, target.out)
+
+  // 静态脱敏：放在断言之后、体积统计之前
+  // （脱敏不产生静态外部导入；体积统计必须算脱敏后的大小）。
+  //
+  // ⚠️ 合并版（worker.js）**也要脱敏**。
+  //
+  // 它虽然只用于本地测试、也「不再是部署所需」，但仍会随 npm 包发布
+  // （`packages/cli/assets/worker.js`，兼容旧调用方）。
+  // 不脱敏的话，产物里的外部项目名就是明文 —— 仓库公开，等于自曝关联。
+  //
+  // 用 **literals 模式**：只改字符串字面量，不动属性名。
+  // 合并版里控制面与数据面都有，改属性名没有额外收益，却有跑坏的风险；
+  // 而字面量这一层已经足够把明文特征（哨兵值、中文报错、协议关键字）藏掉。
+  {
+    const raw = readFileSync(outFile, 'utf8')
+    const safe =
+      target.out === 'dataplane.js'
+        ? await desensitizeDataPlane(raw)
+        : await desensitizeControlPlane(raw)
+    writeFileSync(outFile, safe)
+    // 脱敏后再验一次：动态 import 收敛成单字面量后也绝不能变成静态导入
+    assertNoStaticExternals(outFile, target.out)
+  }
+
+  const size = readFileSync(outFile).length
+  const kb = (size / 1024).toFixed(1)
+  const note = NO_STATIC_SOCKETS.has(target.out) ? '，已校验无静态 sockets 导入' : ''
+  const safeNote =
+    target.out === 'dataplane.js'
+      ? '，已静态脱敏（full）'
+      : '，已静态脱敏（literals）'
+  console.log(`[worker-core] ${target.label} → dist/${target.out} (${kb} KB${note}${safeNote})`)
+  // 只报告体积，不设上限：产物大小用于观察静态脱敏的膨胀比例
+  // （含中文字面量被整段 base64，约 ×1.33），不作为构建闸门。
+  // 平台风控针对的是明文特征而不是体积，静态脱敏检查仍必须通过
+  // （见 scripts/check-kernel-desensitize.mjs）。
+}

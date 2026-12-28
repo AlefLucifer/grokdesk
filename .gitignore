@@ -22,3 +22,17 @@ local.properties
 neon-racer/dist/
 
 !neon-racer/signing/release.p12
+!morvarid/signing/release.p12
+!darli-mobile/signing/release.p12
+
+# Reference research clones (not part of the deliverable)
+research/
+
+# Morvarid android build outputs
+morvarid/dist/
+
+# Zeus research drop (read-only evidence, not a deliverable)
+.local-scratch/
+
+# Darli Panel: vendored CFPilot fork — installs and build output stay out of git
+# (see darli-panel/.gitignore for its own rules)
