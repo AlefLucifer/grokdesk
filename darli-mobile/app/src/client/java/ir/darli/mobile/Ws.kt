@@ -263,8 +263,14 @@ class Ws private constructor(
             // گره‌های پشت Cloudflare برای مسیریابی لازم دارند.
             val tlsHost = if (sni.isNotBlank()) sni else server
             val ssl = factory.createSocket(plain, tlsHost, port, true) as SSLSocket
+            // ALPN: فقط http/1.1 می‌خواهیم؛ اگر h2 مذاکره شود دست‌دادن WebSocket
+            // شکست می‌خورد. روی بعضی APIها این متد نیست، پس با reflection و بی‌ریختن
+            // استثنایی که اتصال را می‌بندد.
             try {
-                ssl.setApplicationProtocols(arrayOf("http/1.1"))
+                val params = ssl.sslParameters
+                val setter = params.javaClass.getMethod("setApplicationProtocols", Array<String>::class.java)
+                setter.invoke(params, arrayOf("http/1.1"))
+                ssl.sslParameters = params
             } catch (error: Exception) {
                 // بعضی ROMها ALPN را نمی‌پذیرند؛ WebSocket روی همان TLS عادی کار می‌کند
             }
