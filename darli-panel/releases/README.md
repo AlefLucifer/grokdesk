@@ -14,12 +14,14 @@
 لینک مستقیم همان ریلیزی که اکشن‌ها می‌سازند (`workflow: Darli APK`، تگ `darli-v*`):
 
 ```text
-https://github.com/AlefLucifer/grokdesk/releases/download/darli-v1.1.0/Darli-Client-v1.1.0.apk
-https://github.com/AlefLucifer/grokdesk/releases/download/darli-v1.1.0/Darli-Panel-v1.1.0.apk
+https://github.com/AlefLucifer/grokdesk/releases/download/darli-v1.2.0/Darli-Client-v1.2.0.apk
+https://github.com/AlefLucifer/grokdesk/releases/download/darli-v1.2.0/Darli-Panel-v1.2.0.apk
 ```
 
-اپ‌ها پوستهٔ WebView هستند: روی گوشی اجرا نمی‌شوند، به پنلی که روی یک رایانه/سرور
-بالا است وصل می‌شوند (پنل `:8787`، کلاینت `:8792`). ساخت و جزئیات: `../darli-mobile/README.md`.
+**`Darli-Client-v1.2.0.apk` یک VPN واقعی است** (مثل v2rayNG): لینک
+`vless://` / `trojan://` یا نشانی اشتراک را داخلش می‌چسبانید و ترافیک گوشی از همان
+گره می‌رود — هیچ سرور میانی لازم نیست. `Darli-Panel-v1.2.0.apk` پوستهٔ مدیریت پنل
+است (پنل باید روی یک رایانه/سرور بالا باشد). ساخت و جزئیات: `../darli-mobile/README.md`.
 
 بازسازی:
 
