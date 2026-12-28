@@ -341,7 +341,6 @@ class TunStack(
             stats.sessions.decrementAndGet()
         }
 
-        private class Segment(val seq: Long, val body: ByteArray, val fin: Boolean = false)
     }
 
     // ---- UDP (DNS، QUIC، …) ----------------------------------------------
@@ -499,6 +498,9 @@ class TunStack(
         const val WINDOW_SLACK = 4L
     }
 }
+
+/** یک قطعهٔ TCP که از TUN آمده و باید به تونل برود */
+private class Segment(val seq: Long, val body: ByteArray, val fin: Boolean = false)
 
 /** تصمیم می‌گیرد یک اتصال از گره برود یا مستقیم (DNS هم همین‌جا انتخاب می‌شود) */
 class RouteResolver(

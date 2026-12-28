@@ -264,16 +264,22 @@ class Ws private constructor(
             val tlsHost = if (sni.isNotBlank()) sni else server
             val ssl = factory.createSocket(plain, tlsHost, port, true) as SSLSocket
             try {
-                ssl.applicationProtocols = arrayOf("http/1.1")
+                ssl.setApplicationProtocols(arrayOf("http/1.1"))
             } catch (error: Exception) {
                 // بعضی ROMها ALPN را نمی‌پذیرند؛ WebSocket روی همان TLS عادی کار می‌کند
             }
             ssl.soTimeout = timeoutMs
             if (insecure) {
+                // SSLSocket هاست‌نیم‌وریفایر ندارد (آن مال HttpsURLConnection است).
+                // بررسی نام میزبان از طریق endpointIdentificationAlgorithm خاموش می‌شود؛
+                // trustManager بالا هم گواهی را رد نمی‌کند.
                 try {
-                    ssl.hostnameVerifier = javax.net.ssl.HostnameVerifier { _, _ -> true }
+                    val params = ssl.sslParameters
+                    val setter = params.javaClass.getMethod("setEndpointIdentificationAlgorithm", String::class.java)
+                    setter.invoke(params, "")
+                    ssl.sslParameters = params
                 } catch (error: Exception) {
-                    // نادیده
+                    // اگر API پشتیبانی نکرد، همان trustManagerِ پذیرنده کافی است
                 }
             }
             ssl.startHandshake()

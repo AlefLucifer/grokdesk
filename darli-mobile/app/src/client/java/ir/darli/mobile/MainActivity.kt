@@ -5,6 +5,8 @@ import android.app.AlertDialog
 import android.content.Intent
 import android.graphics.Color
 import android.net.VpnService
+import android.widget.AdapterView
+import android.widget.AdapterView.OnItemLongClickListener
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -37,9 +39,11 @@ class MainActivity : Activity() {
     private lateinit var nodeAdapter: NodeAdapter
     private val refresh = Handler(Looper.getMainLooper())
 
-    private val ticker = Runnable {
-        renderState()
-        refresh.postDelayed(ticker, 700)
+    private val ticker: Runnable = object : Runnable {
+        override fun run() {
+            renderState()
+            refresh.postDelayed(this, 700)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -56,7 +60,7 @@ class MainActivity : Activity() {
 
         nodeAdapter = NodeAdapter()
         list.adapter = nodeAdapter
-        list.onItemClickListener = { _, _, position, _ ->
+        list.onItemClickListener = AdapterView.OnItemClickListener { _, _, position, _ ->
             val nodes = ClientState.nodeList()
             if (position < nodes.size) {
                 ClientState.selected = position
@@ -65,11 +69,11 @@ class MainActivity : Activity() {
                 if (ClientState.connected) restartVpn() else renderNodes()
             }
         }
-        list.setOnItemLongClickListener { _, _, position, _ ->
+        list.setOnItemLongClickListener(OnItemLongClickListener { _, _, position, _ ->
             val nodes = ClientState.nodeList()
             if (position < nodes.size) confirmDelete(nodes[position])
             true
-        }
+        })
 
         connectButton.setOnClickListener { if (ClientState.connected) stopVpn() else startVpn() }
         findViewById<Button>(R.id.addConfig).setOnClickListener { addConfigDialog() }
@@ -327,7 +331,7 @@ class MainActivity : Activity() {
     }
 
     /** فهرست گره‌ها: نام، نوع، تأخیر، و نشانهٔ انتخاب */
-    private inner class NodeAdapter : ArrayAdapter<Node>(this, 0) {
+    private inner class NodeAdapter : ArrayAdapter<Node>(this@MainActivity, 0) {
         private val inflater = LayoutInflater.from(context)
 
         fun sync() {
