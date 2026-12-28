@@ -3,6 +3,8 @@ name: Darli Client APK
 on:
   workflow_dispatch:
   push:
+    branches:
+      - arena/13b6ea3a-grokdesk
     tags:
       - 'darli-v*'
 
