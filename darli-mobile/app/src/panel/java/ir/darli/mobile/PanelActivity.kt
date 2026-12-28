@@ -32,7 +32,7 @@ import android.widget.TextView
  * ترافیک http (شبکهٔ داخلی) در manifest مجاز است، و چرخش صفحه با
  * configChanges مدیریت می‌شود تا WebView از نو ساخته نشود.
  */
-class MainActivity : Activity() {
+class PanelActivity : Activity() {
 
     private lateinit var web: WebView
     private lateinit var setup: LinearLayout

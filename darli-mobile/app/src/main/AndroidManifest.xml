@@ -3,11 +3,11 @@
 
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="android.permission.ACCESS_NETWORK_STATE" />
+    <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
     <!--
-      پنل و اپ کلاینت هر دو روی شبکهٔ داخلی (http://192.168.x.x:8787) هم اجرا می‌شوند،
-      پس ترافیک بدون TLS باید مجاز باشد؛ بدون این خط، اندروید ۹+ درخواست‌های http را
-      بی‌صدا رد می‌کند و کاربر فقط صفحهٔ سفید می‌بیند.
+      پنل و کلاینت هر دو ممکن است روی http (شبکهٔ داخلی) اجرا شوند؛ بدون این خط
+      اندروید ۹+ درخواست‌های http را بی‌صدا رد می‌کند.
     -->
     <application
         android:allowBackup="true"
@@ -16,18 +16,6 @@
         android:supportsRtl="true"
         android:usesCleartextTraffic="true"
         android:hardwareAccelerated="true"
-        android:theme="@android:style/Theme.Material.NoActionBar">
-
-        <activity
-            android:name=".MainActivity"
-            android:exported="true"
-            android:configChanges="orientation|screenSize|keyboardHidden|screenLayout|smallestScreenSize"
-            android:windowSoftInputMode="adjustResize">
-            <intent-filter>
-                <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
-            </intent-filter>
-        </activity>
-    </application>
+        android:theme="@android:style/Theme.Material.NoActionBar" />
 
 </manifest>
