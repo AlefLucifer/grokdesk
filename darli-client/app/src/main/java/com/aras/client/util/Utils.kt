@@ -14,7 +14,6 @@ import androidx.core.content.ContextCompat
 import androidx.core.net.toUri
 import com.aras.client.AppConfig
 import com.aras.client.AppConfig.LOOPBACK
-import com.aras.client.BuildConfig
 import java.io.IOException
 import java.net.ServerSocket
 import java.net.URI
@@ -467,13 +466,6 @@ object Utils {
     } else {
         ContextCompat.RECEIVER_NOT_EXPORTED
     }
-
-    /**
-     * Check if the package is Xray.
-     *
-     * @return True if the package is Xray, false otherwise.
-     */
-    fun isXray(): Boolean = BuildConfig.APPLICATION_ID.startsWith("com.aras.client")
 
     /**
      * Check if an IPv4 address is within an IPv4 CIDR range

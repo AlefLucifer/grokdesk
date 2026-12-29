@@ -78,7 +78,12 @@ jobs:
               "keyPassword=$KEY_PASS" \
               > keystore.properties
             echo "Using repository signing key"
+          elif [[ "$GITHUB_REF" == refs/tags/* ]]; then
+            echo "::error::Release tags require KEYSTORE_B64, KEYSTORE_PASSWORD and KEY_ALIAS secrets"
+            exit 1
           else
+            # Branch builds may use a throwaway key for compile/signature checks.
+            # They never publish; release tags cannot take this fallback.
             KEYPASS=$(openssl rand -base64 18 | tr -d '/+=' | head -c 24)
             keytool -genkeypair -v \
               -keystore keystore/darli-release.jks \
@@ -93,6 +98,17 @@ jobs:
               > keystore.properties
             echo "Using an ignored ephemeral CI signing key"
           fi
+
+      - name: Run unit tests
+        run: |
+          set -e
+          chmod +x ./gradlew
+          ./gradlew :app:testDebugUnitTest --no-daemon --stacktrace > test.log 2>&1 || {
+            RC=$?
+            echo "::error::Gradle unit tests failed (exit $RC)"
+            tail -80 test.log
+            exit $RC
+          }
 
       - name: Build release APKs
         run: |
@@ -163,6 +179,36 @@ jobs:
           (cd app/build/outputs/apk/release && sha256sum DarliClient_*.apk > SHA256SUMS.txt)
           echo "All APKs verified."
 
+      - name: Verify signing continuity for release tags
+        if: startsWith(github.ref, 'refs/tags/')
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          TAG="${{ steps.ver.outputs.tag }}"
+          VERSION="${{ steps.ver.outputs.name }}"
+          APKSIGNER=$(find "$ANDROID_HOME/build-tools" -name apksigner -type f 2>/dev/null | sort -V | tail -1)
+          PREVIOUS_TAG=$(gh release list --repo "$GITHUB_REPOSITORY" --limit 100 --json tagName \
+            --jq '.[].tagName' | grep '^darli-client-v' | grep -v "^$TAG$" | sort -V | tail -1 || true)
+          if [ -z "$PREVIOUS_TAG" ]; then
+            echo "No previous Darli release; this is the first signed release."
+            exit 0
+          fi
+          PREVIOUS_VERSION="${PREVIOUS_TAG#darli-client-v}"
+          PREVIOUS_APK="/tmp/${PREVIOUS_TAG}_arm64-v8a.apk"
+          curl -fsSL "https://github.com/$GITHUB_REPOSITORY/releases/download/$PREVIOUS_TAG/DarliClient_${PREVIOUS_VERSION}_arm64-v8a.apk" -o "$PREVIOUS_APK"
+          fingerprint() {
+            "$APKSIGNER" verify --print-certs "$1" | \
+              awk -F': ' '/certificate SHA-256 digest/{print $2}' | sort -u
+          }
+          CURRENT_FINGERPRINT=$(fingerprint "app/build/outputs/apk/release/DarliClient_${VERSION}_arm64-v8a.apk")
+          PREVIOUS_FINGERPRINT=$(fingerprint "$PREVIOUS_APK")
+          if [ -z "$CURRENT_FINGERPRINT" ] || [ "$CURRENT_FINGERPRINT" != "$PREVIOUS_FINGERPRINT" ]; then
+            echo "::error::Signing certificate differs from $PREVIOUS_TAG; refusing an upgrade with a different key"
+            exit 1
+          fi
+          echo "Signing certificate matches $PREVIOUS_TAG."
+
       - name: Upload build artifacts
         uses: actions/upload-artifact@v4
         with:
@@ -173,6 +219,7 @@ jobs:
           if-no-files-found: error
 
       - name: Publish GitHub Release
+        if: startsWith(github.ref, 'refs/tags/')
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
         run: |
@@ -188,14 +235,13 @@ jobs:
 
           APKs and SHA256SUMS.txt are attached to this release."
           if gh release view "$TAG" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
-            gh release upload "$TAG" app/build/outputs/apk/release/*.apk app/build/outputs/apk/release/SHA256SUMS.txt --clobber --repo "$GITHUB_REPOSITORY"
-            gh release edit "$TAG" --repo "$GITHUB_REPOSITORY" --notes "$NOTES"
-          else
-            gh release create "$TAG" app/build/outputs/apk/release/*.apk app/build/outputs/apk/release/SHA256SUMS.txt \
-              --repo "$GITHUB_REPOSITORY" \
-              --title "Darli Client $VERSION" \
-              --notes "$NOTES"
+            echo "::error::Refusing to overwrite existing release $TAG"
+            exit 1
           fi
+          gh release create "$TAG" app/build/outputs/apk/release/*.apk app/build/outputs/apk/release/SHA256SUMS.txt \
+            --repo "$GITHUB_REPOSITORY" \
+            --title "Darli Client $VERSION" \
+            --notes "$NOTES"
           echo "Release $TAG published"
           gh release view "$TAG" --repo "$GITHUB_REPOSITORY" --json tagName,url \
             --jq '"\(.tagName)  \(.url)"'

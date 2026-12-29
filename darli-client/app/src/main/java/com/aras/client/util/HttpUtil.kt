@@ -112,7 +112,7 @@ object HttpUtil {
      */
     fun getUrlContent(request: UrlContentRequest): String? {
         val url = request.url?.toHttpUrlOrNull() ?: return null
-        val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true)
+        val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true, proxyType = request.proxyType)
         val requestBuilder = Request.Builder()
             .url(url)
             .get()
@@ -145,7 +145,8 @@ object HttpUtil {
             request.httpPort,
             request.proxyUsername,
             request.proxyPassword,
-            followRedirects = false
+            followRedirects = false,
+            proxyType = request.proxyType,
         )
         val httpRequest = Request.Builder()
             .url(url)
@@ -200,7 +201,7 @@ object HttpUtil {
 
         while (redirects++ < maxRedirects) {
             if (currentUrl == null) continue
-            val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = false)
+            val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = false, proxyType = request.proxyType)
             val finalUserAgent = if (request.userAgent.isNullOrBlank()) {
                 "Darli Client/${BuildConfig.VERSION_NAME}"
             } else {
@@ -266,7 +267,7 @@ object HttpUtil {
 
         while (redirects++ < maxRedirects) {
             if (currentUrl == null) continue
-            val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = false)
+            val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = false, proxyType = request.proxyType)
             val finalUserAgent = if (request.userAgent.isNullOrBlank()) {
                 "Darli Client/${BuildConfig.VERSION_NAME}"
             } else {
@@ -340,7 +341,8 @@ object HttpUtil {
         httpPort: Int,
         proxyUsername: String?,
         proxyPassword: String?,
-        followRedirects: Boolean
+        followRedirects: Boolean,
+        proxyType: Proxy.Type = Proxy.Type.HTTP,
     ): OkHttpClient {
         val builder = OkHttpClient.Builder()
             .connectTimeout(timeout.toLong(), TimeUnit.MILLISECONDS)
@@ -349,7 +351,7 @@ object HttpUtil {
             .followSslRedirects(followRedirects)
 
         if (httpPort != 0) {
-            builder.proxy(Proxy(Proxy.Type.HTTP, InetSocketAddress(LOOPBACK, httpPort)))
+            builder.proxy(Proxy(proxyType, InetSocketAddress(LOOPBACK, httpPort)))
             if (!proxyUsername.isNullOrBlank() && !proxyPassword.isNullOrBlank()) {
                 builder.proxyAuthenticator { _, response ->
                     if (response.request.header("Proxy-Authorization") != null) {
@@ -390,7 +392,7 @@ object HttpUtil {
         targetFile: File
     ): Boolean {
         val url = request.url ?: return false
-        val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true)
+        val client = buildOkHttpClient(request.timeout, request.httpPort, request.proxyUsername, request.proxyPassword, followRedirects = true, proxyType = request.proxyType)
         val requestBuilder = Request.Builder()
             .url(url)
             .get()

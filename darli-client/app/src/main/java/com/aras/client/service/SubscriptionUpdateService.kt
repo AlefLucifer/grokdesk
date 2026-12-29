@@ -234,7 +234,12 @@ class SubscriptionUpdateService : Service() {
                 if (event.guid in expectedMembers &&
                     MmkvManager.decodeServerConfig(event.guid) != null
                 ) {
-                    MmkvManager.encodeServerTestDelayMillis(event.guid, event.delayMillis)
+                    MmkvManager.encodeServerTestResult(
+                        guid = event.guid,
+                        delayMillis = event.delayMillis,
+                        country = event.country,
+                        ipAddress = event.ipAddress,
+                    )
                 }
             }
 

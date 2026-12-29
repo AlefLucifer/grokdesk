@@ -204,7 +204,7 @@ fun MainMenuSheet(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Image(
-                    painter = painterResource(R.drawable.ic_aras_logo),
+                    painter = painterResource(R.drawable.ic_darli_logo),
                     contentDescription = null,
                     modifier = Modifier.size(44.dp)
                 )
@@ -216,7 +216,7 @@ fun MainMenuSheet(
                         color = MaterialTheme.colorScheme.onSurface
                     )
                     Text(
-                        text = stringResource(R.string.title_server),
+                        text = stringResource(R.string.darli_tagline),
                         style = MaterialTheme.typography.bodySmall,
                         color = MaterialTheme.colorScheme.onSurfaceVariant,
                         maxLines = 1,

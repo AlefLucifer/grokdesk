@@ -291,7 +291,10 @@ object SettingsManager {
      * @return The HTTP port.
      */
     fun getHttpPort(): Int {
-        return getSocksPort() + if (Utils.isXray()) 0 else 1
+        // CoreConfigManager always creates a distinct HTTP inbound next to SOCKS.
+        // Do not infer this from applicationId: the rebrand deliberately keeps the
+        // Java namespace while changing only the application id.
+        return getSocksPort() + 1
     }
 
     private fun IsDynamicSocksPort(): Boolean {

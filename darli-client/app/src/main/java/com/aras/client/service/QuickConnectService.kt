@@ -247,8 +247,12 @@ class QuickConnectService : Service() {
                         R.string.quick_connect_progress_pinging,
                         event.text,
                     )
-                    is RealPingEvent.Result ->
-                        MmkvManager.encodeServerTestDelayMillis(event.guid, event.delayMillis)
+                    is RealPingEvent.Result -> MmkvManager.encodeServerTestResult(
+                        guid = event.guid,
+                        delayMillis = event.delayMillis,
+                        country = event.country,
+                        ipAddress = event.ipAddress,
+                    )
                     is RealPingEvent.Finish -> completed.complete(Unit)
                 }
             },

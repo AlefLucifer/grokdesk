@@ -12,7 +12,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -58,7 +57,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.input.pointer.pointerInput
-import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.res.stringResource
 import androidx.compose.ui.text.TextStyle
@@ -137,32 +135,19 @@ fun ThemePicker(
                 val previewResolved = rememberResolvedTheme(
                     state.copy(mode = mode, appearance = appearance)
                 )
-                if (mode == AppThemeMode.NORMAL && appearance != ThemeAppearance.CUSTOM) {
-                    Box(
-                        modifier = Modifier
-                            .height(260.dp)
-                            .width(260.dp * PHONE_SHAPE)
-                            .clip(RoundedCornerShape(22.dp))
-                            .border(1.6.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
-                            .padding(3.dp)
-                    ) {
-                        Image(
-                            painter = painterResource(themeHeroRes(appearance, two)),
-                            contentDescription = appearanceLabel(appearance),
-                            contentScale = ContentScale.Crop,
-                            modifier = Modifier
-                                .fillMaxSize()
-                                .clip(RoundedCornerShape(19.dp))
-                        )
-                    }
-                } else {
+                Box(
+                    modifier = Modifier
+                        .height(260.dp)
+                        .width(260.dp * PHONE_SHAPE)
+                        .clip(RoundedCornerShape(22.dp))
+                        .border(1.6.dp, palette.accent.copy(alpha = 0.5f), RoundedCornerShape(22.dp))
+                        .padding(3.dp)
+                ) {
                     ThemeLivePreview(
                         resolved = previewResolved,
                         twoColumn = two,
                         compact = false,
-                        modifier = Modifier
-                            .height(260.dp)
-                            .width(260.dp * PHONE_SHAPE)
+                        modifier = Modifier.fillMaxSize()
                     )
                 }
             }
@@ -437,30 +422,19 @@ private fun ThemeTile(
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         Box(contentAlignment = Alignment.TopEnd) {
-            if (mode == AppThemeMode.NORMAL && appearance != ThemeAppearance.CUSTOM) {
-                Image(
-                    painter = painterResource(themeThumbRes(appearance, twoColumn)),
-                    contentDescription = null,
-                    contentScale = ContentScale.Crop,
-                    modifier = Modifier
-                        .height(108.dp)
-                        .width(108.dp * PHONE_SHAPE)
-                        .clip(RoundedCornerShape(12.dp))
-                        .then(
-                            if (liquid) Modifier
-                            else Modifier.border(0.7.dp, palette.hairline, RoundedCornerShape(12.dp))
-                        )
-                )
-            } else {
-                ThemeLivePreview(
-                    resolved = tileResolved,
-                    twoColumn = twoColumn,
-                    compact = true,
-                    modifier = Modifier
-                        .height(108.dp)
-                        .width(108.dp * PHONE_SHAPE)
-                )
-            }
+            ThemeLivePreview(
+                resolved = tileResolved,
+                twoColumn = twoColumn,
+                compact = true,
+                modifier = Modifier
+                    .height(108.dp)
+                    .width(108.dp * PHONE_SHAPE)
+                    .clip(RoundedCornerShape(12.dp))
+                    .then(
+                        if (liquid) Modifier
+                        else Modifier.border(0.7.dp, palette.hairline, RoundedCornerShape(12.dp))
+                    )
+            )
             Box(
                 modifier = Modifier
                     .graphicsLayer {
@@ -990,21 +964,4 @@ private fun parseHexColor(input: String): Color? {
     if (!expanded.all { it in '0'..'9' || it in 'a'..'f' || it in 'A'..'F' }) return null
     val rgb = expanded.toLongOrNull(16) ?: return null
     return Color(0xFF000000 or rgb)
-}
-
-/** Hero capture for a fixed Normal theme, in the layout the app currently uses. */
-private fun themeHeroRes(appearance: ThemeAppearance, twoColumn: Boolean): Int = when (appearance) {
-    ThemeAppearance.DARK_DYNAMIC -> if (twoColumn) R.drawable.theme_prev_dark_dynamic_2 else R.drawable.theme_prev_dark_dynamic_1
-    ThemeAppearance.DARK -> if (twoColumn) R.drawable.theme_prev_dark_normal_2 else R.drawable.theme_prev_dark_normal_1
-    ThemeAppearance.LIGHT_DYNAMIC -> if (twoColumn) R.drawable.theme_prev_light_dynamic_2 else R.drawable.theme_prev_light_dynamic_1
-    ThemeAppearance.LIGHT -> if (twoColumn) R.drawable.theme_prev_light_normal_2 else R.drawable.theme_prev_light_normal_1
-    ThemeAppearance.CUSTOM -> R.drawable.theme_prev_dark_normal_1
-}
-
-private fun themeThumbRes(appearance: ThemeAppearance, twoColumn: Boolean): Int = when (appearance) {
-    ThemeAppearance.DARK_DYNAMIC -> if (twoColumn) R.drawable.theme_thumb_dark_dynamic_2 else R.drawable.theme_thumb_dark_dynamic_1
-    ThemeAppearance.DARK -> if (twoColumn) R.drawable.theme_thumb_dark_normal_2 else R.drawable.theme_thumb_dark_normal_1
-    ThemeAppearance.LIGHT_DYNAMIC -> if (twoColumn) R.drawable.theme_thumb_light_dynamic_2 else R.drawable.theme_thumb_light_dynamic_1
-    ThemeAppearance.LIGHT -> if (twoColumn) R.drawable.theme_thumb_light_normal_2 else R.drawable.theme_thumb_light_normal_1
-    ThemeAppearance.CUSTOM -> R.drawable.theme_thumb_dark_normal_1
 }

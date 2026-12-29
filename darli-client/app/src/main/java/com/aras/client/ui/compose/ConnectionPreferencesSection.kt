@@ -21,6 +21,7 @@ import com.aras.client.handler.MmkvManager.rememberMmkvBool
 @Composable
 fun ConnectionPreferencesSection(modifier: Modifier = Modifier) {
     var autoConnectFastest by rememberMmkvBool(AppConfig.PREF_AUTO_CONNECT_FASTEST, false)
+    var autoFailover by rememberMmkvBool(AppConfig.PREF_AUTO_FAILOVER, false)
     var autoSortAfterTest by rememberMmkvBool(AppConfig.PREF_AUTO_SORT_AFTER_TEST, true)
     var autoScrollToTop by rememberMmkvBool(AppConfig.PREF_AUTO_SCROLL_TO_TOP, true)
     var showDelayChips by rememberMmkvBool(AppConfig.PREF_SHOW_DELAY_CHIPS, true)
@@ -34,6 +35,12 @@ fun ConnectionPreferencesSection(modifier: Modifier = Modifier) {
             summary = stringResource(R.string.summary_auto_connect_fastest),
             checked = autoConnectFastest,
             onCheckedChange = { autoConnectFastest = it }
+        )
+        SettingsSwitchItem(
+            title = stringResource(R.string.setup_auto_failover),
+            summary = stringResource(R.string.summary_auto_failover),
+            checked = autoFailover,
+            onCheckedChange = { autoFailover = it }
         )
         SettingsSwitchItem(
             title = stringResource(R.string.setup_auto_sort),

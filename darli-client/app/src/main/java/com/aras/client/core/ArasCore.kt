@@ -22,6 +22,13 @@ object ArasCore {
         ipApiUrl: String?
     ): libv2ray.OutboundDelayResult =
         libv2ray.Libv2ray.measureOutboundDelayWithInfo(config, testUrl, ipApiUrl)
+
+    /** Open the native mixed inbound used for an isolated egress probe. */
+    fun openExit(config: String?): Long = libv2ray.Libv2ray.openExit(config)
+
+    /** Close only the isolated exit probe; the running session is untouched. */
+    fun closeExit() = libv2ray.Libv2ray.closeExit()
+
     fun newCoreController(handler: CoreCallbackHandler?) =
         libv2ray.Libv2ray.newCoreController(handler)
     fun fetchQuicCertSha256(request: String) =

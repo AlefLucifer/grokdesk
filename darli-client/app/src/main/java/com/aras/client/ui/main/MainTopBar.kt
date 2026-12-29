@@ -1,5 +1,6 @@
 package com.aras.client.ui.main
 
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -232,22 +233,23 @@ fun MainTopBar(
 
 @Composable
 private fun Wordmark(accent: Color, ink: Color) {
-    // The brand reads the same in every language, so this Row stays LTR.
+    // Keep the wordmark in one resource so no screen can drift back to the old
+    // Aras name. The Darli mark is deliberately different from the upstream logo.
     CompositionLocalProvider(LocalLayoutDirection provides LayoutDirection.Ltr) {
         Row(verticalAlignment = Alignment.CenterVertically) {
-            Text(
-                "Aras",
-                fontSize = 19.sp,
-                fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.4).sp,
-                color = ink
+            Image(
+                painter = painterResource(R.drawable.ic_darli_logo),
+                contentDescription = stringResource(R.string.app_name),
+                modifier = Modifier.size(27.dp)
             )
+            Spacer(Modifier.width(6.dp))
             Text(
-                "Client",
-                fontSize = 19.sp,
+                text = stringResource(R.string.app_name),
+                fontSize = 18.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.4).sp,
-                color = accent
+                letterSpacing = (-0.35).sp,
+                color = accent,
+                maxLines = 1
             )
         }
     }

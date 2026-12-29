@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources xmlns:tools="http://schemas.android.com/tools">
     <string name="app_name" translatable="false">Darli Client</string>
+    <string name="darli_tagline">Smart VPN client</string>
     <string name="app_widget_name">Connect / Disconnect</string>
     <string name="app_tile_name">Darli: Connect / Disconnect</string>
     <string name="app_tile_first_use">Add a profile in the app before using this feature.</string>
@@ -1067,6 +1068,9 @@
     <string name="title_test_single">Test this server</string>
     <string name="setup_auto_sort">Auto-sort servers by ping after testing</string>
     <string name="setup_auto_connect">Auto-connect to the fastest server on launch</string>
+    <string name="setup_auto_failover">Automatic failover</string>
+    <string name="summary_auto_failover">After repeated failed health checks, connect to the fastest freshly tested server in this subscription. Never switches after you stop the VPN yourself.</string>
+    <string name="auto_failover_none">No healthy alternative server was found</string>
     <string name="setup_show_delay">Show ping (delay) on server cards</string>
     <string name="summary_auto_connect_fastest">When the app opens, test all servers and connect to the fastest one</string>
     <string name="summary_pref_show_delay_chips">Show the ping result chip on each server card</string>

@@ -110,6 +110,8 @@ object AppConfig {
     const val PREF_SHOW_DELAY_CHIPS = "pref_show_delay_chips"
     const val PREF_SHOW_SMART_CONNECT = "pref_show_smart_connect"
     const val PREF_AUTO_CONNECT_FASTEST = "pref_auto_connect_fastest"
+    /** Automatically replace an unhealthy session with the fastest freshly tested peer. */
+    const val PREF_AUTO_FAILOVER = "pref_auto_failover"
     const val PREF_QUICK_SETTINGS_TILES_INFO_SHOWN = "pref_quick_settings_tiles_info_shown"
     const val PREF_QUICK_CONNECT_RUNNING = "pref_quick_connect_running"
 
@@ -264,6 +266,9 @@ object AppConfig {
     const val MSG_STATE_PROBE = 13
     const val MSG_MEASURE_DELAY = 6
     const val MSG_MEASURE_DELAY_RESULT = 61
+    /** Live-session health probe; deliberately separate from manual delay/UI state. */
+    const val MSG_MEASURE_HEALTH = 16
+    const val MSG_MEASURE_HEALTH_RESULT = 63
     const val MSG_MEASURE_CONFIG_START = 7
     const val MSG_MEASURE_CONFIG_CANCEL = 71
     const val MSG_MEASURE_CONFIG_SUCCESS = 72

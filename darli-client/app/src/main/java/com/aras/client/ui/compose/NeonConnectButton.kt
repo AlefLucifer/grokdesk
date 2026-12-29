@@ -53,12 +53,12 @@ fun NeonConnectButton(
     val active = isRunning || isConnecting
     val liquid = palette.isLiquid
     val activeColor = if (isRunning) lit else pending
-    val idleFill = if (liquid) Color(0xFF363A4D) else MaterialTheme.colorScheme.surfaceVariant
+    val idleFill = if (liquid) Color(0xFF292942) else MaterialTheme.colorScheme.surfaceVariant
     val idleEdge = if (liquid) Color(0x38FFFFFF) else MaterialTheme.colorScheme.outlineVariant
     val activeFill = when {
         isRunning -> Color(0xFF0C2117)
-        palette.isDark -> Color(0xFF2A2210)
-        else -> Color(0xFFFFF4DC)
+        palette.isDark -> Color(0xFF211F3D)
+        else -> Color(0xFFEEEFFF)
     }
 
     // The entry spring: a small overshoot on the way to an active state.

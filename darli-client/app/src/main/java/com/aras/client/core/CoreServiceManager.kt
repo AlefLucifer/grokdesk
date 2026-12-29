@@ -56,6 +56,11 @@ object CoreServiceManager {
     @Volatile
     private var isReloading = false
 
+    /** Set for an intentional stop; the asynchronous native shutdown callback must not
+     * be mistaken for a crash and must not request an automatic reconnect. */
+    @Volatile
+    private var expectedStop = false
+
     /**
      * A stop landed while the tunnel was still coming up. The start then aborts with an
      * error of its own, but that end was requested — reporting it as a failure would
@@ -291,6 +296,7 @@ object CoreServiceManager {
         if (dialerAddr.isNotNullEmpty()) {
             CoreNativeManager.reconcileBrowserDialer(dialerAddr)
         }
+        expectedStop = false
         coreController.startLoop(result.content, tunFd)
 
         if (!isRunning()) {
@@ -334,6 +340,7 @@ object CoreServiceManager {
      * @return True if the core was stopped successfully, false otherwise.
      */
     fun stopCoreLoop(): Boolean {
+        expectedStop = true
         // The session ends here, before anything below can return early or fail:
         // the tiles read this flag and must never keep showing a session that the
         // client has already ended.
@@ -469,6 +476,23 @@ object CoreServiceManager {
     }
 
     /**
+     * Probe only the live session for automatic failover. This intentionally does
+     * not persist a result or fetch GeoIP: a background health check must not
+     * erase a card's last good measurement or race a manual test.
+     */
+    private fun measureLiveHealth() {
+        val service = getService() ?: return
+        CoroutineScope(Dispatchers.IO).launch {
+            val delay = if (isRunning()) measureLiveTunnelDelay(2_500L) else -1L
+            MessageHelper.sendMsg2UI(
+                service,
+                AppConfig.MSG_MEASURE_HEALTH_RESULT,
+                ConnectionTestResult(delayMillis = delay),
+            )
+        }
+    }
+
+    /**
      * Measures the connection delay for the current Xray configuration.
      * Tests with primary URL first, then falls back to alternative URL if needed.
      * Also fetches remote IP information if the delay test was successful.
@@ -481,7 +505,6 @@ object CoreServiceManager {
         CoroutineScope(Dispatchers.IO).launch {
             val service = getService() ?: return@launch
             val testedGuid = MmkvManager.getSelectServer()
-            MmkvManager.clearServerTestCountry(testedGuid.orEmpty())
             val deadline = PingTimeout.Deadline()
             var time = -1L
             var errorStr = ""
@@ -497,23 +520,25 @@ object CoreServiceManager {
             )
             MessageHelper.sendMsg2UI(service, AppConfig.MSG_MEASURE_DELAY_RESULT, result)
 
-            // Only fetch IP info if the delay test was successful
-            if (time >= 0) {
-                SpeedtestManager.getRemoteIPInfo()?.let { ip ->
-                    MmkvManager.encodeServerTestCountry(
-                        guid = testedGuid.orEmpty(),
+            // Only fetch IP info if the delay test was successful. Persist the
+            // complete result even when enrichment fails: a missing IP must not
+            // erase a good delay, and a failed delay must not leave a stale flag.
+            val ip = if (time >= 0) SpeedtestManager.getRemoteIPInfo() else null
+            MmkvManager.encodeServerTestResult(
+                guid = testedGuid.orEmpty(),
+                delayMillis = time,
+                country = ip?.country,
+                ipAddress = ip?.ipAddress,
+            )
+            if (ip != null) {
+                MessageHelper.sendMsg2UI(
+                    service,
+                    AppConfig.MSG_MEASURE_DELAY_RESULT,
+                    result.copy(
                         country = ip.country,
                         ipAddress = ip.ipAddress,
-                    )
-                    MessageHelper.sendMsg2UI(
-                        service,
-                        AppConfig.MSG_MEASURE_DELAY_RESULT,
-                        result.copy(
-                            country = ip.country,
-                            ipAddress = ip.ipAddress,
-                        ),
-                    )
-                }
+                    ),
+                )
             }
         }
     }
@@ -551,7 +576,15 @@ object CoreServiceManager {
             // and refresh the tile here, or it stays lit over a core that is gone.
             if (!isReloading) {
                 markSession(false)
-                appContext?.let { QSTileService.requestStateRefresh(it) }
+                appContext?.let { context ->
+                    if (!expectedStop) {
+                        // No service path is running when the native core dies on its
+                        // own. Tell the UI so health failover can act; intentional
+                        // stops and reloads deliberately stay silent here.
+                        MessageHelper.sendMsg2UI(context, AppConfig.MSG_STATE_NOT_RUNNING, "")
+                    }
+                    QSTileService.requestStateRefresh(context)
+                }
             }
             return 0
         }
@@ -666,6 +699,9 @@ object CoreServiceManager {
 
                 AppConfig.MSG_MEASURE_DELAY -> {
                     measureXrayDelay()
+                }
+                AppConfig.MSG_MEASURE_HEALTH -> {
+                    measureLiveHealth()
                 }
             }
 

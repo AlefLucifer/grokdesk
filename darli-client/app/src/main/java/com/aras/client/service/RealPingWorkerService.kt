@@ -123,14 +123,12 @@ class RealPingWorkerService(
     fun cancel() {
         cancelled.set(true)
         job.cancel()
-        if (fastMode) {
-            // A measurement blocks its thread in the native core, where a cancelled
-            // coroutine does not reach it. Cancel the native batches on their own
-            // thread, never on the caller's (often the main thread).
-            val batches = activeBatchIds.toList()
-            thread(name = "RealPingCancel") {
-                batches.forEach { CoreNativeManager.cancelOutboundDelays(it) }
-            }
+        // A measurement blocks its thread in the native core, where a cancelled
+        // coroutine does not reach it. Both ping modes now use native batches, so
+        // cancel every active batch on a separate thread rather than the caller.
+        val batches = activeBatchIds.toList()
+        thread(name = "RealPingCancel") {
+            batches.forEach { CoreNativeManager.cancelOutboundDelays(it) }
         }
     }
 
@@ -188,7 +186,13 @@ class RealPingWorkerService(
             val live = if (remaining > 0L) CoreServiceManager.measureLiveTunnelDelay(remaining) else -1L
             if (live >= 0) {
                 rememberIkev2Delay(guid, config, live)
-                return PingResult(live)
+                // A live delay is already a successful result. Location enrichment
+                // gets its own short budget and can never turn that delay into -1.
+                val locationBudget = deadline.remainingMillis().coerceAtMost(2_500L)
+                val location = if (locationBudget > 0L) {
+                    SpeedtestManager.getRemoteIPInfo(timeoutMs = locationBudget.toInt())
+                } else null
+                return PingResult(live, location?.country, location?.ipAddress)
             }
             if (deadline.expired()) {
                 return retFailure
@@ -310,14 +314,20 @@ class RealPingWorkerService(
                 if (delay < 0 || cancelled.get() || !SettingsManager.isFastPingLocationEnabled()) {
                     return@run PingResult(delay)
                 }
-                // The native batch API only returns the delay. Reuse the standard
-                // ping's own measurement (same config, dial path and IP API) for
-                // the follow-up lookup, then keep the fast delay it already got.
-                val located = measureOnce(configResult.content, PingTimeout.Deadline())
+                // The native batch API returns only the delay. Resolve egress through
+                // the isolated exit probe instead of running a second, potentially
+                // unbounded delay+location call; a location failure cannot erase delay.
+                val locationBudget = deadline.remainingMillis().coerceAtMost(2_500L)
+                val location = if (!cancelled.get() && locationBudget > 0L) {
+                    SpeedtestManager.getRemoteIPInfo(
+                        config = configResult.content,
+                        timeoutMs = locationBudget.toInt(),
+                    )
+                } else null
                 if (cancelled.get()) PingResult(delay) else PingResult(
                     delayMillis = delay,
-                    country = located.country,
-                    ipAddress = located.ipAddress,
+                    country = location?.country,
+                    ipAddress = location?.ipAddress,
                 )
             } finally {
                 activeBatchIds.remove(batchId)
@@ -355,25 +365,37 @@ class RealPingWorkerService(
     ): PingResult {
         for (url in delayTestUrls()) {
             val remaining = deadline.remainingMillis()
-            if (remaining <= 0L) return PingResult(-1L)
-            val info = CoreNativeManager.measureOutboundDelayWithInfo(
-                content,
-                url,
-                ipApiUrl(),
-                remaining
-            ) ?: continue
-            if (info.getDelay() >= 0) {
-                return PingResult(info.getDelay(), info.getCountry(), info.getIP())
+            if (remaining <= 0L || cancelled.get()) return PingResult(-1L)
+            val batchId = "$batch:standard:${batchSequence.incrementAndGet()}"
+            activeBatchIds.add(batchId)
+            val measured = try {
+                CoreNativeManager.measureOutboundDelayInBatch(
+                    config = content,
+                    testUrl = url,
+                    batch = batchId,
+                    timeoutMs = remaining,
+                    onTimeout = { CoreNativeManager.cancelOutboundDelays(batchId) },
+                )
+            } finally {
+                activeBatchIds.remove(batchId)
+            }
+            if (measured >= 0) {
+                // Delay and egress are separate operations now. The native combined
+                // API discards delay errors and can spend 15 seconds on IP lookup;
+                // neither behavior is allowed to discard a successful measurement.
+                val locationBudget = deadline.remainingMillis().coerceAtMost(2_500L)
+                val location = if (!cancelled.get() && locationBudget > 0L) {
+                    SpeedtestManager.getRemoteIPInfo(
+                        config = content,
+                        timeoutMs = locationBudget.toInt(),
+                    )
+                } else null
+                return PingResult(measured, location?.country, location?.ipAddress)
             }
             if (deadline.expired()) return PingResult(-1L)
         }
         return PingResult(-1L)
     }
-
-    private fun ipApiUrl(): String =
-        MmkvManager.decodeSettingsString(AppConfig.PREF_IP_API_URL)
-            .takeIf { !it.isNullOrBlank() }
-            ?: AppConfig.IP_API_URL
 
     /**
      * The endpoints to probe, in order. The connected bottom-bar measure already falls

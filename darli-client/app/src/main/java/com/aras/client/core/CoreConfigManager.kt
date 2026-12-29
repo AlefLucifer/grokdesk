@@ -648,16 +648,18 @@ object CoreConfigManager {
             inbound1.sniffing?.destOverride?.add("fakedns")
         }
 
-        if (!Utils.isXray()) {
-            val inbound2 = JsonUtil.fromJson(JsonUtil.toJson(inbound1), XrayConfig.InboundBean::class.java)
-                ?: error("Failed to clone inbound template")
-            inbound2.tag = EConfigType.HTTP.name.lowercase()
-            inbound2.port = SettingsManager.getHttpPort()
-            inbound2.protocol = EConfigType.HTTP.name.lowercase()
-            inbound2.settings?.auth = null
-            inbound2.settings?.udp = null
-            xrayConfig.inbounds.add(inbound2)
-        }
+        // Always provide a real HTTP inbound beside SOCKS. OkHttp cannot use a
+        // SOCKS-only inbound as an HTTP proxy, and applicationId must not decide
+        // whether this transport exists after the Darli rebrand.
+        val inbound2 = JsonUtil.fromJson(JsonUtil.toJson(inbound1), XrayConfig.InboundBean::class.java)
+            ?: error("Failed to clone inbound template")
+        inbound2.tag = EConfigType.HTTP.name.lowercase()
+        inbound2.port = SettingsManager.getHttpPort()
+        inbound2.protocol = EConfigType.HTTP.name.lowercase()
+        inbound2.settings?.auth = null
+        inbound2.settings?.accounts = null
+        inbound2.settings?.udp = null
+        xrayConfig.inbounds.add(inbound2)
 
         if (!enableLocalProxy) {
             xrayConfig.inbounds.removeIf { it.protocol == "socks" || it.protocol == "http" }

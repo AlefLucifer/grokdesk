@@ -497,6 +497,7 @@ object MmkvManager {
      * @param guid The server GUID.
      * @param testResult The test delay in milliseconds.
      */
+    @Synchronized
     fun encodeServerTestDelayMillis(guid: String, testResult: Long) {
         if (guid.isBlank()) {
             return
@@ -506,11 +507,48 @@ object MmkvManager {
         serverAffStorage.encode(guid, JsonUtil.toJson(aff))
     }
 
+    /**
+     * Store one complete ping result without a read/modify/write race between the
+     * delay and egress updates. A failed lookup clears only stale location fields;
+     * the measured delay is retained whenever it is available.
+     */
+    @Synchronized
+    fun encodeServerTestResult(
+        guid: String,
+        delayMillis: Long,
+        country: String?,
+        ipAddress: String?,
+    ) {
+        if (guid.isBlank()) return
+        val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
+        aff.testDelayMillis = delayMillis
+        if (delayMillis < 0L) {
+            aff.countryCode = null
+            aff.ipAddress = null
+            aff.countryTestedAt = 0L
+        } else {
+            aff.countryCode = country?.trim()?.takeIf { it.isNotEmpty() }
+            aff.ipAddress = ipAddress?.trim()?.takeIf { it.isNotEmpty() }
+            aff.countryTestedAt = if (aff.countryCode != null || aff.ipAddress != null) {
+                System.currentTimeMillis()
+            } else 0L
+        }
+        serverAffStorage.encode(guid, JsonUtil.toJson(aff))
+    }
+
+    /**
+     * Merge a later egress-only enrichment. Null fields mean "not measured", not
+     * "erase the last good value"; in particular this never touches the delay.
+     */
+    @Synchronized
     fun encodeServerTestCountry(guid: String, country: String?, ipAddress: String?) {
         if (guid.isBlank()) return
         val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
-        aff.countryCode = country?.trim()?.takeIf { it.isNotEmpty() }
-        aff.ipAddress = ipAddress?.trim()?.takeIf { it.isNotEmpty() }
+        val newCountry = country?.trim()?.takeIf { it.isNotEmpty() }
+        val newIp = ipAddress?.trim()?.takeIf { it.isNotEmpty() }
+        if (newCountry == null && newIp == null) return
+        if (newCountry != null) aff.countryCode = newCountry
+        if (newIp != null) aff.ipAddress = newIp
         aff.countryTestedAt = System.currentTimeMillis()
         serverAffStorage.encode(guid, JsonUtil.toJson(aff))
     }

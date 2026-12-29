@@ -169,11 +169,11 @@ private fun nullGlass(material: GlassMaterial, palette: GlassPalette): NullGlass
             tone = 1f,
             smoothing = 1f,
             magnification = 1f,
-            tint = if (dark) Color(0xFF161A2A) else Color(0xFFFFFFFF),
+            tint = if (dark) Color(0xFF191927) else Color(0xFFFFFFFF),
             tintAmount = if (dark) 0.34f else 0.36f,
             appearanceDark = dark,
             elevation = 3.dp,
-            fallbackFill = if (dark) Color(0xF0181B2A) else Color(0xE8FFFFFF),
+            fallbackFill = if (dark) Color(0xF01B1B2E) else Color(0xE8FFFFFF),
         )
         GlassMaterial.Clear -> NullGlass(
             refraction = 10f,
@@ -187,11 +187,11 @@ private fun nullGlass(material: GlassMaterial, palette: GlassPalette): NullGlass
             tone = 0f,
             smoothing = 1f,
             magnification = 1f,
-            tint = if (dark) Color(0xFF1B2032) else Color(0xFFFFFFFF),
+            tint = if (dark) Color(0xFF202036) else Color(0xFFFFFFFF),
             tintAmount = if (dark) 0.26f else 0.28f,
             appearanceDark = dark,
             elevation = 1.dp,
-            fallbackFill = if (dark) Color(0xE6222638) else Color(0xCCFFFFFF),
+            fallbackFill = if (dark) Color(0xE6262640) else Color(0xCCFFFFFF),
         )
         GlassMaterial.Dark -> NullGlass(
             refraction = 14f,
@@ -205,11 +205,11 @@ private fun nullGlass(material: GlassMaterial, palette: GlassPalette): NullGlass
             tone = 1f,
             smoothing = 1f,
             magnification = 1f,
-            tint = Color(0xFF0E111D),
+            tint = Color(0xFF111120),
             tintAmount = if (dark) 0.58f else 0.14f,
             appearanceDark = dark,
             elevation = 10.dp,
-            fallbackFill = if (dark) Color(0xF5111320) else Color(0xF2FFFFFF),
+            fallbackFill = if (dark) Color(0xF5111120) else Color(0xF2FFFFFF),
         )
         GlassMaterial.Soft -> NullGlass(
             refraction = 14f,
@@ -223,11 +223,11 @@ private fun nullGlass(material: GlassMaterial, palette: GlassPalette): NullGlass
             tone = 1f,
             smoothing = 1f,
             magnification = 1f,
-            tint = if (dark) Color(0xFF171B2A) else Color(0xFFFFFFFF),
+            tint = if (dark) Color(0xFF1A1A2C) else Color(0xFFFFFFFF),
             tintAmount = if (dark) 0.28f else 0.3f,
             appearanceDark = dark,
             elevation = 2.dp,
-            fallbackFill = if (dark) Color(0xE0151826) else Color(0xE6FFFFFF),
+            fallbackFill = if (dark) Color(0xE01A1A2C) else Color(0xE6FFFFFF),
         )
         GlassMaterial.Lens -> NullGlass(
             refraction = 9f,
@@ -241,11 +241,11 @@ private fun nullGlass(material: GlassMaterial, palette: GlassPalette): NullGlass
             tone = 1f,
             smoothing = 1f,
             magnification = 1.08f,
-            tint = if (dark) Color(0xFF3A3F52) else Color(0xFFEAF2FC),
+            tint = if (dark) Color(0xFF3A3A55) else Color(0xFFEEEFFF),
             tintAmount = if (dark) 0.32f else 0.24f,
             appearanceDark = dark,
             elevation = 3.dp,
-            fallbackFill = if (dark) Color(0xF2363B4D) else Color(0xF0FFFFFF),
+            fallbackFill = if (dark) Color(0xF23A3A55) else Color(0xF0FFFFFF),
         )
     }
 }

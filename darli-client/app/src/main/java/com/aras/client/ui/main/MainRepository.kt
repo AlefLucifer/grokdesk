@@ -68,6 +68,9 @@ class MainRepository(
                 AppConfig.MSG_MEASURE_DELAY_RESULT -> safeIntent
                     .serializable<ConnectionTestResult>("content")
                     ?.let { MainServiceEvent.MeasureDelayResult(it) }
+                AppConfig.MSG_MEASURE_HEALTH_RESULT -> safeIntent
+                    .serializable<ConnectionTestResult>("content")
+                    ?.let { MainServiceEvent.HealthCheckResult(it.delayMillis) }
 
                 AppConfig.MSG_MEASURE_CONFIG_SUCCESS -> MainServiceEvent.MeasureConfigSuccess(
                     safeIntent.getStringExtra("content").orEmpty()

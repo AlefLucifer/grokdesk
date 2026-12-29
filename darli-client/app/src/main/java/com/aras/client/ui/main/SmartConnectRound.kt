@@ -2,7 +2,12 @@ package com.aras.client.ui.main
 
 /** Local round identity only: the test service broadcasts do not carry request IDs. */
 internal class SmartConnectRoundTracker {
-    class Round(val groupId: String, val candidates: List<String>, val smartConnect: Boolean) {
+    class Round(
+        val groupId: String,
+        val candidates: List<String>,
+        val smartConnect: Boolean,
+        val failover: Boolean = false,
+    ) {
         internal var dispatched = false
         internal var finishing = false
     }
@@ -10,9 +15,14 @@ internal class SmartConnectRoundTracker {
     var current: Round? = null
         private set
 
-    fun begin(groupId: String, candidates: List<String>, smartConnect: Boolean): Round? {
+    fun begin(
+        groupId: String,
+        candidates: List<String>,
+        smartConnect: Boolean,
+        failover: Boolean = false,
+    ): Round? {
         current = candidates.takeIf { it.isNotEmpty() }?.let {
-            Round(groupId, it.distinct(), smartConnect)
+            Round(groupId, it.distinct(), smartConnect, failover)
         }
         return current
     }

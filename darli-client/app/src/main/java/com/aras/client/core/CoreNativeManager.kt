@@ -170,6 +170,21 @@ object CoreNativeManager {
     }
 
     /**
+     * Open an isolated mixed inbound for an egress-only probe. The caller must
+     * call [closeExit] after the HTTP request, including on failure.
+     */
+    fun openExit(config: String): Long = ArasCore.openExit(config)
+
+    /** Close the isolated egress probe without stopping the active core. */
+    fun closeExit() {
+        try {
+            ArasCore.closeExit()
+        } catch (e: Exception) {
+            LogUtil.w(AppConfig.TAG, "Failed to close egress probe", e)
+        }
+    }
+
+    /**
      * Create a new core controller instance.
      *
      * @param handler The callback handler for core events
