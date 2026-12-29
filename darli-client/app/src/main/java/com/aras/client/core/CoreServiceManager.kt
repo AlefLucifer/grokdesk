@@ -43,6 +43,8 @@ import com.aras.client.core.CoreController
 import com.aras.client.core.ProcessFinder
 import java.lang.ref.SoftReference
 import java.net.InetSocketAddress
+import java.util.concurrent.TimeUnit
+import java.util.concurrent.locks.ReentrantLock
 
 object CoreServiceManager {
 
@@ -97,6 +99,9 @@ object CoreServiceManager {
     private var appContext: Context? = null
 
     private var receiverRegistered = false
+
+    /** The native live core instance is shared by health and manual delay probes. */
+    private val liveMeasurementLock = ReentrantLock()
 
     /**
      * Listens for service messages from the moment the service exists, not only once the
@@ -154,18 +159,34 @@ object CoreServiceManager {
      */
     private fun measureCoreDelay(url: String, timeoutMs: Long): Long {
         if (timeoutMs <= 0L) return -1L
-        val outcome = PingTimeout.call(timeoutMs) {
-            try {
-                coreController.measureDelay(url)
-            } catch (e: Exception) {
-                LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
-                -1L
+        val deadline = PingTimeout.Deadline(timeoutMs)
+        val acquired = try {
+            liveMeasurementLock.tryLock(deadline.remainingMillis(), TimeUnit.MILLISECONDS)
+        } catch (_: InterruptedException) {
+            Thread.currentThread().interrupt()
+            false
+        }
+        // A caller waiting behind a stuck native probe gets the same deadline, not a
+        // second full timeout after lock acquisition.
+        if (!acquired) return -1L
+        try {
+            val remaining = deadline.remainingMillis()
+            if (remaining <= 0L) return -1L
+            val outcome = PingTimeout.call(remaining) {
+                try {
+                    coreController.measureDelay(url)
+                } catch (e: Exception) {
+                    LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure delay", e)
+                    -1L
+                }
             }
+            if (outcome.error != null) {
+                LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure live delay", outcome.error)
+            }
+            return if (outcome.timedOut) -1L else outcome.value ?: -1L
+        } finally {
+            liveMeasurementLock.unlock()
         }
-        if (outcome.error != null) {
-            LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to measure live delay", outcome.error)
-        }
-        return if (outcome.timedOut) -1L else outcome.value ?: -1L
     }
 
     /**
@@ -200,13 +221,17 @@ object CoreServiceManager {
             return false
         }
 
+        // A previous intentional stop must not suppress the next start's failure or
+        // an unexpected native shutdown callback.
+        expectedStop = false
+        stopDuringStart = false
+
         val service = getService()
         if (service == null) {
             LogUtil.e(AppConfig.TAG, "StartCore-Manager: Service is null")
             return false
         }
 
-        stopDuringStart = false
         try {
             doStartCoreLoop(service, vpnInterface)
             return true
@@ -346,9 +371,13 @@ object CoreServiceManager {
         // client has already ended.
         markSession(false)
 
-        val service = getService() ?: return false
+        // A destroyed service can leave only a weak reference behind. That must not
+        // skip native shutdown or child-process cleanup.
+        val service = getService()
+        val context = service?.applicationContext ?: appContext
 
-        networkMonitor?.unregister()
+        runCatching { networkMonitor?.unregister() }
+            .onFailure { LogUtil.w(AppConfig.TAG, "Failed to unregister network monitor", it) }
         networkMonitor = null
         currentVpnInterface = null
 
@@ -365,28 +394,35 @@ object CoreServiceManager {
             CoroutineScope(Dispatchers.IO).launch {
                 try {
                     coreController.stopLoop()
-                } catch (e: Exception) {
+                } catch (e: Throwable) {
                     LogUtil.e(AppConfig.TAG, "StartCore-Manager: Failed to stop Xray loop", e)
                 } finally {
                     // The tile must be told once the core has actually stopped: refreshing
                     // right after this call raced the async stop and left it lit.
-                    QSTileService.requestStateRefresh(service.applicationContext)
+                    context?.let(QSTileService::requestStateRefresh)
                 }
             }
         }
 
         // Close existing browser dialer
         CoreNativeManager.reconcileBrowserDialer("")
-        if (browserDialer != null) {
-            browserDialer!!.stop()
-            browserDialer = null
+        browserDialer?.let {
+            runCatching { it.stop() }
+                .onFailure { error -> LogUtil.w(AppConfig.TAG, "Failed to stop browser dialer", error) }
         }
+        browserDialer = null
 
         ConnectionStatsManager.onSessionStopped()
-        notifyTileState(service, AppConfig.MSG_STATE_STOP_SUCCESS)
-        NotificationManager.cancelNotification()
-
-        unregisterMessageReceiver(service)
+        if (service != null) {
+            notifyTileState(service, AppConfig.MSG_STATE_STOP_SUCCESS)
+            NotificationManager.cancelNotification()
+            unregisterMessageReceiver(service)
+        } else {
+            context?.let {
+                MessageHelper.sendMsg2UI(it, AppConfig.MSG_STATE_STOP_SUCCESS, "")
+                QSTileService.requestStateRefresh(it)
+            }
+        }
 
         return true
     }
@@ -480,14 +516,21 @@ object CoreServiceManager {
      * not persist a result or fetch GeoIP: a background health check must not
      * erase a card's last good measurement or race a manual test.
      */
-    private fun measureLiveHealth() {
-        val service = getService() ?: return
+    private fun measureLiveHealth(requestId: String?) {
+        val context = getService() ?: appContext ?: return
+        // Capture the profile at request time. If the user changes selection while
+        // JNI is blocked, the response still belongs to the original request.
+        val serverGuid = MmkvManager.getSelectServer().orEmpty()
         CoroutineScope(Dispatchers.IO).launch {
             val delay = if (isRunning()) measureLiveTunnelDelay(2_500L) else -1L
             MessageHelper.sendMsg2UI(
-                service,
+                context,
                 AppConfig.MSG_MEASURE_HEALTH_RESULT,
-                ConnectionTestResult(delayMillis = delay),
+                ConnectionTestResult(
+                    delayMillis = delay,
+                    requestId = requestId,
+                    serverGuid = serverGuid,
+                ),
             )
         }
     }
@@ -675,6 +718,7 @@ object CoreServiceManager {
 
                 AppConfig.MSG_STATE_STOP -> {
                     LogUtil.i(AppConfig.TAG, "StartCore-Manager: Stop service")
+                    if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
                     stopDuringStart = true
                     serviceControl.stopService()
                 }
@@ -701,7 +745,9 @@ object CoreServiceManager {
                     measureXrayDelay()
                 }
                 AppConfig.MSG_MEASURE_HEALTH -> {
-                    measureLiveHealth()
+                    measureLiveHealth(
+                        intent.getStringExtra("content")?.takeIf { it.isNotBlank() }
+                    )
                 }
             }
 

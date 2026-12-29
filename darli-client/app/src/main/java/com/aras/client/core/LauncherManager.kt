@@ -57,8 +57,23 @@ object LauncherManager {
     }
 
     fun stopService(context: Context) {
-        //context.toast(R.string.toast_services_stop)
-        MessageHelper.sendMsg2Service(context, AppConfig.MSG_STATE_STOP, "")
+        // Use an ordered broadcast so a receiver that is still starting can acknowledge
+        // the request. A fire-and-forget broadcast is lost when no daemon is ready.
+        MessageHelper.sendMsg2ServiceForResult(context, AppConfig.MSG_STATE_STOP, "") { handled ->
+            if (handled) return@sendMsg2ServiceForResult
+            // No receiver answered (process dead, receiver not registered yet, or an
+            // older daemon). Direct service stops are the final teardown fallback.
+            val appContext = context.applicationContext
+            listOf(
+                Intent(appContext, CoreVpnService::class.java),
+                Intent(appContext, CoreRootService::class.java),
+                Intent(appContext, CoreProxyOnlyService::class.java),
+                Intent(appContext, IkeV2Service::class.java),
+            ).forEach { intent ->
+                runCatching { appContext.stopService(intent) }
+                    .onFailure { LogUtil.w(AppConfig.TAG, "LauncherManager: direct stop failed", it) }
+            }
+        }
     }
 
     /** Restarts the active daemon without starting a stopped service. */

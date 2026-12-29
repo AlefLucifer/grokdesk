@@ -155,8 +155,11 @@ class RealPingWorkerService(
      */
     private val ikev2LastDelays = java.util.concurrent.ConcurrentHashMap<String, Long>()
 
-    private fun rememberIkev2Delay(guid: String, config: ProfileItem, delayMillis: Long) {
-        if (config.configType == EConfigType.IKEV2 && delayMillis > 0) {
+    private fun rememberSuccessfulDelay(guid: String, delayMillis: Long) {
+        // Keep the last positive measurement for every protocol. In particular,
+        // clearing the current round must not discard the only known-good delay
+        // needed by a profile that cannot be probed again (IKEv2).
+        if (delayMillis > 0) {
             ikev2LastDelays[guid] = delayMillis
             MmkvManager.encodeServerLastMeasuredDelay(guid, delayMillis)
         }
@@ -185,7 +188,7 @@ class RealPingWorkerService(
             val remaining = deadline.remainingMillis()
             val live = if (remaining > 0L) CoreServiceManager.measureLiveTunnelDelay(remaining) else -1L
             if (live >= 0) {
-                rememberIkev2Delay(guid, config, live)
+                rememberSuccessfulDelay(guid, live)
                 // A live delay is already a successful result. Location enrichment
                 // gets its own short budget and can never turn that delay into -1.
                 val locationBudget = deadline.remainingMillis().coerceAtMost(2_500L)
@@ -227,20 +230,20 @@ class RealPingWorkerService(
             try {
                 val first = measureOnce(configResult.content, deadline)
                 if (first.delayMillis >= 0 || !helperChain) {
-                    rememberIkev2Delay(guid, config, first.delayMillis)
+                    rememberSuccessfulDelay(guid, first.delayMillis)
                     return@run first
                 }
                 // A helper that has just come up can lose the first probe while its
                 // listener settles; a second try is what turns a cold -1 into a delay.
                 val remaining = deadline.remainingMillis()
                 if (remaining <= 400L) {
-                    rememberIkev2Delay(guid, config, first.delayMillis)
+                    rememberSuccessfulDelay(guid, first.delayMillis)
                     return@run first
                 }
                 delay(400L)
                 val second = measureOnce(configResult.content, deadline)
                 val picked = if (second.delayMillis >= 0) second else first
-                rememberIkev2Delay(guid, config, picked.delayMillis)
+                rememberSuccessfulDelay(guid, picked.delayMillis)
                 picked
             } finally {
                 HelperProcessSupport.release(helpers)
@@ -310,7 +313,7 @@ class RealPingWorkerService(
                     timeoutMs = remaining,
                     onTimeout = { CoreNativeManager.cancelOutboundDelays(batchId) }
                 )
-                rememberIkev2Delay(guid, config, delay)
+                rememberSuccessfulDelay(guid, delay)
                 if (delay < 0 || cancelled.get() || !SettingsManager.isFastPingLocationEnabled()) {
                     return@run PingResult(delay)
                 }
@@ -355,7 +358,7 @@ class RealPingWorkerService(
                 ikev2LastDelays[guid]
                     ?: MmkvManager.decodeServerLastMeasuredDelay(guid)
             )
-        rememberIkev2Delay(guid, config, result.delayMillis)
+        rememberSuccessfulDelay(guid, result.delayMillis)
         return result
     }
 

@@ -30,6 +30,27 @@ class HealthFailoverTest {
         )
     }
 
+    @Test fun staleHealthResponsesCannotCompleteANewerRequest() {
+        assertTrue(isCurrentHealthResult("request-2", "server-a", "request-2", "server-a"))
+        assertFalse(isCurrentHealthResult("request-2", "server-a", "request-1", "server-a"))
+        assertFalse(isCurrentHealthResult("request-2", "server-a", "request-2", "server-b"))
+        assertFalse(isCurrentHealthResult(null, "server-a", null, "server-a"))
+        assertFalse(isCurrentHealthResult("request-2", null, "request-2", null))
+    }
+
+    @Test fun failoverRoundRetainsItsExcludedProfile() {
+        val tracker = SmartConnectRoundTracker()
+        val round = tracker.begin(
+            groupId = "group",
+            candidates = listOf("peer"),
+            smartConnect = true,
+            failover = true,
+            excludedGuid = "failed",
+        )!!
+        assertTrue(round.failover)
+        assertEquals("failed", round.excludedGuid)
+    }
+
     @Test fun failedProfileIsExcludedAndDuplicatesAreIgnored() {
         val delays = mapOf("failed" to 1L, "peer-b" to 90L, "peer-a" to 40L)
         assertEquals(

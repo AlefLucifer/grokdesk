@@ -15,9 +15,7 @@ import com.aras.client.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
-import kotlinx.coroutines.cancelAndJoin
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.runBlocking
 import java.lang.ref.SoftReference
 
 /**
@@ -27,15 +25,20 @@ import java.lang.ref.SoftReference
  *
  * The in-process core is started first (so its listener is up and the foreground
  * notification is posted promptly), then the root routing rules are installed off the
- * main thread. On teardown the rules are removed before the core stops.
+ * main thread. On teardown the core stops immediately and an IO worker removes the
+ * rules after any in-flight setup exits, so a late setup cannot leave them behind.
  */
 class CoreRootService : Service(), ServiceControl {
 
     private var setupJob: Job? = null
 
+    @Volatile
+    private var destroyed = false
+
     override fun onCreate() {
         super.onCreate()
         LogUtil.i(AppConfig.TAG, "StartCore-Root: Service created")
+        destroyed = false
         CoreServiceManager.serviceControl = SoftReference(this)
     }
 
@@ -56,8 +59,14 @@ class CoreRootService : Service(), ServiceControl {
             return START_NOT_STICKY
         }
 
+        setupJob?.cancel()
         setupJob = CoroutineScope(Dispatchers.IO).launch {
-            val started = RootProxyManager.start(this@CoreRootService)
+            val started = runCatching { RootProxyManager.start(this@CoreRootService) }
+                .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-Root: root setup failed", it) }
+                .getOrDefault(false)
+            // Cancellation does not interrupt RootShell. If destruction won the
+            // race, the teardown worker will remove any rules installed by start.
+            if (destroyed) return@launch
             MessageHelper.sendMsg2UI(
                 this@CoreRootService,
                 if (started) AppConfig.MSG_ROOT_SETUP_SUCCESS else AppConfig.MSG_ROOT_SETUP_FAILURE,
@@ -73,17 +82,21 @@ class CoreRootService : Service(), ServiceControl {
     }
 
     override fun onDestroy() {
-        super.onDestroy()
-        // Wait for any in-flight async setup to finish before tearing down. The rules are
-        // installed off the main thread and can take seconds (the setup script waits for the
-        // tun to appear); if a stop arrives during that window, teardown would run first and
-        // the setup would then re-install the rules + tun pointing at a now-dead core,
-        // blackholing all traffic until the next start/stop cycle clears it.
-        runBlocking { setupJob?.cancelAndJoin() }
-        // Remove routing rules BEFORE stopping the core so traffic is never redirected
-        // to a dead listener. Synchronous on purpose — leaving rules behind breaks the net.
-        RootProxyManager.stop(this)
+        destroyed = true
+        val pendingSetup = setupJob
+        setupJob = null
+        // Never join a blocking root command on the main thread. Stop the listener
+        // immediately; the IO worker waits for setup to exit and then removes any
+        // rules it may have installed, including a late install after cancellation.
+        pendingSetup?.cancel()
         CoreServiceManager.stopCoreLoop()
+        val context = applicationContext
+        CoroutineScope(Dispatchers.IO).launch {
+            pendingSetup?.join()
+            runCatching { RootProxyManager.stop(context) }
+                .onFailure { LogUtil.e(AppConfig.TAG, "StartCore-Root: root teardown failed", it) }
+        }
+        super.onDestroy()
     }
 
     override fun getService(): Service = this

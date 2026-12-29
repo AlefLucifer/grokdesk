@@ -6,45 +6,50 @@ import com.aras.client.util.LogUtil
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
+import java.util.concurrent.TimeUnit
 
 class ProcessService {
     private var process: Process? = null
 
-    /**
-     * Runs a process with the given command.
-     * @param context The context.
-     * @param cmd The command to run.
-     */
+    /** Runs one process and keeps its waiter tied to that exact process instance. */
+    @Synchronized
     fun runProcess(context: Context, cmd: MutableList<String>) {
         LogUtil.i(AppConfig.TAG, cmd.toString())
+        stopProcess()
 
-        try {
-            val proBuilder = ProcessBuilder(cmd)
-            proBuilder.redirectErrorStream(true)
-            process = proBuilder
+        val started = try {
+            ProcessBuilder(cmd)
+                .redirectErrorStream(true)
                 .directory(context.filesDir)
                 .start()
-
-            CoroutineScope(Dispatchers.IO).launch {
-                Thread.sleep(50L)
-                LogUtil.i(AppConfig.TAG, "runProcess check")
-                process?.waitFor()
-                LogUtil.i(AppConfig.TAG, "runProcess exited")
-            }
-            LogUtil.i(AppConfig.TAG, process.toString())
-
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, e.toString(), e)
+            return
+        }
+        process = started
+        LogUtil.i(AppConfig.TAG, started.toString())
+
+        CoroutineScope(Dispatchers.IO).launch {
+            started.waitFor()
+            synchronized(this@ProcessService) {
+                // A newer process must not be cleared by this process's waiter.
+                if (process === started) process = null
+            }
+            LogUtil.i(AppConfig.TAG, "runProcess exited")
         }
     }
 
-    /**
-     * Stops the running process.
-     */
+    /** Stops only the process owned by this instance, never a replacement process. */
+    @Synchronized
     fun stopProcess() {
+        val current = process ?: return
+        process = null
         try {
             LogUtil.i(AppConfig.TAG, "runProcess destroy")
-            process?.destroy()
+            current.destroy()
+            if (!current.waitFor(500, TimeUnit.MILLISECONDS)) {
+                current.destroyForcibly()
+            }
         } catch (e: Exception) {
             LogUtil.e(AppConfig.TAG, "Failed to destroy process", e)
         }

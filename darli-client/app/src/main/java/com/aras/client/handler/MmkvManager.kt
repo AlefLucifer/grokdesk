@@ -104,6 +104,7 @@ object MmkvManager {
         profileFullStorage.removeValuesForKeys(keys)
         serverAffStorage.removeValuesForKeys(keys)
         serverRawStorage.removeValuesForKeys(keys)
+        serverLastDelayStorage.removeValuesForKeys(keys)
         ArasExportImportManager.forgetProtected(guids)
     }
 
@@ -419,6 +420,7 @@ object MmkvManager {
         }
         profileFullStorage.remove(guid)
         serverAffStorage.remove(guid)
+        serverLastDelayStorage.remove(guid)
         ArasExportImportManager.forgetProtected(listOf(guid))
     }
 
@@ -442,6 +444,7 @@ object MmkvManager {
             }
             profileFullStorage.remove(guid)
             serverAffStorage.remove(guid)
+            serverLastDelayStorage.remove(guid)
         }
 
         serverList.clear()
@@ -470,6 +473,7 @@ object MmkvManager {
             profileFullStorage.remove(guid)
             serverAffStorage.remove(guid)
             serverRawStorage.remove(guid)
+            serverLastDelayStorage.remove(guid)
         }
         ArasExportImportManager.forgetProtected(guids)
     }
@@ -520,18 +524,30 @@ object MmkvManager {
         ipAddress: String?,
     ) {
         if (guid.isBlank()) return
-        val aff = decodeServerAffiliationInfo(guid) ?: ServerAffiliationInfo()
+        val existing = decodeServerAffiliationInfo(guid)
+        // Zero means that no measurement was produced. It is not evidence that a
+        // previously successful profile became unreachable, so leave that record
+        // untouched. A negative result remains an explicit failed measurement.
+        if (delayMillis == 0L && existing != null) return
+        val aff = existing ?: ServerAffiliationInfo()
+        if (delayMillis > 0L) {
+            encodeServerLastMeasuredDelay(guid, delayMillis)
+        }
         aff.testDelayMillis = delayMillis
         if (delayMillis < 0L) {
             aff.countryCode = null
             aff.ipAddress = null
             aff.countryTestedAt = 0L
-        } else {
-            aff.countryCode = country?.trim()?.takeIf { it.isNotEmpty() }
-            aff.ipAddress = ipAddress?.trim()?.takeIf { it.isNotEmpty() }
-            aff.countryTestedAt = if (aff.countryCode != null || aff.ipAddress != null) {
-                System.currentTimeMillis()
-            } else 0L
+        } else if (delayMillis > 0L) {
+            val newCountry = country?.trim()?.takeIf { it.isNotEmpty() }
+            val newIp = ipAddress?.trim()?.takeIf { it.isNotEmpty() }
+            // A missing enrichment is not a reason to erase the last known egress.
+            // Round setup has already cleared stale values when a fresh test begins.
+            if (newCountry != null) aff.countryCode = newCountry
+            if (newIp != null) aff.ipAddress = newIp
+            if (newCountry != null || newIp != null) {
+                aff.countryTestedAt = System.currentTimeMillis()
+            }
         }
         serverAffStorage.encode(guid, JsonUtil.toJson(aff))
     }
@@ -604,6 +620,7 @@ object MmkvManager {
         profileFullStorage.clearAll()
         serverAffStorage.clearAll()
         serverRawStorage.clearAll()
+        serverLastDelayStorage.clearAll()
         ArasExportImportManager.forgetProtected(profileGuids)
 
         decodeSubscriptions().forEach { sub ->
@@ -703,6 +720,7 @@ object MmkvManager {
                 profileFullStorage.removeValuesForKeys(keys)
                 serverAffStorage.removeValuesForKeys(keys)
                 serverRawStorage.removeValuesForKeys(keys)
+                serverLastDelayStorage.removeValuesForKeys(keys)
             }
             orphans.size
         } finally {

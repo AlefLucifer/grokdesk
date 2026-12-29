@@ -196,7 +196,10 @@ class IkeV2Service : Service() {
     private val mMsgReceive = object : BroadcastReceiver() {
         override fun onReceive(ctx: Context?, intent: Intent?) {
             when (intent?.getIntExtra("key", 0)) {
-                AppConfig.MSG_STATE_STOP -> stopSession()
+                AppConfig.MSG_STATE_STOP -> {
+                    if (isOrderedBroadcast) resultCode = Activity.RESULT_OK
+                    stopSession()
+                }
 
                 AppConfig.MSG_STATE_RESTART -> {
                     // The platform session cannot reload in place; end it and let the

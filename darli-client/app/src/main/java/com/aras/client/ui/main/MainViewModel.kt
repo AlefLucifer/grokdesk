@@ -53,6 +53,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Mutex
 import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
+import java.util.UUID
 import java.util.concurrent.ConcurrentHashMap
 import java.util.regex.PatternSyntaxException
 
@@ -140,6 +141,7 @@ class MainViewModel(
     private var healthTimeoutJob: Job? = null
     private var healthCheckInFlight = false
     private var healthCheckGuid: String? = null
+    private var healthRequestId: String? = null
     private var consecutiveHealthFailures = 0
     private var failoverInProgress = false
     private var failoverRound: SmartConnectRoundTracker.Round? = null
@@ -149,6 +151,8 @@ class MainViewModel(
         connectTimeoutJob?.cancel()
         cancelRequested = false
         userStoppedSession = false
+        failoverInProgress = false
+        failoverRound = null
         consecutiveHealthFailures = 0
         connectRequestedAt = SystemClock.elapsedRealtime()
         _uiState.update { it.copy(isConnecting = true) }
@@ -165,6 +169,8 @@ class MainViewModel(
         connectTimeoutJob?.cancel()
         cancelRequested = true
         userStoppedSession = true
+        failoverInProgress = false
+        failoverRound = null
         consecutiveHealthFailures = 0
         _uiState.update { it.copy(isConnecting = false) }
     }
@@ -304,7 +310,9 @@ class MainViewModel(
         if (healthCheckInFlight) return
         healthCheckInFlight = true
         healthCheckGuid = guid
-        dataSource.sendMsg2Service(AppConfig.MSG_MEASURE_HEALTH, "")
+        val requestId = UUID.randomUUID().toString()
+        healthRequestId = requestId
+        dataSource.sendMsg2Service(AppConfig.MSG_MEASURE_HEALTH, requestId)
         healthTimeoutJob?.cancel()
         healthTimeoutJob = viewModelScope.launch {
             delay(HEALTH_CHECK_TIMEOUT_MS)
@@ -318,6 +326,7 @@ class MainViewModel(
         if (!healthCheckInFlight || healthCheckGuid != guid) return
         healthCheckInFlight = false
         healthCheckGuid = null
+        healthRequestId = null
         healthTimeoutJob?.cancel()
         healthTimeoutJob = null
         consecutiveHealthFailures = if (delayMillis < 0L) {
@@ -337,6 +346,7 @@ class MainViewModel(
     private fun resetHealthCheck() {
         healthCheckInFlight = false
         healthCheckGuid = null
+        healthRequestId = null
         consecutiveHealthFailures = 0
         healthTimeoutJob?.cancel()
         healthTimeoutJob = null
@@ -353,25 +363,64 @@ class MainViewModel(
             !MmkvManager.decodeSettingsBool(AppConfig.PREF_AUTO_FAILOVER, false) ||
             _uiState.value.isTesting || _uiState.value.isConnecting
         ) return
+        // Reserve before launching. Candidate loading is asynchronous; without this
+        // flag the health loop can start another check or a second failover scan.
+        failoverInProgress = true
         viewModelScope.launch {
-            val state = _uiState.value
-            val groupId = state.selectedGroupId
-            if (groupId.isBlank() || state.isTesting || state.isConnecting || failoverInProgress) return@launch
-            val guids = withContext(ioDispatcher) { dataSource.getServerGuidList(groupId) }
-            val servers = withContext(ioDispatcher) { buildServersCache(guids) }
-            val candidates = servers.filter { server ->
-                server.guid != failedGuid &&
-                    server.profile.subscriptionId == groupId &&
-                    server.guid in guids
+            try {
+                val state = _uiState.value
+                val groupId = state.selectedGroupId
+                if (groupId.isBlank() || state.isTesting || state.isConnecting ||
+                    !failoverInProgress || state.selectedGuid != failedGuid
+                ) {
+                    failoverInProgress = false
+                    return@launch
+                }
+                val guids = withContext(ioDispatcher) { dataSource.getServerGuidList(groupId) }
+                val servers = withContext(ioDispatcher) { buildServersCache(guids) }
+                if (!failoverInProgress || _uiState.value.isTesting ||
+                    _uiState.value.isConnecting || _uiState.value.selectedGroupId != groupId ||
+                    _uiState.value.selectedGuid != failedGuid
+                ) {
+                    failoverInProgress = false
+                    return@launch
+                }
+                val candidates = servers.filter { server ->
+                    server.guid != failedGuid &&
+                        server.profile.subscriptionId == groupId &&
+                        server.guid in guids
+                }
+                if (candidates.isEmpty()) {
+                    failoverInProgress = false
+                    toast(R.string.auto_failover_none)
+                    return@launch
+                }
+                // The internal round reset preserves this reservation; a user
+                // cancellation uses the default reset and cancels the operation.
+                startTestRound(
+                    groupId,
+                    candidates,
+                    onlyTcp = false,
+                    smartConnect = true,
+                    failover = true,
+                    failoverExcludedGuid = failedGuid,
+                )
+                val round = testRounds.current
+                if (round?.failover == true) {
+                    failoverInProgress = true
+                    failoverRound = round
+                } else {
+                    failoverInProgress = false
+                    toast(R.string.auto_failover_none)
+                }
+            } catch (cancelled: CancellationException) {
+                failoverInProgress = false
+                throw cancelled
+            } catch (error: Exception) {
+                failoverInProgress = false
+                LogUtil.e(AppConfig.TAG, "Failed to start automatic failover", error)
+                toastError(R.string.toast_failure)
             }
-            if (candidates.isEmpty()) {
-                toast(R.string.auto_failover_none)
-                return@launch
-            }
-            // startTestRound cancels older rounds; mark this one after that reset.
-            startTestRound(groupId, candidates, onlyTcp = false, smartConnect = true, failover = true)
-            failoverInProgress = true
-            failoverRound = testRounds.current
         }
     }
 
@@ -399,6 +448,8 @@ class MainViewModel(
 
             is MainServiceEvent.StateStartFailure -> {
                 cancelRequested = false
+                failoverInProgress = false
+                failoverRound = null
                 resetHealthCheck()
                 // The core rejects an invalid config with a specific reason; showing it
                 // beats a generic "failed to start". Kept short for a toast — the full
@@ -414,6 +465,8 @@ class MainViewModel(
 
             MainServiceEvent.StateStopSuccess -> {
                 cancelRequested = false
+                failoverInProgress = false
+                failoverRound = null
                 // A stop during a ping round must also end the round, or its finish
                 // would re-post a "Testing" result over a stopped session.
                 if (uiState.value.isTesting) cancelAllPing()
@@ -421,10 +474,20 @@ class MainViewModel(
                 updateRunningState(false)
                 userStoppedSession = false
             }
-            is MainServiceEvent.HealthCheckResult -> completeHealthCheck(
-                healthCheckGuid ?: return,
-                event.delayMillis,
-            )
+            is MainServiceEvent.HealthCheckResult -> {
+                val requestId = healthRequestId ?: return
+                val guid = healthCheckGuid ?: return
+                // Broadcasts from a timed-out request, or for a previously selected
+                // profile, must not complete this request.
+                if (!isCurrentHealthResult(
+                        requestId,
+                        guid,
+                        event.requestId,
+                        event.serverGuid,
+                    )
+                ) return
+                completeHealthCheck(guid, event.delayMillis)
+            }
             is MainServiceEvent.MeasureDelayResult -> {
                 // The daemon may send a second, delayed GeoIP enrichment. Neither it nor
                 // a result from a previous screen visit may resurrect a dismissed message.
@@ -1219,6 +1282,7 @@ class MainViewModel(
 
     fun updateSelectedGuid(guid: String) {
         if (guid != _uiState.value.selectedGuid) {
+            resetHealthCheck()
             clearStatusMessage()
             // The egress line belongs to the profile that was connected, not the one
             // the user just tapped.
@@ -1295,9 +1359,11 @@ class MainViewModel(
     }
 
     // ---------- Testing ----------
-    fun cancelAllPing() {
-        failoverInProgress = false
-        failoverRound = null
+    fun cancelAllPing(preserveFailover: Boolean = false) {
+        if (!preserveFailover) {
+            failoverInProgress = false
+            failoverRound = null
+        }
         resetHealthCheck()
         if (uiState.value.isTesting || testRounds.current != null || soloTestGuids.isNotEmpty()) {
             cancelledTestFinishPending = true
@@ -1350,9 +1416,16 @@ class MainViewModel(
         onlyTcp: Boolean,
         smartConnect: Boolean,
         failover: Boolean = false,
+        failoverExcludedGuid: String? = null,
     ) {
-        cancelAllPing()
-        val round = testRounds.begin(groupId, servers.map { it.guid }, smartConnect, failover) ?: return
+        cancelAllPing(preserveFailover = failover)
+        val round = testRounds.begin(
+            groupId,
+            servers.map { it.guid },
+            smartConnect,
+            failover,
+            failoverExcludedGuid,
+        ) ?: return
         // The stored country is cleared below; the cards must lose it too, or every
         // tab keeps the previous round's flag until this one's final reload.
         val candidates = round.candidates.toSet()
@@ -1492,8 +1565,13 @@ class MainViewModel(
         val subscriptionOf: (String) -> String? = { dataSource.decodeServerConfig(it)?.subscriptionId }
         val delayOf: (String) -> Long? = { dataSource.decodeAffiliationInfo(it)?.testDelayMillis }
         if (round.failover) {
-            if (round.groupId.isEmpty() || selectedGroupId != round.groupId) return null
-            return fastestHealthyFailoverCandidate(round.candidates) { guid ->
+            if (round.groupId.isEmpty() || selectedGroupId != round.groupId ||
+                uiState.value.selectedGuid != round.excludedGuid
+            ) return null
+            return fastestHealthyFailoverCandidate(
+                round.candidates,
+                excludedGuid = round.excludedGuid,
+            ) { guid ->
                 if (guid in currentMembers && subscriptionOf(guid) == round.groupId) delayOf(guid) else null
             }
         }
@@ -1512,7 +1590,7 @@ class MainViewModel(
         // The service only broadcasts a finish once every worker is done, so solo
         // pings finalize here too — with or without a round.
         val round = testRounds.claimFinish()
-        val isFailover = round != null && round === failoverRound
+        val isFailover = round?.failover == true
         if (isFailover) {
             failoverInProgress = false
             failoverRound = null

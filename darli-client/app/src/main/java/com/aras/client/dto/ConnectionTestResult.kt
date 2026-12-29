@@ -8,4 +8,7 @@ data class ConnectionTestResult(
     val errorMessage: String = "",
     val country: String? = null,
     val ipAddress: String? = null,
+    /** Health probes carry these so a late broadcast cannot complete a newer request. */
+    val requestId: String? = null,
+    val serverGuid: String? = null,
 ) : Serializable

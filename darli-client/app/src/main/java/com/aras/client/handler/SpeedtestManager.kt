@@ -2,6 +2,7 @@ package com.aras.client.handler
 
 import com.aras.client.AppConfig
 import com.aras.client.core.CoreNativeManager
+import com.aras.client.core.PingTimeout
 import com.aras.client.dto.UrlContentRequest
 import com.aras.client.util.HttpUtil
 import com.aras.client.util.JsonUtil
@@ -134,10 +135,10 @@ object SpeedtestManager {
             SettingsManager.getHttpPort() to Proxy.Type.HTTP,
             SettingsManager.getSocksPort() to Proxy.Type.SOCKS,
         ).distinct()
-        val startedAt = System.currentTimeMillis()
+        val deadline = PingTimeout.Deadline(timeoutMs.toLong())
         for ((port, type) in endpoints) {
             if (port <= 0 || port > 65535) continue
-            val remaining = timeoutMs - (System.currentTimeMillis() - startedAt)
+            val remaining = deadline.remainingMillis()
             if (remaining <= 0) break
             val result = fetchRemoteIPInfo(
                 url = url,

@@ -12,7 +12,11 @@ sealed class MainServiceEvent {
     data class StateStartFailure(val message: String?) : MainServiceEvent()
     data object StateStopSuccess : MainServiceEvent()
     data class MeasureDelayResult(val result: ConnectionTestResult) : MainServiceEvent()
-    data class HealthCheckResult(val delayMillis: Long) : MainServiceEvent()
+    data class HealthCheckResult(
+        val delayMillis: Long,
+        val requestId: String?,
+        val serverGuid: String?,
+    ) : MainServiceEvent()
     data class MeasureConfigSuccess(val guid: String) : MainServiceEvent()
     data class MeasureConfigNotify(val progress: String) : MainServiceEvent()
     data class MeasureConfigFinish(val finishedCount: String?) : MainServiceEvent()

@@ -11,6 +11,15 @@ internal fun shouldStartFailover(
  * Pick the fastest positively measured peer. A missing, zero, or negative result is
  * not health evidence and can never win over a measured server.
  */
+/** Only the exact request and captured profile may complete a health check. */
+internal fun isCurrentHealthResult(
+    expectedRequestId: String?,
+    expectedServerGuid: String?,
+    actualRequestId: String?,
+    actualServerGuid: String?,
+): Boolean = expectedRequestId != null && expectedServerGuid != null &&
+    actualRequestId == expectedRequestId && actualServerGuid == expectedServerGuid
+
 internal fun fastestHealthyFailoverCandidate(
     candidates: List<String>,
     excludedGuid: String? = null,

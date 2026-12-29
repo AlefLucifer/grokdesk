@@ -7,6 +7,7 @@ internal class SmartConnectRoundTracker {
         val candidates: List<String>,
         val smartConnect: Boolean,
         val failover: Boolean = false,
+        val excludedGuid: String? = null,
     ) {
         internal var dispatched = false
         internal var finishing = false
@@ -20,9 +21,10 @@ internal class SmartConnectRoundTracker {
         candidates: List<String>,
         smartConnect: Boolean,
         failover: Boolean = false,
+        excludedGuid: String? = null,
     ): Round? {
         current = candidates.takeIf { it.isNotEmpty() }?.let {
-            Round(groupId, it.distinct(), smartConnect, failover)
+            Round(groupId, it.distinct(), smartConnect, failover, excludedGuid)
         }
         return current
     }
